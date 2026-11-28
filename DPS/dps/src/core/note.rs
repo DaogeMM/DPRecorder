@@ -73,6 +73,9 @@ pub struct Note {
     /// 「屏幕进水」：这个按键的水下状态（血量 / 泡水时长 / 受伤闪红 / 死亡动画 …）。
     /// 状态定义与更新逻辑都在 `core::water`（`WaterState` / `water::update`）。
     pub water: crate::core::water::WaterState,
+    /// 「谱面进岩浆」：这个按键的灼烧状态（血量 / 是否点燃 / 受伤闪红 / 死亡动画 …）。
+    /// 状态定义与更新逻辑都在 `core::lava`（`LavaState` / `lava::update`）。
+    pub lava: crate::core::lava::LavaState,
 }
 
 unsafe impl Sync for Note {}
@@ -482,6 +485,7 @@ impl Note {
         index: usize,
     ) {
         crate::core::water::update(self, res, parent_tr, ctrl_obj, line_height);
+        crate::core::lava::update(self, res, parent_tr, ctrl_obj, line_height);
         if self.time < res.config.play_start_time || res.disable_hit_fx {
             return;
         }
@@ -516,19 +520,37 @@ impl Note {
     }
 
     pub fn dead(&self) -> bool {
-        if self.water.death > 0. {
-            // 「屏幕进水」：死亡动画播完之前不许消失
+        let (death, death_total) = self.danger_death();
+        if death > 0. {
+            // 「屏幕进水」/「谱面进岩浆」：死亡动画播完之前不许消失
             return false;
         }
-        if self.water.death_total > 0. {
-            // 「屏幕进水」：溺水死亡的动画播完就**直接消失** —— 不然会接着走原版「判定后长条
+        if death_total > 0. {
+            // 溺水 / 烧死的动画播完就**直接消失** —— 不然会接着走原版「判定后长条
             // 淡化」那条路，在屏幕上继续画一根发白的半透明长条（要去掉长条死亡后的
-            // 淡色效果）。`water_death_total` 只在溺水死亡触发时置为 `water_death_time`，
-            // 之后不再清零 ⇒ 它 > 0 且 `death == 0` 就表示「动画已播完」。
+            // 淡色效果）。`death_total` 只在死亡触发时置好，之后不再清零 ⇒ 它 > 0 且
+            // `death == 0` 就表示「动画已播完」。
             return true;
         }
         (!matches!(self.kind, NoteKind::Hold { .. }) || matches!(self.judge, JudgeStatus::Judged)) && self.object.dead()
         // && self.ctrl_obj.dead()
+    }
+
+    /// 正在播（或已经播完）的那套「按键死亡」动画：`(剩余时长, 总时长)`。
+    ///
+    /// 两类死亡（`core::water` 的溺水、`core::lava` 的烧死）共用同一套渲染规则，哪个在播
+    /// 就用哪个；都还没死过就是 `(0., 0.)`。同一颗按键一般只会被其中一类弄死，真撞上了
+    /// 就取剩余时间更长的那套。
+    pub fn danger_death(&self) -> (f32, f32) {
+        if self.lava.death > self.water.death {
+            (self.lava.death, self.lava.death_total)
+        } else if self.water.death > 0. {
+            (self.water.death, self.water.death_total)
+        } else if self.lava.death_total > 0. {
+            (0., self.lava.death_total)
+        } else {
+            (0., self.water.death_total)
+        }
     }
 
     pub(crate) fn init_ctrl_obj(&self, ctrl_obj: &mut CtrlObject, line_height: f64) {
@@ -553,11 +575,17 @@ impl Note {
         };
         scale.y *= ctrl_obj.size.now_opt().unwrap_or(1.0);
         let mut rot = self.object.now_rotation();
-        if self.water.death > 0. {
-            // 「屏幕进水」死亡：随进度倾斜
-            let total = self.water.death_total.max(1e-3);
-            let progress = 1. - (self.water.death / total).clamp(0., 1.);
-            rot = rot * Matrix::new_rotation(crate::core::water::WATER_DEATH_TILT * progress);
+        let (death, death_total) = self.danger_death();
+        if death > 0. {
+            // 「屏幕进水」/「谱面进岩浆」死亡：随进度倾斜
+            let total = death_total.max(1e-3);
+            let progress = 1. - (death / total).clamp(0., 1.);
+            let tilt = if self.lava.death > 0. {
+                crate::core::lava::LAVA_DEATH_TILT
+            } else {
+                crate::core::water::WATER_DEATH_TILT
+            };
+            rot = rot * Matrix::new_rotation(tilt * progress);
         }
         let mut mat = rot.append_nonuniform_scaling(&scale);
         // rpe-next 的斜切：角度 = 音符的 RPE x 坐标 × `skewControl` 的值，Hold 不切。
@@ -714,7 +742,7 @@ impl Note {
             }
         }
 
-        if config.appear_before.is_finite() && self.water.death <= 0. {
+        if config.appear_before.is_finite() && self.danger_death().0 <= 0. {
             //if config.appear_before.is_finite() && !matches!(self.kind, NoteKind::Hold { .. }) {
             let beat = bpm_list.beat(self.time);
             let time = bpm_list.time_beats(beat - config.appear_before);
@@ -743,7 +771,7 @@ impl Note {
             color.b = rgb[2];
         }
 
-        if config.invisible_time.is_finite() && self.time - config.invisible_time < res.time && self.water.death <= 0. {
+        if config.invisible_time.is_finite() && self.time - config.invisible_time < res.time && self.danger_death().0 <= 0. {
             if res.config.chart_debug_note > 0. {
                 color.a *= 0.2;
             } else {
@@ -791,28 +819,34 @@ impl Note {
             color.a *= parse_alpha(ctrl_obj.alpha.now_opt().unwrap_or(1.), res.alpha, 0.2, res.config.chart_debug_note > 0.);
         }
 
-        // 「屏幕进水」：受伤闪红 / 死亡常红 + 淡出。**必须放在最后**：上面那些透明度
-        // （`object.now_alpha`、`res.alpha`、`ctrl_obj.alpha`）在判定之后会被算成 0，
-        // 先染色再被乘掉的话，长条溺水就只剩一团看不见的东西。
-        if res.config.water_screen {
-            if self.water.death > 0. {
-                let total = self.water.death_total.max(1e-3);
-                color.r = color.r * 0.15 + 1. * 0.85;
-                color.g *= 0.15;
-                color.b *= 0.15;
-                color.a = (self.water.death / total).clamp(0., 1.);
-            } else if self.water.flash > 0. {
-                let k = (self.water.flash / crate::core::water::WATER_FLASH_TIME).clamp(0., 1.) * 0.8;
-                color.r = color.r * (1. - k) + 1. * k;
-                color.g *= 1. - k;
-                color.b *= 1. - k;
-                color.a = color.a.max(0.75);
-            }
+        // 「屏幕进水」/「谱面进岩浆」：受伤闪红 / 死亡常红 + 淡出。**必须放在最后**：上面那些
+        // 透明度（`object.now_alpha`、`res.alpha`、`ctrl_obj.alpha`）在判定之后会被算成 0，
+        // 先染色再被乘掉的话，长条死亡就只剩一团看不见的东西。
+        let (death, death_total) = self.danger_death();
+        if death > 0. {
+            let total = death_total.max(1e-3);
+            color.r = color.r * 0.15 + 1. * 0.85;
+            color.g *= 0.15;
+            color.b *= 0.15;
+            color.a = (death / total).clamp(0., 1.);
+        } else if res.config.lava_fall && self.lava.flash > 0. {
+            // 灼烧闪红：往橙红里推（水是往白里推）
+            let k = (self.lava.flash / crate::core::lava::LAVA_FLASH_TIME).clamp(0., 1.) * 0.8;
+            color.r = color.r * (1. - k) + 1. * k;
+            color.g = color.g * (1. - k) + 0.45 * k;
+            color.b *= 1. - k;
+            color.a = color.a.max(0.75);
+        } else if res.config.water_screen && self.water.flash > 0. {
+            let k = (self.water.flash / crate::core::water::WATER_FLASH_TIME).clamp(0., 1.) * 0.8;
+            color.r = color.r * (1. - k) + 1. * k;
+            color.g *= 1. - k;
+            color.b *= 1. - k;
+            color.a = color.a.max(0.75);
         }
 
         let is_covered = cover_base <= -0.001;
         // && ((res.time - FADEOUT_TIME >= self.time) || (self.fake && res.time >= self.time) || (self.time > res.time && base <= -1e-5))
-        if !config.draw_below && self.water.death <= 0.
+        if !config.draw_below && self.danger_death().0 <= 0.
             && ((res.time - FADEOUT_TIME >= self.time && !matches!(self.kind, NoteKind::Hold { .. })) || (self.time > res.time && is_covered))
         // && self.speed != 0.
         {
@@ -825,7 +859,7 @@ impl Note {
         if line_set_debug_alpha {
             color.a *= 0.4;
         }
-        if res.config.fade > 0. && self.water.death <= 0. {
+        if res.config.fade > 0. && self.danger_death().0 <= 0. {
             let base = base as f32;
             let over = res.config.fade * 0.8;
             if base > res.config.fade {
@@ -833,7 +867,7 @@ impl Note {
             } else if base > over {
                 color.a *= (res.config.fade - base) / (res.config.fade - over);
             }
-        } else if res.config.fade < 0. && self.water.death <= 0. {
+        } else if res.config.fade < 0. && self.danger_death().0 <= 0. {
             let base = base as f32;
             let fade_out = res.config.fade.abs();
             let over = fade_out * 0.8;
@@ -913,13 +947,15 @@ impl Note {
         };
         let draw = |res: &mut Resource, tex: Texture2D| {
             let mut color = color;
-            if !config.draw_below && self.water.death <= 0. {
+            if !config.draw_below && self.danger_death().0 <= 0. {
                 color.a *= ((self.time - res.time).min(0.) / FADEOUT_TIME + 1.) as f32;
             }
-            // 「屏幕进水」：溺水死亡的按键不看自身的透明度（判定过的按键早就透明了、对象动画
-            // 也可能把 alpha 收到 0），一律按死亡进度淡出，否则普通按键的溺水动画根本看不见。
-            if self.water.death > 0. {
-                color.a = (self.water.death / self.water.death_total.max(1e-3)).clamp(0., 1.);
+            // 「屏幕进水」/「谱面进岩浆」：死亡的按键不看自身的透明度（判定过的按键早就透明了、
+            // 对象动画也可能把 alpha 收到 0），一律按死亡进度淡出，否则普通按键的死亡动画根本
+            // 看不见。
+            let (death, death_total) = self.danger_death();
+            if death > 0. {
+                color.a = (death / death_total.max(1e-3)).clamp(0., 1.);
             }
             res.with_model(self.now_transform(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
                 // 「激进谱面」去重只在普通那一趟生效：染色那一趟再数一次的话，待判按键那个位置的
@@ -958,7 +994,7 @@ impl Note {
                 // 「屏幕进水」：溺水死亡的长条仍然画长条本体的红色死亡动画（整条变红 + 倾斜 +
                 // 淡出），只是不再被判定后的 0.5 倍透明度压暗（见下面 `Judged` 的守卫）。
                 res.with_model(self.now_transform(res, ctrl_obj, 0., 0., true, false), |res| {
-                    if matches!(self.judge, JudgeStatus::Judged) && self.water.death <= 0. {
+                    if matches!(self.judge, JudgeStatus::Judged) && self.danger_death().0 <= 0. {
                         // miss
                         color.a *= 0.5;
                     }
@@ -1011,7 +1047,7 @@ impl Note {
                     let body_y = if flip_y { bottom as f32 - body_h } else { bottom as f32 };
                     // body：溺水死亡的动画期间叠 4 遍 —— 条身贴图本身带半透明（单画一遍时红色
                     // 看着发灰、像半透明），叠 4 遍后不透明度约 97%，是一条实心的红条；活着时只画一遍。
-                    for _ in 0..(if self.water.death > 0. { 4 } else { 1 }) {
+                    for _ in 0..(if self.danger_death().0 > 0. { 4 } else { 1 }) {
                         draw_tex(
                             res,
                             **(if res.res_pack.info.hold_repeat {

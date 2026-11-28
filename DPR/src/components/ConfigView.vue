@@ -42,6 +42,7 @@ import PhiSection from './PhiSection.vue';
 import PhiGroup from './PhiGroup.vue';
 import PhiSubMenu from './PhiSubMenu.vue';
 import WaterScreenSettings from './WaterScreenSettings.vue';
+import LavaFallSettings from './LavaFallSettings.vue';
 
 /**
  * 以秒为单位的时间输入框：既认秒数（`113.12`），也认从播放器抄来的时间码（`1:53.12`）。
@@ -229,6 +230,8 @@ const {
   renderBlockArea, simplifiedBlockArea, simplifiedBlockAreaText, blockAreaReuse, blockAreaLava,
   waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage,
   waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax,
+  lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay,
+  lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax,
   blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow,
   blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, blockAreaColor,
   blockAreaNormalColor, simplifiedBlockAreaTextColor, simplifiedBlockAreaTextPaleColor,
@@ -1084,6 +1087,7 @@ defineExpose({
            本二级分区收着：
            - 「谱面进水」三级菜单行：✅/❌ 就是 `waterScreen`（配置值，与预设一起存），
              11 个参数（`WaterScreenSettings`）收进齿轮弹窗。这一行只占**一格**（一行三个里的第一个）；
+           - 「谱面进岩浆」三级菜单行：✅/❌ 就是 `lavaFall`，参数（`LavaFallSettings`）同样收进弹窗；
            - 判定范围三级菜单行 / 判定模式 / 判定偏移；
            - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
              强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
@@ -1210,6 +1214,28 @@ defineExpose({
                     v-model:water-sfx-volume="waterSfxVolume"
                     v-model:water-sfx-max="waterSfxMax"
                   ></WaterScreenSettings>
+          </PhiSubMenu>
+          <!-- 「谱面进岩浆」：与「谱面进水」并排的材质玩法，✅/❌ 就是 `lavaFall`。
+               每个被打击的按键会在屏幕上缘垂下一块岩浆，往下蔓延到出界为止；碰到岩浆的按键
+               开始灼烧、按间隔扣血，烧完播死亡动画并判 MISS。
+               入口暂时隐藏（功能尚未启用）：`v-if="false"` 把整套界面与配置留在代码里，
+               但不显示给用户；要重新启用时删掉这一句即可。 -->
+          <PhiSubMenu v-if="false" id="sec3-chart-lava" :label="t('title.chart-lava')" :tip="t('lava-fall-tip')" v-model="lavaFall">
+            <LavaFallSettings
+                    v-model:lava-fall="lavaFall"
+                    v-model:lava-opacity="lavaOpacity"
+                    v-model:lava-flow-speed="lavaFlowSpeed"
+                    v-model:lava-blob-size="lavaBlobSize"
+                    v-model:lava-length="lavaLength"
+                    v-model:lava-hp="lavaHp"
+                    v-model:lava-burn-delay="lavaBurnDelay"
+                    v-model:lava-damage="lavaDamage"
+                    v-model:lava-damage-interval="lavaDamageInterval"
+                    v-model:lava-death-time="lavaDeathTime"
+                    v-model:lava-death-particles="lavaDeathParticles"
+                    v-model:lava-sfx-volume="lavaSfxVolume"
+                    v-model:lava-sfx-max="lavaSfxMax"
+                  ></LavaFallSettings>
           </PhiSubMenu>
           <!-- 下面这一整块（判定范围三级菜单 + 判定模式 + 判定偏移）都在本分区，
                `:disabled` / 依赖关系见各条自己的说明。 -->

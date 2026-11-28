@@ -24,6 +24,7 @@
     "chart-test": "测试",
     "multi-lang": "其他语言",
     "chart-water": "谱面进水",
+    "chart-lava": "谱面进岩浆",
     "params": "参数",
     "more": "更多",
     "xuejiang-sp-debug": "Debug"
@@ -326,9 +327,9 @@
   "note-scale": "按键缩放",
   "note-scale-tip": "每个按键的缩放",
   "chart-ratio": "谱面缩放",
-  "effect-chart-input": "将谱面着色器限制在游玩区",
-  "effect-chart-input-tip": "开启时，谱面着色器只在游玩区内采样和绘制",
-  "chart-ratio-tip": "画面的缩放",
+  "effect-chart-input": "附加着色器限制",
+  "effect-chart-input-tip": "着色器只采样谱面区域",
+  "chart-ratio-tip": "谱面画面的缩放",
   "judge-mode": "判定模式",
   "judge-modes": "默认,强制 Good,强制 Bad",
   "judge-mode-tip": "判定模式（含强制 Good / Bad）",
@@ -584,6 +585,58 @@
   "water-sfx-max": "音效并发上限",
 
   "water-sfx-max-tip": "同时最多响几个音效",
+
+  "lava-fall": "谱面进岩浆",
+
+  "lava-fall-tip": "打击按键后从屏幕上缘垂下岩浆，碰到就点燃按键",
+
+  "lava-opacity": "岩浆的透明度",
+
+  "lava-opacity-tip": "岩浆块的不透明度（0~1）",
+
+  "lava-flow-speed": "岩浆流速",
+
+  "lava-flow-speed-tip": "岩浆向下蔓延的速度（屏幕高 / 秒）",
+
+  "lava-blob-size": "岩浆块宽度",
+
+  "lava-blob-size-tip": "一块岩浆的半宽（屏幕宽的一半 = 1）",
+
+  "lava-length": "岩浆长度",
+
+  "lava-length-tip": "一块岩浆最多垂多长（屏幕高的几分之几）",
+
+  "lava-hp": "按键血量",
+
+  "lava-hp-tip": "每个按键的血量，被点燃后扣到 0 就烧死",
+
+  "lava-burn-delay": "灼烧延迟",
+
+  "lava-burn-delay-tip": "碰到岩浆后先烧多久才开始扣血（秒）",
+
+  "lava-damage": "每次扣血",
+
+  "lava-damage-tip": "每次灼烧掉多少血（点）",
+
+  "lava-damage-interval": "扣血间隔",
+
+  "lava-damage-interval-tip": "每这么多秒扣一次血",
+
+  "lava-death-time": "死亡时长",
+
+  "lava-death-time-tip": "烧死后变红到淡出的时长（秒）",
+
+  "lava-death-particles": "死亡粒子数",
+
+  "lava-death-particles-tip": "按键烧死时喷出的粒子数量",
+
+  "lava-sfx-volume": "音效音量",
+
+  "lava-sfx-volume-tip": "灼烧 / 受击音效音量（0~1）",
+
+  "lava-sfx-max": "音效并发上限",
+
+  "lava-sfx-max-tip": "同时最多响几个音效",
   "ui-level-1": "基础",
   "ui-level-2": "进阶",
   "ui-level-3": "专家",

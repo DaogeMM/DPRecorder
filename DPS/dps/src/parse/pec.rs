@@ -392,6 +392,7 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         hidden: false,
                         pure_config_noise: false,
                         water: Default::default(),
+                        lava: Default::default(),
                     });
                     if it.next() == Some("#") {
                         last_note!().speed = it.take_f64()?;

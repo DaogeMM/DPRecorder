@@ -749,6 +749,7 @@ async fn parse_notes(
             hidden: false,
             pure_config_noise: false,
             water: Default::default(),
+            lava: Default::default(),
         })
     }
     Ok(notes)

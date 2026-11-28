@@ -590,6 +590,33 @@ pub struct RenderConfig {
     pub water_sfx_volume: f32,
     /// 受伤 / 死亡音效的并发上限（1~512）。默认 `500.`。
     pub water_sfx_max: f32,
+    /// 「谱面进岩浆」总开关（高级 → 更多）：打击按键时在谱面上方留下一块岩浆，岩浆往下蔓延
+    /// 并下落，碰到岩浆的按键开始灼烧掉血。默认关闭。
+    pub lava_fall: bool,
+    /// 岩浆块的不透明度（0~1）。默认 `0.85`。
+    pub lava_opacity: f32,
+    /// 岩浆往下蔓延 / 下落的速度，单位「屏幕高 / 秒」。默认 `0.12`。
+    pub lava_flow_speed: f32,
+    /// 岩浆块的半宽（屏幕宽的一半 = `1.`）。默认 `0.12`。
+    pub lava_blob_size: f32,
+    /// 岩浆块长满之后的长度（屏幕高的几分之几）。默认 `0.35`。
+    pub lava_length: f32,
+    /// 每个按键的血量（点）。碰到岩浆后按下面的节奏持续掉血，归零即「烧死」。默认 `1.`。
+    pub lava_hp: f32,
+    /// 碰到岩浆之后要累计灼烧多久才开始掉血（秒）。默认 `1.`。
+    pub lava_burn_delay: f32,
+    /// 每次灼烧扣血的血量（点）。默认 `1.`。
+    pub lava_damage: f32,
+    /// 两次灼烧扣血之间的间隔（秒）。默认 `1.`。
+    pub lava_damage_interval: f32,
+    /// 按键烧死后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 `0.5`。
+    pub lava_death_time: f32,
+    /// 按键烧死瞬间喷出的白色粒子数量。默认 `8.`。
+    pub lava_death_particles: f32,
+    /// 灼烧 / 烧死音效的音量（0~1）。默认 `0.5`。
+    pub lava_sfx_volume: f32,
+    /// 灼烧音效的并发上限（1~512）。默认 `500.`。
+    pub lava_sfx_max: f32,
     /// 「噪域颜色」：简化噪域的颜色，默认 `#E61A1A`
     #[serde(with = "crate::color_hex")]
     pub block_area_color: [f32; 3],
@@ -1010,6 +1037,19 @@ impl RenderConfig {
             water_death_particles: self.water_death_particles,
             water_sfx_volume: self.water_sfx_volume,
             water_sfx_max: self.water_sfx_max,
+            lava_fall: self.lava_fall,
+            lava_opacity: self.lava_opacity,
+            lava_flow_speed: self.lava_flow_speed,
+            lava_blob_size: self.lava_blob_size,
+            lava_length: self.lava_length,
+            lava_hp: self.lava_hp,
+            lava_burn_delay: self.lava_burn_delay,
+            lava_damage: self.lava_damage,
+            lava_damage_interval: self.lava_damage_interval,
+            lava_death_time: self.lava_death_time,
+            lava_death_particles: self.lava_death_particles,
+            lava_sfx_volume: self.lava_sfx_volume,
+            lava_sfx_max: self.lava_sfx_max,
             block_area_color: self.block_area_color,
             block_area_normal_color: self.block_area_normal_color,
             simplified_block_area_text_color: self.simplified_block_area_text_color,
@@ -1389,6 +1429,19 @@ impl Default for RenderConfig {
             water_death_particles: 8.,
             water_sfx_volume: 0.5,
             water_sfx_max: 500.,
+            lava_fall: false,
+            lava_opacity: 0.85,
+            lava_flow_speed: 0.12,
+            lava_blob_size: 0.12,
+            lava_length: 0.35,
+            lava_hp: 1.,
+            lava_burn_delay: 1.,
+            lava_damage: 1.,
+            lava_damage_interval: 1.,
+            lava_death_time: 0.5,
+            lava_death_particles: 8.,
+            lava_sfx_volume: 0.5,
+            lava_sfx_max: 500.,
             block_area_color: dps::config::hex_color("#E61A1A"),
             block_area_normal_color: dps::config::hex_color("#E61A1A"),
             simplified_block_area_text_color: dps::config::hex_color("#FF6094"),
@@ -3162,9 +3215,11 @@ pub async fn main(cmd: bool) -> Result<()> {
     let frames = video_frames;
     let mut pause_duration = Duration::ZERO;
 
-    // 进水音效（受伤/死亡）是实时播放的，渲染器只能靠引擎记的事件日志事后补进音轨；
-    // 这里先清掉实时播放时攒下的事件，这一遍渲染记到的才是「这段视频里该响哪几下」。
+    // 进水 / 岩浆音效（受伤/死亡/灼烧）是实时播放的，渲染器只能靠引擎记的事件日志事后补进
+    // 音轨；这里先清掉实时播放时攒下的事件，这一遍渲染记到的才是「这段视频里该响哪几下」。
     let _ = dps::core::water::take_sfx_events();
+    let _ = dps::core::lava::take_sfx_events();
+    let _ = dps::core::lava::take_dead_notes();
 
     for frame in 0..frames {
         if !cmd && pause_requested.load(AtomicOrdering::SeqCst) {
@@ -3320,10 +3375,13 @@ pub async fn main(cmd: bool) -> Result<()> {
     }
     drop(input);
     let water_sfx_events = dps::core::water::take_sfx_events();
-    // 「已经溺水死亡的按键不该再响它自己的打击音效」：把它们的条目从内存里的打击音轨里减掉
-    // （同一位置、同一素材 ⇒ 精确抵消，而且发生在任何滤镜之前，不受 limiter 影响），
+    let lava_sfx_events = dps::core::lava::take_sfx_events();
+    // 「已经溺水死亡 / 被烧死的按键不该再响它自己的打击音效」：把它们的条目从内存里的打击音轨
+    // 里减掉（同一位置、同一素材 ⇒ 精确抵消，而且发生在任何滤镜之前，不受 limiter 影响），
     // 写成第二条 wav 交给下面那趟 remux。
-    let drowned_notes = dps::core::water::take_drowned_notes();
+    let mut dead_notes = dps::core::water::take_drowned_notes();
+    dead_notes.extend(dps::core::lava::take_dead_notes());
+    let drowned_notes = dead_notes;
     let mut sfx_wav: Option<TempPath> = None;
     // 注意：主 ffmpeg 那一趟的打击音轨是**静音占位**（见上面的 `write_silent_wav`），
     // 真正的打击音一律由这里写出的 `sfx_wav` 在最后的 remux 里混进去。
@@ -3378,12 +3436,13 @@ pub async fn main(cmd: bool) -> Result<()> {
         frames as f64 / actual_render_time.as_secs_f64()
     );
     proc.wait()?;
-    if !water_sfx_events.is_empty() || sfx_wav.is_some() {
+    if !water_sfx_events.is_empty() || !lava_sfx_events.is_empty() || sfx_wav.is_some() {
         let water_time = Instant::now();
         match mix_water_sfx(
             &ffmpeg,
             &output_path,
             &water_sfx_events,
+            &lava_sfx_events,
             sfx_wav.as_ref().map(|wav| wav.path()),
             volume_sfx,
             sample_rate,
@@ -3490,18 +3549,21 @@ fn write_silent_wav(ffmpeg: &str, output: &Path, sample_rate: u32, samples: usiz
     Ok(())
 }
 
-/// 把这一遍渲染里真正播放过的进水音效（见 [`dps::core::water::take_sfx_events`]）混进渲染好的视频。
+/// 把这一遍渲染里真正播放过的进水 / 岩浆音效（见 [`dps::core::water::take_sfx_events`] 与
+/// [`dps::core::lava::take_sfx_events`]）混进渲染好的视频。
 ///
-/// 进水音效由引擎实时播放（`sasa::Sfx`），而主 ffmpeg 进程在开跑前就要拿到三条 wav 轨，
+/// 这些音效由引擎实时播放（`sasa::Sfx`），而主 ffmpeg 进程在开跑前就要拿到三条 wav 轨，
 /// 所以只能等视频写完再补一遍：`-c:v copy` 只重混音频、不重编码画面，代价很小。
-/// 素材（[`dps::core::water::hit_sfx_bytes`]）是 44.1 kHz 的 mp3，这里线性重采样到音轨的
-/// 48 kHz；事件时刻是引擎的**谱面时间**，按「音符音效」那套公式换算成视频里的位置
-/// （`before_time + (t - play_start_time) * speed_time_ratio`）。
-/// 音量已由引擎按 `water_sfx_volume` 施加在事件里，这里不再乘全局 `volume_sfx`（与实时播放一致）。
+/// 素材（[`dps::core::water::hit_sfx_bytes`] / [`dps::core::lava::sfx_bytes`]）是 44.1 kHz 的
+/// mp3，这里线性重采样到音轨的 48 kHz；事件时刻是引擎的**谱面时间**，按「音符音效」那套公式
+/// 换算成视频里的位置（`before_time + (t - play_start_time) * speed_time_ratio`）。
+/// 音量已由引擎按 `water_sfx_volume` / `lava_sfx_volume` 施加在事件里，这里不再乘全局
+/// `volume_sfx`（与实时播放一致）。
 fn mix_water_sfx(
     ffmpeg: &str,
     output_path: &Path,
     events: &[(f64, usize, f32)],
+    lava_events: &[(f64, usize, f32)],
     sfx_wav: Option<&Path>,
     volume_sfx: f32,
     sample_rate: u32,
@@ -3517,10 +3579,11 @@ fn mix_water_sfx(
 ) -> Result<()> {
     let sample_rate_f64 = sample_rate as f64;
 
-    // 1) 解码素材，统一成目标采样率的立体声交错样本
-    let mut sources: Vec<Vec<f32>> = Vec::new();
-    for bytes in dps::core::water::hit_sfx_bytes().iter() {
-        let clip = AudioClip::new(bytes.to_vec()).context("decode water sfx")?;
+    // 1) 解码素材，统一成目标采样率的立体声交错样本。
+    //    进水与岩浆各自一份素材表，事件下标在**自己那张表里**取模 —— 两边都缺素材时各自
+    //    为空即可，互不影响。
+    fn decode_source(bytes: &[u8], sample_rate_f64: f64) -> Result<Vec<f32>> {
+        let clip = AudioClip::new(bytes.to_vec()).context("decode water / lava sfx")?;
         let rate = clip.sample_rate().max(1) as f64;
         let data = clip.to_vec();
         // `AudioClip` 不给声道字段，用「帧数 = 时长 × 采样率」反推，再夹到 1..=2 声道
@@ -3540,42 +3603,85 @@ fn mix_water_sfx(
                 out.push(s0 + (s1 - s0) * frac);
             }
         }
-        sources.push(out);
+        Ok(out)
     }
-    // 缺 `appendant.water.zip` 时这里没有进水素材，但**不能**因此整体返回：
-    // 真正的打击音轨（`sfx_wav`）也靠这趟 remux 混进视频，提前返回就等于把打击音整条丢掉，
-    // 成片只剩背景音（主 ffmpeg 那条打击轨是静音占位）。
-    // 没有素材时事件日志必然也是空的，这里再兜一层，免得下面 `idx % sources.len()` 除零。
-    let events = if sources.is_empty() { &[][..] } else { events };
+    let mut water_src: Vec<Vec<f32>> = Vec::new();
+    for bytes in dps::core::water::hit_sfx_bytes().iter() {
+        water_src.push(decode_source(bytes, sample_rate_f64)?);
+    }
+    let mut lava_src: Vec<Vec<f32>> = Vec::new();
+    for bytes in dps::core::lava::sfx_bytes().iter() {
+        lava_src.push(decode_source(bytes, sample_rate_f64)?);
+    }
 
     // 2) 铺进一条与视频等长的缓冲区（末尾多留最长素材的长度）
-    let longest = sources.iter().map(|s| s.len()).max().unwrap_or(0);
+    let longest = water_src
+        .iter()
+        .chain(lava_src.iter())
+        .map(|s| s.len())
+        .max()
+        .unwrap_or(0);
     let total = ((video_length.max(0.) * sample_rate_f64).ceil() as usize) * 2 + longest;
     let mut water = vec![0f32; total];
-    let mut played = 0usize;
-    for &(time, idx, volume) in events {
-        // 谱面时间 -> 视频里的位置（和 `place_sfx` 给音符音效用的是同一套换算）
-        let position = before_time + (time - play_start_time) * speed_time_ratio;
-        if position < 0. {
-            continue;
+    // 谱面时间 -> 视频里的位置（和 `place_sfx` 给音符音效用的是同一套换算）；引擎的实例池是
+    // 「素材轮流建」的，下标取模落回素材（`idx` 可能 >= 素材数）。
+    fn place_events(
+        events: &[(f64, usize, f32)],
+        sources: &[Vec<f32>],
+        buf: &mut [f32],
+        sample_rate_f64: f64,
+        before_time: f64,
+        speed_time_ratio: f64,
+        play_start_time: f64,
+    ) -> usize {
+        if sources.is_empty() {
+            return 0;
         }
-        // 引擎的实例池是「素材轮流建」的，下标取模落回素材（`idx` 可能 >= 素材数）
-        let Some(src) = sources.get(idx % sources.len()) else {
-            continue;
-        };
-        let start = (position * sample_rate_f64).round() as usize * 2;
-        if start >= water.len() {
-            continue;
-        }
-        for (i, sample) in src.iter().enumerate() {
-            let pos = start + i;
-            if pos >= water.len() {
-                break;
+        let mut played = 0usize;
+        for &(time, idx, volume) in events {
+            let position = before_time + (time - play_start_time) * speed_time_ratio;
+            if position < 0. {
+                continue;
             }
-            water[pos] += *sample * volume;
+            let Some(src) = sources.get(idx % sources.len()) else {
+                continue;
+            };
+            let start = (position * sample_rate_f64).round() as usize * 2;
+            if start >= buf.len() {
+                continue;
+            }
+            for (i, sample) in src.iter().enumerate() {
+                let pos = start + i;
+                if pos >= buf.len() {
+                    break;
+                }
+                buf[pos] += *sample * volume;
+            }
+            played += 1;
         }
-        played += 1;
+        played
     }
+    let mut played = place_events(
+        events,
+        &water_src,
+        &mut water,
+        sample_rate_f64,
+        before_time,
+        speed_time_ratio,
+        play_start_time,
+    );
+    played += place_events(
+        lava_events,
+        &lava_src,
+        &mut water,
+        sample_rate_f64,
+        before_time,
+        speed_time_ratio,
+        play_start_time,
+    );
+    // 缺 `appendant.water.zip` / `appendant.lavafall.zip` 时这里没有素材，但**不能**因此整体
+    // 返回：真正的打击音轨（`sfx_wav`）也靠这趟 remux 混进视频，提前返回就等于把打击音整条
+    // 丢掉，成片只剩背景音（主 ffmpeg 那条打击轨是静音占位）。
     if played == 0 && sfx_wav.is_none() {
         return Ok(());
     }

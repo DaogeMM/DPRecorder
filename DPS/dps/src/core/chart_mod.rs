@@ -797,6 +797,7 @@ fn new_note(time: f64, x: f32, above: bool, fake: bool) -> Note {
         hidden: false,
         pure_config_noise: false,
         water: Default::default(),
+        lava: Default::default(),
     }
 }
 

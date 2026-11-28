@@ -562,6 +562,32 @@ export interface RenderConfig {
   waterSfxVolume: number;
   /** 受伤 / 死亡音效的并发上限（1~8） */
   waterSfxMax: number;
+  /** 谱面进岩浆：打击按键后从屏幕上缘垂下岩浆块，碰到就点燃按键、持续扣血 */
+  lavaFall: boolean;
+  /** 岩浆的不透明度（0~1） */
+  lavaOpacity: number;
+  /** 岩浆往下蔓延的速度（屏幕高 / 秒） */
+  lavaFlowSpeed: number;
+  /** 一块岩浆的半宽（屏幕宽的一半 = 1） */
+  lavaBlobSize: number;
+  /** 一块岩浆最长能垂多长（屏幕高的几分之几） */
+  lavaLength: number;
+  /** 按键的血量：被点燃后要扣掉这么多血才烧死 */
+  lavaHp: number;
+  /** 灼烧延迟（秒）：碰到岩浆后先烧这么久才开始扣血 */
+  lavaBurnDelay: number;
+  /** 每次扣血扣多少 */
+  lavaDamage: number;
+  /** 扣血间隔（秒） */
+  lavaDamageInterval: number;
+  /** 烧死动画时长（秒） */
+  lavaDeathTime: number;
+  /** 烧死时散落的粒子数 */
+  lavaDeathParticles: number;
+  /** 灼烧 / 受击音效的音量（0~1） */
+  lavaSfxVolume: number;
+  /** 灼烧 / 受击音效的并发上限（1~8） */
+  lavaSfxMax: number;
   /** 强制定位：忽略谱面自带的噪域，整屏铺一块噪域，并在每个按键周围挖掉一个矩形 */
   blockAreaForcePosition: boolean;
   /** 强制定位：按键矩形的高度 = 该值 × 屏幕高度（默认 0.2 = 20% 屏高） */
@@ -997,6 +1023,19 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   waterDeathParticles: 8.,
   waterSfxVolume: 0.5,
   waterSfxMax: 500.,
+  lavaFall: false,
+  lavaOpacity: 0.85,
+  lavaFlowSpeed: 0.12,
+  lavaBlobSize: 0.12,
+  lavaLength: 0.35,
+  lavaHp: 1.,
+  lavaBurnDelay: 1.,
+  lavaDamage: 1.,
+  lavaDamageInterval: 1.,
+  lavaDeathTime: 0.5,
+  lavaDeathParticles: 8.,
+  lavaSfxVolume: 0.5,
+  lavaSfxMax: 500.,
   blockAreaForcePosition: false,
   blockAreaForceHeight: 0.2,
   blockAreaForceWidth: 1.9,

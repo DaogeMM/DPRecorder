@@ -2622,6 +2622,8 @@ impl Scene for GameScene {
                 self.chart.render_block_area(&mut self.res);
                 // 「屏幕进水」：同一台相机、同一层（在噪域之上）再盖一层水贴图。
                 crate::core::water::draw_water(&mut self.res);
+                // 「谱面进岩浆」：再盖一层岩浆块（叠在水面之上）。
+                crate::core::lava::draw_lava(&mut self.res);
             }
         }
 
@@ -2794,6 +2796,8 @@ impl Scene for GameScene {
                         self.chart.render_noise_reveal(&self.res);
                     }
                     crate::core::water::draw_water(&mut self.res);
+                    // 「谱面进岩浆」：拖影路径同样在拷屏之后补画（见上面 `noise_on_screen` 那条注释）。
+                    crate::core::lava::draw_lava(&mut self.res);
                 }
             }
         } else {

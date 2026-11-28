@@ -631,6 +631,39 @@ pub struct Config {
     /// 默认 500.（实际上等于不限）。
     pub water_sfx_max: f32,
 
+    // ---- 「谱面进岩浆」（高级 → 更多）----
+    /// 「谱面进岩浆」总开关（高级 → 更多）：打击按键时在谱面上方留下一小块岩浆并启用按键的灼烧血量。
+    /// 岩浆贴在屏幕顶边往下蔓延，碰到岩浆的按键开始灼烧，血量归零即死亡。默认关闭。
+    pub lava_fall: bool,
+    /// 岩浆的不透明度（0~1）。默认 0.85。
+    pub lava_opacity: f32,
+    /// 岩浆向下蔓延 / 下落的速度，单位「屏幕高 / 秒」。默认 0.12。
+    pub lava_flow_speed: f32,
+    /// 每块岩浆的半宽（屏幕宽的一半是 1）：宽度 = 2 × 这个值。默认 0.12。
+    pub lava_blob_size: f32,
+    /// 每块岩浆的最大长度：屏幕高的几分之几（1 = 整屏高）。长满之后整块开始往下掉。默认 0.35。
+    pub lava_length: f32,
+    /// 每个按键的血量（点）。碰到岩浆后按下面的节奏扣血，归零即「灼烧死亡」。默认 1.。
+    pub lava_hp: f32,
+    /// 「碰到岩浆后多久才开始灼烧」（秒）：碰到岩浆的这段时间里不扣血，烧够这么久之后才开始按
+    /// `lava_damage_interval` 的节奏扣血。**一旦点燃就不会熄灭**，离开岩浆也继续烧。默认 1.。
+    pub lava_burn_delay: f32,
+    /// 每次扣血的血量（点）。默认 1.。
+    pub lava_damage: f32,
+    /// 两次扣血之间的间隔（秒）：烧够 `lava_burn_delay` 之后每这么多秒扣一次 `lava_damage`，
+    /// 同时闪红一次并播一次灼烧 + 受击音效。默认 1.。
+    pub lava_damage_interval: f32,
+    /// 按键死亡后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 0.5。
+    pub lava_death_time: f32,
+    /// 按键死亡瞬间喷出的粒子数量。默认 8.。
+    pub lava_death_particles: f32,
+    /// 灼烧 / 受击音效的音量（0~1），音效取 `appendant/appendant.lavafall.zip` 里 `hit/` 下的素材
+    /// （缺包则不出声）。默认 0.5。
+    pub lava_sfx_volume: f32,
+    /// 灼烧 / 受击音效的并发上限：同一时刻最多同时响几个（夹到 1~512，小数向下取整）。
+    /// 默认 500.（实际上等于不限）。
+    pub lava_sfx_max: f32,
+
     /// 「噪域颜色」：简化噪域的填充颜色 rgb（0~1），默认 `#E61A1A`（红）；
     /// `enable` **之前**用它的淡色（向白色混 60%），减算块两种颜色都取反
     pub block_area_color: [f32; 3],
@@ -1121,6 +1154,19 @@ impl Default for Config {
             water_death_particles: 8.,
             water_sfx_volume: 0.5,
             water_sfx_max: 500.,
+            lava_fall: false,
+            lava_opacity: 0.85,
+            lava_flow_speed: 0.12,
+            lava_blob_size: 0.12,
+            lava_length: 0.35,
+            lava_hp: 1.,
+            lava_burn_delay: 1.,
+            lava_damage: 1.,
+            lava_damage_interval: 1.,
+            lava_death_time: 0.5,
+            lava_death_particles: 8.,
+            lava_sfx_volume: 0.5,
+            lava_sfx_max: 500.,
             block_area_color: hex_color("#E61A1A"),
             block_area_normal_color: hex_color("#E61A1A"),
             block_area_alpha: 0.25,

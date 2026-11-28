@@ -27,6 +27,7 @@ import {
   isQzkagoChart,
   isRrChart,
   lavaPack,
+  lavaFallPack,
   missingAppendant,
   openAppendantDir,
   waterPack,
@@ -349,9 +350,11 @@ async function checkAppendants(config: RenderConfig) {
       console.warn(e);
     }
   }
-  // 岩浆噪域读 appendant.lava.zip（基岩贴图 + 岩浆帧），屏幕进水（含水下受伤音效）读 appendant.water.zip
+  // 岩浆噪域读 appendant.lava.zip（基岩贴图 + 岩浆帧），屏幕进水（含水下受伤音效）读 appendant.water.zip，
+  // 谱面进岩浆（含灼烧 / 受击音效）读 appendant.lavafall.zip
   if (config.blockAreaLava) addMissing(lavaPack(status));
   if (config.waterScreen) addMissing(waterPack(status));
+  if (config.lavaFall) addMissing(lavaFallPack(status));
   // 「报应SP」谱面固定钉在 appendant.retri.zip 上，配置里选别的皮肤也换不掉
   if (isBaoyingSpChart(chartPath.value)) addMissing(appendantItem(status, 'appendant.retri.zip'));
   // 「痉挛SP」的演出插图只有 appendant.spas.zip 里有，缺了这段演出就什么都不画

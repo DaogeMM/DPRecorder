@@ -232,6 +232,17 @@ impl JudgeLine {
                 crate::core::water::update(note, res, &tr, &mut ctrl_obj, line_height);
             }
         }
+        // 「谱面进岩浆」：同样的理由每帧补一遍 —— 普通按键第一次 `note.update` 之后就离开
+        // `update_order` 了，不补的话只有长条会被烧。`lava.last == res.time` 表示这一帧上面
+        // 那圈已经更新过它。
+        if res.config.lava_fall {
+            for note in self.notes.iter_mut() {
+                if note.lava.last == res.time {
+                    continue;
+                }
+                crate::core::lava::update(note, res, &tr, &mut ctrl_obj, line_height);
+            }
+        }
         drop(ctrl_obj);
         match &mut self.kind {
             JudgeLineKind::Text(anim) => {
@@ -264,16 +275,17 @@ impl JudgeLine {
         };
         let not_judge = |index: usize| {
             let note = &self.notes[index];
-            // 「屏幕进水」：溺水死亡动画播放期间（`water_death > 0`）不能被当成「可以跳过」
+            // 「屏幕进水」/「谱面进岩浆」：死亡动画播放期间（`death > 0`）不能被当成「可以跳过」
             // 而移出渲染列表 —— 否则普通按键（Click / Drag / Flick）的常红 + 倾斜 + 淡出
             // 只会闪一帧就没了（这个游标一推进，`Line::render` 的循环就再也扫不到它）。
-            if note.water.death > 0. {
+            let (death, death_total) = note.danger_death();
+            if death > 0. {
                 return false;
             }
-            if note.water.death_total > 0. {
-                // 「屏幕进水」：溺水死亡的动画已经播完 ⇒ 直接移出渲染列表。否则长条要一直画到
-                // 自己的 `end_time`（原版「判定后长条淡化」那条路），屏幕上会留一根发白的半透明
-                // 长条（去掉长条死亡后的淡色效果）。`Note::dead()` 同一帧也会把它从
+            if death_total > 0. {
+                // 「屏幕进水」/「谱面进岩浆」：死亡的动画已经播完 ⇒ 直接移出渲染列表。否则长条要
+                // 一直画到自己的 `end_time`（原版「判定后长条淡化」那条路），屏幕上会留一根发白的
+                // 半透明长条（去掉长条死亡后的淡色效果）。`Note::dead()` 同一帧也会把它从
                 // `update_order` 里拿掉。
                 return true;
             }
@@ -624,7 +636,7 @@ impl JudgeLine {
                             NoteKind::Hold { end_time, .. } => res.time <= end_time,
                             _ => false,
                         };
-                        if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.water.death <= 0. {
+                        if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.danger_death().0 <= 0. {
                             note.render_force_linger(res, &mut config);
                             continue;
                         }
@@ -675,7 +687,7 @@ impl JudgeLine {
                                 NoteKind::Hold { end_time, .. } => res.time <= end_time,
                                 _ => false,
                             };
-                            if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.water.death <= 0. {
+                            if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.danger_death().0 <= 0. {
                                 note.render_force_linger(res, &mut config);
                                 continue;
                             }
