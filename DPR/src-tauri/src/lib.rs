@@ -1943,7 +1943,13 @@ fn pack_candidates(dir: &Path) -> Vec<(String, PathBuf)> {
 fn get_respacks() -> Result<Vec<RespackInfo>, InvokeError> {
     (|| {
         let dir = respack_dir()?;
-        Ok(pack_candidates(&dir)
+        let mut candidates = pack_candidates(&dir);
+        // Milthm 皮肤体积大、放在 `appendant/` 里（不随安装包），但它是给用户挑的界面皮肤，
+        // 所以也列进下拉框；zip 优先、其次同名目录，判据与 `appendant::pack_in` 一致。
+        if let Some(path) = appendant::dir().and_then(|dir| appendant::pack_in(&dir, appendant::MILTHM)) {
+            candidates.push(("Milthm".to_owned(), path));
+        }
+        Ok(candidates
             .into_iter()
             .map(|(name, path)| {
                 let missing: Vec<String> = appendant::missing_files(&path, appendant::SKIN_FILES)

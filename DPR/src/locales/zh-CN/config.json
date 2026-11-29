@@ -391,6 +391,8 @@
   "render-ui-combo-tip": "画面上显示连击数",
   "render-ui-bar": "进度条",
   "render-ui-bar-tip": "顶部谱面进度条，右侧带游标",
+  "render-ui-milthm": "Milthm 界面",
+  "render-ui-milthm-tip": "把游玩界面的分数、连击、曲名、难度、准确率与暂停键换成 Milthm 的样式；需要资源包里带 Milthm 皮肤与字体",
   "render-background": "背景",
   "render-background-tip": "是否画曲绘背景，关掉只剩纯黑底",
   "render-background-dim": "背景压暗",

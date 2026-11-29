@@ -189,6 +189,7 @@ const RENDER_ITEM = {
   renderUiScore: { widget: 'checkbox' },
   renderUiCombo: { widget: 'checkbox' },
   renderUiBar: { widget: 'checkbox' },
+  renderUiMilthm: { widget: 'checkbox' },
   flipChart: { widget: 'checkbox' },
   flipUi: { widget: 'checkbox' },
   mirrorAngle: { widget: 'number', uiValue: 'number' },

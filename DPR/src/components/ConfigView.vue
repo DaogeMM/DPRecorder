@@ -208,7 +208,7 @@ const {
   limitThreshold,
   loudnessEqualization, audioMixOptimization, fileNameFormat, renderLine, renderLineExtra, hideNotesOnNegativeLineAlpha,
   renderNote, renderDoubleHint, renderPendingNote, pendingNoteColor, renderUiPause, renderUiName, renderUiLevel, renderUiDifficulty,
-  renderUiScore, renderUiCombo, renderUiBar, flipChart, flipUi, mirrorAngle, renderBg, renderBgDim, solidBg, backgroundDim,
+  renderUiScore, renderUiCombo, renderUiBar, renderUiMilthm, flipChart, flipUi, mirrorAngle, renderBg, renderBgDim, solidBg, backgroundDim,
   // 谱面侧渲染参数：它们与谱面信息（ChartInfo）同名，`RenderView.buildParams()` 会并进 info，
   // **配置值优先** ⇒ 导入谱面不再覆盖这些设置（详见下面对「宽 : 高」与「偏移」的说明）
   forceAspectRatio, foldAnimation, pureConfigChart, pureConfigChartLineY, pureConfigChartSpeed,
@@ -899,6 +899,9 @@ defineExpose({
                `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
           <CfgSwitch :label="t('roman')" v-model="roman" :tip="t('roman-tip')" />
           <CfgSwitch :label="t('chinese')" v-model="chinese" :tip="t('chinese-tip')" />
+          <!-- Milthm 界面还没完工，入口先不露出；配置项（renderUiMilthm）仍可由 config.toml 打开。
+               完工后把这一行放回去即可。 -->
+          <!-- <CfgSwitch :label="t('render-ui-milthm')" v-model="renderUiMilthm" :tip="t('render-ui-milthm-tip')" /> -->
         </div>
       </PhiSection>
     </PhiGroup>

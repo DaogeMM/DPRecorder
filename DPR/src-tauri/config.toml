@@ -85,6 +85,7 @@ renderUiDifficulty = true
 renderUiScore = true
 renderUiCombo = true
 renderUiBar = true
+renderUiMilthm = false   # Milthm 界面：只替换游玩界面的 HUD（分数 / 连击 / 曲名 / 难度 / 准确率 / 暂停键 / 顶部细条）
 flipChart = false        # 颠倒界面 · 谱面：谱面沿屏幕水平中线镜像（判定线、按键、噪域、打击特效一起）
 flipUi = false           # 颠倒界面 · 界面：分数 / 连击 / 曲名 / 难度等界面元素原地转 180°（位置不变）
 mirrorAngle = 0          # 镜像角度：按给定角度（度，自动对 360 取余）镜像谱面；0 表示不镜像，叠加在 flip 之后

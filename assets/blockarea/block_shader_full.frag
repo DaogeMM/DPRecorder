@@ -198,8 +198,9 @@ mediump float u_xlat16_13;
     if (_LavaMode < 0.5) {
         u_xlat16_1.xyz = blockPalette(uDisabledFillColor.xyz, rgb) * vec3(uDisabledFillOpacity);
     } else {
-        vec2 u_lavaUV = lavaUV(sceneUV);
-        u_xlat16_1.xyz = texture2D(_LavaTex, u_lavaUV).xyz * vec3(uDisabledFillOpacity);
+        // 透明底贴图（噪域皮肤）按 alpha 盖在官方填充色上：透明处保留原填充色。
+        vec4 u_lava = texture2D(_LavaTex, lavaUV(sceneUV));
+        u_xlat16_1.xyz = mix(blockPalette(uDisabledFillColor.xyz, rgb), u_lava.rgb, u_lava.a) * vec3(uDisabledFillOpacity);
     }
     u_xlat16_1.xyz = u_xlat4.xyz * vec3(uDisabledSparkOpacity) + u_xlat16_1.xyz;
     result.xyz = vec3(u_xlat16_0) * u_xlat16_1.xyz;
@@ -372,11 +373,13 @@ vec4 fullActive() {
         u_xlat1.xyz = (-u_xlat16_9.xyz) * u_xlat1.xyz + u_xlat16_3.xyw;
         u_xlat1.xyz = u_xlat6.xyz * u_xlat1.xyz + u_xlat16_10.xyz;
         u_xlat1.xyz = clamp(u_xlat1.xyz, 0.0, 1.0);
+        vec3 u_fillColor = (-vec3(u_xlat16_35)) * vec3(vec3(_DisplaceBlendIntensity, _DisplaceBlendIntensity, _DisplaceBlendIntensity)) + blockPalette(_FillColor.xyz, rgb);
         if (_LavaMode < 0.5) {
-            u_xlat16_3.xyz = (-vec3(u_xlat16_35)) * vec3(vec3(_DisplaceBlendIntensity, _DisplaceBlendIntensity, _DisplaceBlendIntensity)) + blockPalette(_FillColor.xyz, rgb);
+            u_xlat16_3.xyz = u_fillColor;
         } else {
-            vec2 u_lavaUV = lavaUV(sceneUV);
-            u_xlat16_3.xyz = texture2D(_LavaTex, u_lavaUV).xyz;
+            // 透明底贴图（噪域皮肤）按 alpha 盖在官方填充色上：透明处保留原填充色。
+            vec4 u_lava = texture2D(_LavaTex, lavaUV(sceneUV));
+            u_xlat16_3.xyz = mix(u_fillColor, u_lava.rgb, u_lava.a);
         }
         u_xlat16_5.xyz = u_xlat1.xyz + (-u_xlat16_3.xyz);
         u_xlat16_3.xyz = vec3(_FillStrength) * u_xlat16_5.xyz + u_xlat16_3.xyz;

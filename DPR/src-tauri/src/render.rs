@@ -242,6 +242,8 @@ pub struct RenderConfig {
     pub render_ui_score: bool,
     pub render_ui_combo: bool,
     pub render_ui_bar: bool,
+    /// Milthm 界面：只替换游玩界面的 HUD（分数 / 连击 / 曲名 / 难度 / 准确率 / 暂停键 / 顶部细条）。
+    pub render_ui_milthm: bool,
     /// 颠倒界面 · 谱面：谱面相对屏幕的水平中线镜像（判定线、按键、噪域、打击特效一起）
     pub flip_chart: bool,
     /// 颠倒界面 · 界面：分数 / 连击 / 曲名 / 难度等界面元素原地转 180°（位置不变）
@@ -870,6 +872,7 @@ impl RenderConfig {
             render_ui_score: self.render_ui_score,
             render_ui_combo: self.render_ui_combo,
             render_ui_bar: self.render_ui_bar,
+            render_ui_milthm: self.render_ui_milthm,
             flip_chart: self.flip_chart,
             flip_ui: self.flip_ui,
             mirror_angle: self.mirror_angle,
@@ -1245,6 +1248,7 @@ impl Default for RenderConfig {
             render_ui_score: true,
             render_ui_combo: true,
             render_ui_bar: true,
+            render_ui_milthm: false,
             flip_chart: false,
             flip_ui: false,
             mirror_angle: 0.,

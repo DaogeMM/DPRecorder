@@ -6,7 +6,7 @@ use crate::{
     fs::FileSystem,
     info::ChartInfo,
     particle::{AtlasConfig, ColorCurve, Curve, Emitter, EmitterConfig, Interpolation, ParticleShape},
-    ui::TextPainter,
+    ui::{FontArc, TextPainter},
 };
 // 只有 `play` 构建里才有 `health` 字段（见下面的 `Resource`）。
 #[cfg(feature = "play")]
@@ -21,6 +21,7 @@ use rand_pcg::{rand_core::SeedableRng, Pcg32};
 use rustc_hash::FxHashMap;
 use sasa::{AudioClip, AudioManager, Sfx};
 use serde::Deserialize;
+use tracing::warn;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, VecDeque},
@@ -796,6 +797,14 @@ pub struct Resource {
     pub icon_resume: SafeTexture,
     pub icon_proceed: SafeTexture,
 
+    /// 「Milthm 界面」的字体。只在开关打开时加载（字体约 6 MB）；放 `RefCell` 是因为界面
+    /// 绘制借的是 `&Resource`（见 `Chart::with_element`），要能从这里借出可变画笔。
+    pub milthm_font: RefCell<Option<TextPainter>>,
+    /// 「Milthm 界面」的暂停键圆底图标；包里没带时为 `None`（那一块不画）。
+    pub milthm_pause: Option<SafeTexture>,
+    /// 「Milthm 界面」顶部进度条用的横向渐隐贴图；包里没带时为 `None`。
+    pub milthm_pro: Option<SafeTexture>,
+
     pub emitter: ParticleEmitter,
 
     pub audio: AudioManager,
@@ -990,6 +999,35 @@ impl Resource {
         #[cfg(feature = "play")]
         let health = Health::new(config.health_mode.clone().unwrap_or_default());
 
+        // 「Milthm 界面」的资源全部随皮肤包走：优先从当前选的包里读，没选包时再试附带包
+        // `appendant.milthm`。字体约 6 MB，这些只在开关打开时读；任何一项缺失都退回默认
+        // 外观，不因为一个界面选项让整局加载失败。
+        let pack_entry = |name: &str| {
+            config
+                .res_pack_path
+                .as_ref()
+                .and_then(|path| crate::core::appendant::entry_file(std::path::Path::new(path), name))
+                .or_else(|| crate::core::appendant::entry(crate::core::appendant::MILTHM, name))
+        };
+        let load_milthm_tex = |name: &str| {
+            pack_entry(name)
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|img| SafeTexture::from(img).with_filter(GL_LINEAR))
+        };
+        let milthm_font = if config.render_ui_milthm {
+            pack_entry("milthm.ttf").and_then(|bytes| match FontArc::try_from_vec(bytes) {
+                Ok(font) => Some(TextPainter::new(font)),
+                Err(err) => {
+                    warn!("Failed to parse milthm.ttf: {err}");
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        let milthm_pause = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pause.png")).flatten();
+        let milthm_pro = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pro.png")).flatten();
+
         macroquad::window::gl_set_drawcall_buffer_capacity(MAX_SIZE * 4, MAX_SIZE * 6);
         Ok(Self {
             config,
@@ -1016,6 +1054,10 @@ impl Resource {
             icon_retry: load_tex!("retry.png"),
             icon_resume: load_tex!("resume.png"),
             icon_proceed: load_tex!("proceed.png"),
+
+            milthm_font: RefCell::new(milthm_font),
+            milthm_pause,
+            milthm_pro,
 
             emitter,
 

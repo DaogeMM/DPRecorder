@@ -20,7 +20,7 @@ use crate::{
     judge::Judge,
     parse::{RPE_WIDTH, parse_extra, parse_pec, parse_phigros, parse_rpe},
     time::TimeManager,
-    ui::{RectButton, Ui}
+    ui::{RectButton, TextPainter, Ui}
 };
 use anyhow::{bail, Context, Result};
 use concat_string::concat_string;
@@ -30,6 +30,7 @@ use sasa::{AudioClip, Music, MusicParams};
 use serde::{Deserialize, Serialize};
 use std::{
     any::Any,
+    cell::RefCell,
     io::Cursor,
     ops::{DerefMut, Range},
     sync::Arc,
@@ -1098,6 +1099,156 @@ impl GameScene {
         (screen_width() / screen_height()) / self.res.aspect_ratio
     }
 
+    /// 用 Milthm 字体画一行字；`size` 与坐标都是引擎的 UI 单位。
+    ///
+    /// `font` 是 `Resource` 里的可选画笔（开关关闭或字体缺失时是 `None`），此时退回默认字体。
+    fn milthm_text(
+        ui: &mut Ui,
+        font: &RefCell<Option<TextPainter>>,
+        text: &str,
+        x: f32,
+        y: f32,
+        anchor: (f32, f32),
+        size: f32,
+        color: Color,
+        max_width: Option<f32>,
+    ) -> Rect {
+        let mut font = font.borrow_mut();
+        let mut draw = ui.text(text).pos(x, y).anchor(anchor.0, anchor.1).size(size).color(color);
+        if let Some(max_width) = max_width {
+            draw = draw.max_width(max_width);
+        }
+        draw.draw_with_font(font.as_mut())
+    }
+
+    /// 「Milthm 界面」的游玩 HUD。
+    ///
+    /// 坐标按 Milthm 1920×1080 的界面清单换算：1 单位 = 540 设计像素，y=-1 是屏幕上沿
+    /// （与默认界面同一套 UI 相机），`fade` 与默认界面一致，开场/结束整体上下滑动。字号按
+    /// `0.04 * size * 画面高` 换算，1080p 下 1 个 size 单位 = 43.2 像素。
+    fn draw_milthm_ui(
+        ui: &mut Ui,
+        chart: &Chart,
+        judge: &Judge,
+        res: &Resource,
+        p: f32,
+        alpha: f32,
+        progress: f32,
+    ) {
+        let aspect = res.aspect_ratio;
+        let fade = (1. - p) * 0.4;
+        let px = |v: f32| v / 540.;
+        let x_left = |v: f32| -aspect + px(v);
+        let x_right = |v: f32| aspect - px(1920. - v);
+        let y_top = |v: f32| -1. + px(v) - fade;
+        let font = |v: f32| v / 43.2;
+
+        // 顶部细条：Milthm 的 Pro 是一张横向渐隐的白色贴图，这里按谱面进度截宽。
+        // 进度条关闭时整条不画，与默认界面的开关语义一致。
+        if res.config.render_ui_bar && progress > 0. {
+            if let Some(pro) = res.milthm_pro.as_ref() {
+                let y = y_top(-7.5);
+                let rect = Rect::new(-aspect, y, 2. * aspect * progress, px(15.));
+                chart.with_element(ui, res, UIElement::Bar, Some((-aspect, y)), Some((-aspect, y)), |ui, color| {
+                    ui.fill_rect(rect, (**pro, rect, ScaleType::Fit, Color { a: color.a * alpha * 0.6, ..color }));
+                });
+            }
+        }
+
+        // 暂停键：Milthm 是白色圆底加两条镂空竖杠。
+        if res.config.render_ui_pause {
+            if let Some(pause) = res.milthm_pause.as_ref() {
+                let cx = x_left(95.);
+                let cy = y_top(94.);
+                let s = px(76.8);
+                let rect = Rect::new(cx - s / 2., cy - s / 2., s, s);
+                chart.with_element(ui, res, UIElement::Pause, Some((cx, cy)), Some((cx, cy)), |ui, color| {
+                    ui.fill_rect(rect, (**pause, rect, ScaleType::Fit, Color { a: color.a * alpha, ..color }));
+                });
+            }
+        }
+
+        // 曲名与难度：左上角两行，都带一层柔边投影（不是描边）。
+        if res.config.render_ui_name {
+            let x = x_left(190.7);
+            let y = y_top(73.);
+            let width = px(536.9);
+            chart.with_element(ui, res, UIElement::Name, Some((x, y)), Some((x, y)), |ui, color| {
+                let c = Color { a: color.a * alpha, ..color };
+                let shadow = Color::new(0., 0., 0., c.a * 0.5);
+                Self::milthm_text(ui, &res.milthm_font, &res.info.name, x + 0.002, y + 0.002, (0., 0.5), font(38.4), shadow, Some(width));
+                Self::milthm_text(ui, &res.milthm_font, &res.info.name, x, y, (0., 0.5), font(38.4), c, Some(width));
+            });
+        }
+        if res.config.render_ui_difficulty {
+            // 与默认界面一致：判定线绑了 Level 就显示含难度名的完整文本，否则显示缩写。
+            let level = chart.has_element(UIElement::Level);
+            let text = if level || res.config.render_ui_level { &res.info.difficulty } else { &res.info.diff };
+            let x = x_left(190.7);
+            let y = y_top(118.);
+            let width = px(536.5);
+            let element = if level { UIElement::Level } else { UIElement::Dif };
+            chart.with_element(ui, res, element, Some((x, y)), Some((x, y)), |ui, color| {
+                let c = Color { a: color.a * alpha * 0.639, ..color };
+                let shadow = Color::new(0., 0., 0., c.a * 0.5);
+                Self::milthm_text(ui, &res.milthm_font, text, x + 0.002, y + 0.002, (0., 0.5), font(28.8), shadow, Some(width));
+                Self::milthm_text(ui, &res.milthm_font, text, x, y, (0., 0.5), font(28.8), c, Some(width));
+            });
+        }
+
+        // 连击与上方标题：全 Perfect 时显示 ALL PERFECT，只是没有 Bad/Miss 时显示 FULL COMBO。
+        if res.config.render_ui_combo {
+            let counts = judge.counts();
+            let title = if counts[1] == 0 && counts[2] == 0 {
+                "ALL PERFECT"
+            } else if counts[2] == 0 {
+                "FULL COMBO"
+            } else {
+                ""
+            };
+            let combo = match judge.combo() {
+                0 => "0".to_string(),
+                n if res.config.roman => Self::int_to_roman(n),
+                n if res.config.chinese => Self::int_to_chinese(n),
+                n => n.to_string(),
+            };
+            let cx = x_left(960.);
+            let cy = y_top(128.);
+            let tx = x_left(960.);
+            let ty = y_top(69.);
+            chart.with_element(ui, res, UIElement::ComboNumber, Some((cx, cy)), Some((cx, cy)), |ui, color| {
+                let c = Color { a: color.a * alpha, ..color };
+                if !combo.is_empty() {
+                    Self::milthm_text(ui, &res.milthm_font, &combo, cx, cy, (0.5, 0.5), font(51.2), c, Some(px(240.)));
+                }
+                if !title.is_empty() {
+                    Self::milthm_text(ui, &res.milthm_font, title, tx, ty, (0.5, 0.5), font(38.4), c, Some(px(400.)));
+                }
+            });
+        }
+
+        // 分数与准确率：右上角右对齐。罗马/中文数字开关沿用，其余直接显示数值，不补前导零。
+        if res.config.render_ui_score {
+            let value = (judge.score() / 1_000_000. * res.info.score_total as f64).round() as u32;
+            let score = if res.config.roman {
+                Self::int_to_roman(value)
+            } else if res.config.chinese {
+                Self::int_to_chinese(value)
+            } else {
+                value.to_string()
+            };
+            let sx = x_right(1867.9);
+            let sy = y_top(41.9);
+            let ax = x_right(1867.9);
+            let ay = y_top(107.1);
+            chart.with_element(ui, res, UIElement::Score, Some((sx, sy)), Some((sx, sy)), |ui, color| {
+                Self::milthm_text(ui, &res.milthm_font, &score, sx, sy, (1., 0.), font(51.2), Color { a: color.a * alpha, ..color }, Some(px(335.8)));
+                let acc = format!("{:.2}%", judge.real_time_accuracy() * 100.);
+                Self::milthm_text(ui, &res.milthm_font, &acc, ax, ay, (1., 0.), font(38.4), Color { a: color.a * alpha * 0.639, ..color }, Some(px(336.)));
+            });
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, tm: &mut TimeManager) -> Result<()> {
         let time = tm.now();
         let p = match self.state {
@@ -1129,9 +1280,16 @@ impl GameScene {
         let margin = 0.0425 * scale_ratio;
         let pause_w = 0.011 * scale_ratio;
         let pause_h = pause_w * 3.5;
-        // 常驻的暂停小按钮：保持 Phira 原来的位置（左上角、分数下面）。
+        // 常驻的暂停小按钮：默认界面保持 Phira 原来的位置（左上角、分数下面），
+        // Milthm 界面按它的界面清单放在 (95,94)（设计像素）。
         // 这个不能动：右下角那套是「暂停界面」的菜单按钮，和它无关。
-        let pause_center = Point::new(-aspect_ratio + 0.0525 * scale_ratio, top + eps * 3.6454 - (1. - p) * 0.4 + pause_h / 2.);
+        let pause_center = if res.config.render_ui_milthm {
+            Point::new(-aspect_ratio + 95. / 540., -1. + 94. / 540. - (1. - p) * 0.4)
+        } else {
+            Point::new(-aspect_ratio + 0.0525 * scale_ratio, top + eps * 3.6454 - (1. - p) * 0.4 + pause_h / 2.)
+        };
+        // 点击判定范围：Milthm 的按钮画得更大（76.8 设计像素），半径跟着放大
+        let pause_radius = if res.config.render_ui_milthm { 40. / 540. } else { 0.05 };
         if res.config.interactive
             && !tm.paused()
             && self.pause_rewind.time.is_none()
@@ -1140,7 +1298,7 @@ impl GameScene {
                 touch.phase == TouchPhase::Started && {
                     let p = touch.position;
                     let p = Point::new(p.x * screen_aspect, p.y * screen_aspect);
-                    (pause_center - p).norm() < 0.05
+                    (pause_center - p).norm() < pause_radius
                 }
             })
         {
@@ -1157,6 +1315,15 @@ impl GameScene {
         }
         if tm.now() as f32 - self.pause_first_time <= PAUSE_CLICK_INTERVAL {
             ui.fill_circle(pause_center.x, pause_center.y, 0.05 * scale_ratio, Color::new(1., 1., 1., 0.5));
+        }
+
+        // 「Milthm 界面」整套重画：只换游玩 HUD，不碰判定线、按键皮肤与结算。
+        if res.config.render_ui_milthm {
+            let offset = self.chart.offset + self.info_offset + res.config.offset;
+            let range = self.exercise_range.start..self.exercise_range.end;
+            let progress = ((res.time - range.start + offset) / (range.end - range.start)).clamp(0., 1.) as f32;
+            Self::draw_milthm_ui(ui, &self.chart, &self.judge, res, p, c.a, progress);
+            return Ok(());
         }
 
         let score_value = match xuejiang_sp.and_then(|it| it.score) {

@@ -212,6 +212,9 @@ pub struct Config {
     pub render_ui_score: bool,
     pub render_ui_combo: bool,
     pub render_ui_bar: bool,
+    /// 「Milthm 界面」：游玩界面换成 Milthm 的布局与字体（分数 / 连击 / 曲名 / 难度 / 准确率 /
+    /// 暂停键 / 顶部进度条）。只换界面，按键皮肤与判定线不受影响。
+    pub render_ui_milthm: bool,
     /// 「颠倒界面」的谱面开关：谱面相对屏幕的水平中线（中心 X 轴）镜像。
     ///
     /// 靠 `Chart::render` 的模型矩阵把 y 比例取反实现（与 `flip_x` 的 x 比例取反对称），
@@ -986,6 +989,7 @@ impl Default for Config {
             render_ui_score: true,
             render_ui_combo: true,
             render_ui_bar: true,
+            render_ui_milthm: false,
             flip_chart: false,
             flip_ui: false,
             mirror_angle: 0.,

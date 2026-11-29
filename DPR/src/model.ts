@@ -236,6 +236,8 @@ export interface RenderConfig {
   renderUiScore: boolean;
   renderUiCombo: boolean;
   renderUiBar: boolean;
+  /** Milthm 界面：只替换游玩界面的 HUD（分数 / 连击 / 曲名 / 难度 / 准确率 / 暂停键 / 顶部细条）。 */
+  renderUiMilthm: boolean;
   /** 颠倒界面 · 谱面：谱面相对屏幕的水平中线镜像（判定线、按键、噪域、打击特效一起）。 */
   flipChart: boolean;
   /** 颠倒界面 · 界面：分数 / 连击 / 曲名 / 难度等界面元素原地转 180°（位置不变）。 */
@@ -857,6 +859,7 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   renderUiScore: true,
   renderUiCombo: true,
   renderUiBar: true,
+  renderUiMilthm: false,
   flipChart: false,
   flipUi: false,
   mirrorAngle: 0,

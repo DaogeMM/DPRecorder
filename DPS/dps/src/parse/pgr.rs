@@ -416,10 +416,20 @@ fn parse_judge_line(mut pgr: PgrJudgeLine, max_time: f64, format_version: u32) -
     let cache = JudgeLineCache::new(&mut notes);
     Ok(JudgeLine {
         object: Object {
-            alpha: match format_version {
-                2 => parse_float_events_fv2(r, pgr.alpha_events),
-                _ => parse_float_events(r, pgr.alpha_events),
-            }.with_context(|| ptl!("alpha-events-parse-failed"))?,
+            alpha: {
+                // PGR 的透明度没有 RPE 那种「负 alpha = 隐藏整条线按键」的扩展语义：官方谱里
+                // 会擦出 -0.05 这种负值（烘焙/缓动把 0 抹过了头），而 `line.rs` 会把任何小于 0
+                // 的 alpha 当成隐藏标记（`hide_notes_on_negative_line_alpha`），于是线该不可见的
+                // 那一段，线上的按键也跟着一起消失。这里把负值夹回 0。
+                let mut alpha = match format_version {
+                    2 => parse_float_events_fv2(r, pgr.alpha_events),
+                    _ => parse_float_events(r, pgr.alpha_events),
+                }.with_context(|| ptl!("alpha-events-parse-failed"))?;
+                for kf in alpha.keyframes.iter_mut() {
+                    kf.value = kf.value.max(0.);
+                }
+                alpha
+            },
             scale: AnimVector(AnimFloat::fixed(5.75 / 6.0), AnimFloat::default()),
             rotation: match format_version {
                 2 => parse_float_events_fv2(r, pgr.rotate_events),
@@ -845,6 +855,45 @@ mod fv2_tests {
                 "channel {channel}: {}/{count:?} samples deviate beyond tolerance",
                 bad[channel]
             );
+        }
+    }
+
+    /// PGR 的透明度没有 RPE 那种「负 alpha = 隐藏整条线按键」的扩展语义：官方谱会把 alpha
+    /// 擦到 -0.05 这种量级（烘焙/缓动把 0 抹过了头）。解析时必须夹回 0，否则 `line.rs` 会把
+    /// 那条线那一段的按键一起藏掉 —— 这张 IN 谱第 6 条线 49–76 s 的 11 颗按键就是这么消失的
+    /// （同一张谱的 AT 版没有负值，显示正常）。
+    #[test]
+    fn pgr_negative_alpha_is_clamped_to_zero() {
+        let Some(path) = example_path("pez/WhatdoyouwantmorethanaHappyending.Apo11oHALOprogramft安月名莉子大瀬良あい.0.IN.pez") else {
+            eprintln!("skip: example chart not found");
+            return;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("skip: example chart not found");
+            return;
+        };
+        let text = {
+            use std::io::Read;
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let mut text = String::new();
+            zip.by_name("IN.json").unwrap().read_to_string(&mut text).unwrap();
+            text
+        };
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let raw_negatives = json["judgeLineList"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|line| line["judgeLineDisappearEvents"].as_array().cloned().unwrap_or_default())
+            .filter(|e| e["start"].as_f64().unwrap_or(0.) < 0. || e["end"].as_f64().unwrap_or(0.) < 0.)
+            .count();
+        assert!(raw_negatives > 0, "the fixture no longer contains negative alpha events");
+
+        let chart = parse_phigros(&text, ChartExtra::default()).expect("chart should parse");
+        for (index, line) in chart.lines.iter().enumerate() {
+            for kf in line.object.alpha.keyframes.iter() {
+                assert!(kf.value >= 0.0, "line {index}: alpha {} at {:.3}s", kf.value, kf.time);
+            }
         }
     }
 }

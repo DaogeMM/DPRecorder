@@ -284,24 +284,25 @@ impl TextPainter {
                         get_internal_gl().flush();
                         flushed = true;
                     }
-                    use miniquad::gl::*;
-                    glBindTexture(GL_TEXTURE_2D, self.cache_texture.raw_miniquad_texture_handle().gl_internal_id());
+                    // 走 miniquad 自己的 `update_texture_part`：它经由纹理绑定缓存记下并恢复
+                    // 0 号单元。裸调 `glBindTexture` 会把 miniquad 的绑定缓存留在字形图集上，
+                    // 之后的全屏 pass 就采到整张图集（整屏乱码）。
                     self.data_buffer.clear();
                     self.data_buffer.reserve(tex_data.len() * 4);
                     for alpha in tex_data {
                         self.data_buffer.extend_from_slice(&[255, 255, 255, *alpha]);
                     }
-                    glTexSubImage2D(
-                        GL_TEXTURE_2D,
-                        0,
-                        rect.min[0] as _,
-                        rect.min[1] as _,
-                        rect.width() as _,
-                        rect.height() as _,
-                        GL_RGBA,
-                        GL_UNSIGNED_BYTE,
-                        self.data_buffer.as_ptr() as _,
-                    );
+                    let ctx = &mut *get_internal_gl().quad_context;
+                    self.cache_texture
+                        .raw_miniquad_texture_handle()
+                        .update_texture_part(
+                            ctx,
+                            rect.min[0] as _,
+                            rect.min[1] as _,
+                            rect.width() as _,
+                            rect.height() as _,
+                            &self.data_buffer,
+                        );
                 },
                 |vertex| {
                     let pos = &vertex.pixel_coords;
@@ -353,6 +354,9 @@ impl TextPainter {
                 gl.geometry(quad, &[0, 2, 3, 0, 1, 3]);
             }
         }
+        // 画完把 `quad_gl` 的「当前纹理」复位：字形图集只属于这一次文字绘制，
+        // 留在状态里会让之后不带纹理的全屏 pass（特效/视频）把它当画面采样（整屏乱码）。
+        gl.texture(None);
     }
 }
 

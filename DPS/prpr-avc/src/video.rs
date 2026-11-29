@@ -109,7 +109,10 @@ impl Video {
                                 catching_up_to = None;
                             }
 
-                            if !sent && current_ts >= ts {
+                            // 取「最新的解码帧」而不是「不早于 ts 的那一帧」：离线渲染时谱面时间推进
+                            // 比解码快（一帧画面只占 1/60 秒，解码吞吐却只有几百帧/秒），要求
+                            // `current_ts >= ts` 会一直等不到，画面就停在第一帧。交给调用方按最新帧显示。
+                            if !sent {
                                 sws.scale(&in_frame, &mut out_frame);
                                 let mut guard = frame.lock().unwrap();
                                 std::mem::swap(&mut guard.0, &mut out_frame);

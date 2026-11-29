@@ -78,6 +78,10 @@ impl AVCodecContext {
                 ptr.as_mut().get_format = get_format as _;
                 guard
             });
+            // 多线程解码：离线渲染时谱面时间推进得比解码快（1080p 单线程解码只有一百多帧/秒，
+            // 而 60 帧的成片需要每 1/60 秒一帧），不放开线程数视频会一边渲染一边掉队。
+            let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            ptr.as_mut().thread_count = threads as i32;
             handle(ffi::avcodec_open2(ptr.0, codec.0, null_mut()))?;
             Ok(Self(ptr))
         }

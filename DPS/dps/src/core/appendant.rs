@@ -49,6 +49,11 @@ pub const CP: &str = "appendant.cp";
 /// 演出包：「Message SP」谱面用的万花筒贴图、故障贴图与方块粒子贴图。
 pub const MESSAGE: &str = "appendant.message";
 
+/// 皮肤包：Milthm 风格的按键、打击特效与游玩界面（含 `milthm.ttf`）。
+///
+/// 它和上面那些固定用途的包不同：由用户在「资源包」里自己挑，所以也列进 DPR 的下拉框。
+pub const MILTHM: &str = "appendant.milthm";
+
 /// 皮肤包里的必需文件：与 `core::resource::ResourcePack::load` 读的那几张一一对应，缺一个都加载失败。
 pub const SKIN_FILES: &[&str] = &[
     "info.yml",
