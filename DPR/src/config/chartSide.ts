@@ -48,7 +48,8 @@ export const CHART_SIDE_KEYS = [
 
 /**
  * 「谱面修改」里**独占一类**的那几项，顺序照 dps 的判定顺序
- * （`core::chart_mod::Mods::from_config`：纯配置谱面 → 定轨谱面 → 隐藏按键 → 陈列按键 → 固定流速）。
+ * （`core::chart_mod::Mods::from_config`：纯配置谱面 → 定轨谱面 → 旋转式谱面 → 隐藏按键 → 陈列按键 →
+ * 固定流速）。
  *
  * 这几类都是把整张谱面重排一遍（或整体改可见性），同一时刻只有最靠前的那一类生效，
  * 所以标记里也只该出现它一个。
@@ -56,6 +57,7 @@ export const CHART_SIDE_KEYS = [
 const MOD_CLASSES = [
   { key: 'pure-config-chart', open: (config: RenderConfig) => config.pureConfigChart },
   { key: 'fixed-lane-chart', open: (config: RenderConfig) => config.fixedLaneChart },
+  { key: 'rotary-chart', open: (config: RenderConfig) => config.rotaryChart },
   { key: 'chart-mod-hide', open: (config: RenderConfig) => config.chartModHide },
   { key: 'chart-mod-arrange', open: (config: RenderConfig) => config.chartModArrange },
   { key: 'chart-mod-fixed-speed', open: (config: RenderConfig) => config.chartModFixedSpeed },

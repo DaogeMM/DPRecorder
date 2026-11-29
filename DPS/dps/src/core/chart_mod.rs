@@ -30,8 +30,8 @@
 use crate::{
     config::Config,
     core::{
-        fixed_lane::Lanes, pure_config::SideLines, Anim, AnimFloat, AnimFloatF64, AnimVector, BpmList, JudgeLine, JudgeLineCache, JudgeLineKind, Keyframe, Note,
-        NoteKind, Object, StaticTween, Vector,
+        fixed_lane::Lanes, pure_config::SideLines, rotary::Rotary, Anim, AnimFloat, AnimFloatF64, AnimVector, BpmList, JudgeLine, JudgeLineCache, JudgeLineKind,
+        Keyframe, Note, NoteKind, Object, StaticTween, Vector,
     },
     judge::{HitSound, JudgeStatus},
 };
@@ -186,13 +186,15 @@ impl Step {
     }
 }
 
-/// 「谱面修改」这一类的全部功能。六类互斥（纯配置谱面 / 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 /
-/// 按键级的那几个），同一时刻只有一类会落在里面；按键那几个按用户勾选的先后排好。
+/// 「谱面修改」这一类的全部功能。七类互斥（纯配置谱面 / 定轨谱面 / 旋转式谱面 / 隐藏按键 / 陈列按键 /
+/// 固定流速 / 按键级的那几个），同一时刻只有一类会落在里面；按键那几个按用户勾选的先后排好。
 pub struct Mods {
-    /// 依次要落地的功能；空表就是一个功能都没开（或走的是下面两类之一）。
+    /// 依次要落地的功能；空表就是一个功能都没开（或走的是下面几类之一）。
     pub steps: Vec<Step>,
     /// 定轨谱面：单独一类，所以它要么一步落地、要么不在。
     pub lane: Option<Lanes>,
+    /// 旋转式谱面：同样单独一类。
+    pub rotary: Option<Rotary>,
     /// 隐藏按键：单独一类，落地时只改可见性。
     pub hide: bool,
 }
@@ -200,10 +202,10 @@ pub struct Mods {
 impl Mods {
     /// 从 dps 配置里收出这一趟要落地的功能。
     ///
-    /// 六类**互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键级的那些功能（按键替换、
-    /// 随机、随机位置、长条填充、长条延长、复制音符）—— 同一时刻只让一类生效。界面按同一规则联动开关，
-    /// 这里兜底手改的 config.toml：同时开了几类时，按界面行序取最靠前的那一类
-    /// （纯配置谱面 → 定轨谱面 → 隐藏按键 → 陈列按键 → 固定流速 → 按键那一类）。
+    /// 六类**互斥**：纯配置谱面 / 定轨谱面 / 旋转式谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键级的那些
+    /// 功能（按键替换、随机、随机位置、长条填充、长条延长、复制音符）—— 同一时刻只让一类生效。界面按同一
+    /// 规则联动开关，这里兜底手改的 config.toml：同时开了几类时，按界面行序取最靠前的那一类
+    /// （纯配置谱面 → 定轨谱面 → 旋转式谱面 → 隐藏按键 → 陈列按键 → 固定流速 → 按键那一类）。
     ///
     /// 按键那一类的顺序照 `chart_mod_order` 走 —— 那是界面按勾选先后写进来的；表里没提到的功能
     /// 按界面行序续在后面，所以老的 config.toml（没有这一项）照样能跑，只是顺序退回界面行序。
@@ -221,6 +223,7 @@ impl Mods {
                     noise: config.pure_config_chart_noise,
                 })],
                 lane: None,
+                rotary: None,
                 hide: false,
             };
         }
@@ -234,6 +237,21 @@ impl Mods {
                     interval: config.fixed_lane_interval,
                     third: config.fixed_lane_third,
                 }),
+                rotary: None,
+                hide: false,
+            };
+        }
+        if config.rotary_chart {
+            return Self {
+                steps: Vec::new(),
+                lane: None,
+                rotary: Some(Rotary {
+                    speed: config.rotary_chart_speed,
+                    radius: config.rotary_chart_radius,
+                    overlap: config.rotary_chart_overlap,
+                    offset: config.rotary_chart_offset,
+                    arc: config.rotary_chart_arc,
+                }),
                 hide: false,
             };
         }
@@ -241,6 +259,7 @@ impl Mods {
             return Self {
                 steps: Vec::new(),
                 lane: None,
+                rotary: None,
                 hide: true,
             };
         }
@@ -252,6 +271,7 @@ impl Mods {
                     speed: config.chart_mod_arrange_speed,
                 })],
                 lane: None,
+                rotary: None,
                 hide: false,
             };
         }
@@ -259,6 +279,7 @@ impl Mods {
             return Self {
                 steps: vec![Step::FixedSpeed(config.chart_mod_fixed_speed_value)],
                 lane: None,
+                rotary: None,
                 hide: false,
             };
         }
@@ -308,13 +329,14 @@ impl Mods {
         Self {
             steps,
             lane: None,
+            rotary: None,
             hide: false,
         }
     }
 
     /// 一个功能都没开：`GameScene` 据此跳过整步转换。
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty() && self.lane.is_none() && !self.hide
+        self.steps.is_empty() && self.lane.is_none() && self.rotary.is_none() && !self.hide
     }
 }
 
@@ -798,6 +820,7 @@ fn new_note(time: f64, x: f32, above: bool, fake: bool) -> Note {
         pure_config_noise: false,
         water: Default::default(),
         lava: Default::default(),
+        rotary_arc: None,
     }
 }
 
@@ -969,7 +992,7 @@ mod tests {
         };
         let mut chart = crate::parse::parse_phigros(&text, crate::core::ChartExtra::default()).unwrap();
         let speed = 2.8;
-        let mods = Mods { steps: vec![Step::FixedSpeed(speed)], lane: None, hide: false };
+        let mods = Mods { steps: vec![Step::FixedSpeed(speed)], lane: None, rotary: None, hide: false };
         chart.apply_chart_mods(&mods, 16. / 9., 200.);
 
         let mut checked = 0usize;

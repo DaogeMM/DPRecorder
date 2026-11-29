@@ -705,6 +705,19 @@ pub struct RenderConfig {
     pub fixed_lane_hold_length: bool,
     /// 「定轨谱面」是否启用单侧第 3 条轨道：关掉时排不下的按键会叠在最近的轨道上
     pub fixed_lane_third: bool,
+    /// 「旋转式谱面」：把所有按键钉在以屏幕中心为圆心的圆周上，一条穿过圆心的判定线以固定角速度扫过按键
+    /// （见 dps 的 `core::rotary`）。与其它谱面修改互斥，谱面文件不受影响，默认关闭。
+    pub rotary_chart: bool,
+    /// 「旋转式谱面」扫描角速度（度/秒）：正数逆时针、负数顺时针
+    pub rotary_chart_speed: f64,
+    /// 「旋转式谱面」圆半径（世界单位，`1` 是半个屏宽）
+    pub rotary_chart_radius: f32,
+    /// 「旋转式谱面」是否让同一时刻的按键完全重叠：关掉时沿半径方向按层错开
+    pub rotary_chart_overlap: bool,
+    /// 「旋转式谱面」沿半径方向的层间距（世界单位）：判定时刻太近的按键靠它错开
+    pub rotary_chart_offset: f32,
+    /// 长按条身是否贴着圆周画成弧。
+    pub rotary_chart_arc: bool,
     /// 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立，默认关闭
     pub chart_mod_replace: bool,
     /// 按键替换：`TAP` 换成哪种键型（`tap` / `drag` / `hold` / `flick`，换成它自己等于不动）
@@ -784,6 +797,8 @@ impl RenderConfig {
     pub fn clear_chart_mods(&mut self) {
         self.pure_config_chart = false;
         self.fixed_lane_chart = false;
+        self.rotary_chart = false;
+        self.rotary_chart_arc = true;
         self.chart_mod_replace = false;
         self.chart_mod_random = false;
         self.chart_mod_fixed_speed = false;
@@ -1104,6 +1119,12 @@ impl RenderConfig {
             fixed_lane_interval: self.fixed_lane_interval,
             fixed_lane_hold_length: self.fixed_lane_hold_length,
             fixed_lane_third: self.fixed_lane_third,
+            rotary_chart: self.rotary_chart,
+            rotary_chart_speed: self.rotary_chart_speed,
+            rotary_chart_radius: self.rotary_chart_radius,
+            rotary_chart_overlap: self.rotary_chart_overlap,
+            rotary_chart_offset: self.rotary_chart_offset,
+            rotary_chart_arc: self.rotary_chart_arc,
             chart_mod_replace: self.chart_mod_replace,
             chart_mod_replace_tap: self.chart_mod_replace_tap.clone(),
             chart_mod_replace_drag: self.chart_mod_replace_drag.clone(),
@@ -1502,6 +1523,13 @@ impl Default for RenderConfig {
             fixed_lane_interval: 0.2,
             fixed_lane_hold_length: true,
             fixed_lane_third: false,
+            // 旋转式谱面：默认关闭（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
+            rotary_chart: false,
+            rotary_chart_speed: 150.,
+            rotary_chart_radius: 0.35,
+            rotary_chart_overlap: true,
+            rotary_chart_offset: 0.06,
+            rotary_chart_arc: true,
             // 谱面修改：七个功能默认全关（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
             chart_mod_replace: false,
             chart_mod_replace_tap: "tap".to_owned(),

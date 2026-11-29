@@ -161,6 +161,15 @@ impl Chart {
         if let Some(lanes) = &mods.lane {
             super::fixed_lane::apply(&mut self.lines, lanes, aspect);
         }
+        // 旋转式谱面同理，并且会在末尾追加一条扫过的判定线，得补进绘制顺序里。
+        if let Some(rotary) = &mods.rotary {
+            let before = self.lines.len();
+            super::rotary::apply(&mut self.lines, rotary, aspect);
+            if self.lines.len() > before {
+                self.order.extend(before..self.lines.len());
+                self.order.sort_unstable_by_key(|it| (self.lines[*it].z_index, *it));
+            }
+        }
         for step in &mods.steps {
             match step {
                 super::chart_mod::Step::Pure(pure) => {
@@ -353,6 +362,12 @@ impl Chart {
             line.update(res, tr, &mut guard, index);
         }
         drop(guard);
+        // 旋转式谱面的按键位置是常量，可见性全靠烘焙好的 `object.alpha`。按键的动画时刻平时只由
+        // `Note::update` 推进，而它只管还在 `update_order` 里的按键，判掉之后 alpha 会冻在旧时刻上
+        //（见 `rotary::sync_visibility` 的说明），所以这里统一喂一遍当前时刻。
+        if res.config.rotary_chart {
+            super::rotary::sync_visibility(&mut self.lines, res.time);
+        }
         for effect in &mut self.extra.effects {
             effect.update(res);
         }
@@ -526,7 +541,7 @@ impl Chart {
     /// 写 `output()`，写进多重采样输入 FBO 反而会被丢掉。
     pub(crate) fn render_noise_reveal(&self, res: &Resource) {
         if !res.config.render_block_area || res.config.fixed_lane_chart || res.config.chart_mod_arrange
-            || res.config.pure_config_chart
+            || res.config.pure_config_chart || res.config.rotary_chart
         {
             return;
         }
@@ -579,12 +594,12 @@ impl Chart {
             res.force_position_quads.borrow_mut().clear();
             return;
         }
-        // 「定轨谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、或整张收成一条基准线之后，
-        // 方块与「强制定位」的挖洞都失去几何意义，判定范围也一并让开（它要
+        // 「定轨谱面」「旋转式谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、盘到圆周上、或整张
+        // 收成一条基准线之后，方块与「强制定位」的挖洞都失去几何意义，判定范围也一并让开（它要
         // `block_area_paint` / `judge_range_mat` 两个都非空才画）。开关只看配置，所以
         // 与是否真的转换过无关 —— 同时打开时同样不画。按键那边照样会往
         // `force_position_quads` 里推矩形，这里顺手清掉，免得越攒越多。
-        if res.config.fixed_lane_chart || res.config.chart_mod_arrange {
+        if res.config.fixed_lane_chart || res.config.chart_mod_arrange || res.config.rotary_chart {
             res.force_position_quads.borrow_mut().clear();
             return;
         }

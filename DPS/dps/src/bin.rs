@@ -436,6 +436,7 @@ impl BinaryData for Note {
             pure_config_noise: false,
             water: Default::default(),
             lava: Default::default(),
+            rotary_arc: None,
         })
     }
 

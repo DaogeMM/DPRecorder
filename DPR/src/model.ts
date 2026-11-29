@@ -685,6 +685,18 @@ export interface RenderConfig {
   fixedLaneHoldLength: boolean;
   /** 「定轨谱面」是否启用单侧第 3 条轨道：关掉时排不下的按键会叠在最近的轨道上 */
   fixedLaneThird: boolean;
+  /** 「旋转式谱面」：按键钉在以屏幕中心为圆心的圆周上，一条穿过圆心的判定线以固定角速度扫过按键 */
+  rotaryChart: boolean;
+  /** 「旋转式谱面」扫描角速度（度/秒）：正数逆时针、负数顺时针 */
+  rotaryChartSpeed: number;
+  /** 「旋转式谱面」圆半径（世界单位，1 是半个屏宽） */
+  rotaryChartRadius: number;
+  /** 「旋转式谱面」是否让同一时刻的按键完全重叠：关掉时沿半径方向按层错开 */
+  rotaryChartOverlap: boolean;
+  /** 「旋转式谱面」沿半径方向的层间距（世界单位）：判定时刻太近的按键靠它错开 */
+  rotaryChartOffset: number;
+  /** 「旋转式谱面」：长按条身是否贴着圆周画成弧。 */
+  rotaryChartArc: boolean;
   /** 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立（谱面文件不受影响） */
   chartModReplace: boolean;
   /** 按键替换：`TAP` 换成哪种键型（tap / drag / hold / flick，换成它自己等于不动） */
@@ -1103,6 +1115,13 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   fixedLaneInterval: 0.2,
   fixedLaneHoldLength: true,
   fixedLaneThird: false,
+  // 旋转式谱面：默认关闭
+  rotaryChart: false,
+  rotaryChartSpeed: 150,
+  rotaryChartRadius: 0.35,
+  rotaryChartOverlap: true,
+  rotaryChartOffset: 0.06,
+  rotaryChartArc: true,
   chartModReplace: false,
   chartModReplaceTap: 'tap',
   chartModReplaceDrag: 'drag',

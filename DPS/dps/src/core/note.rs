@@ -76,6 +76,13 @@ pub struct Note {
     /// 「谱面进岩浆」：这个按键的灼烧状态（血量 / 是否点燃 / 受伤闪红 / 死亡动画 …）。
     /// 状态定义与更新逻辑都在 `core::lava`（`LavaState` / `lava::update`）。
     pub lava: crate::core::lava::LavaState,
+    /// 「旋转式谱面」：这个长按的条身沿圆周扫过的角度（度，带符号，正 = 逆时针）。
+    ///
+    /// `None` 是普通长按——条身从按键笔直伸向判定线方向。有值时 `Note::render` 不用
+    /// `height` / `end_height` 量条身，而是沿圆周把条身拆成多段贴着弧画：长按跨过的角度
+    /// 再大也只是一段弧，不会变成一条穿过圆心的弦。标记由 `core::rotary` 转换时写死，
+    /// 不进二进制谱面（二进制里读回来一律 `None`）。
+    pub rotary_arc: Option<f32>,
 }
 
 unsafe impl Sync for Note {}
@@ -259,6 +266,103 @@ fn draw_tex_pts(res: &Resource, texture: Texture2D, order: i8, p: [Point; 4], co
         .push((order, texture.raw_miniquad_texture_handle().gl_internal_id()), vertices);
 }
 
+/// 「旋转式谱面」的弧线长按：把条身沿圆周拆成多段，每段贴着弧画一个四边形。
+///
+/// 普通长按是从按键笔直伸出去的一条，弧长一长就只能画成弦——会横穿圆心、也不贴圆周。
+/// 这里按世界坐标采样：音符的局部空间就是世界单位（`Object::now_translation` 把 y 除以
+/// 宽高比之后，1 个单位在横竖两个方向都是半个屏宽），所以「半径 R 的圆」在局部空间里也是
+/// 正圆，直接按角度取点即可。
+///
+/// `sweep_deg` 是这条长按扫过的角度（度，带符号，正 = 逆时针）；`translation` 是按键
+/// 在谱面坐标里的落点（圆心恒在原点），`rotation` 是按键自身的旋转（度）。
+fn draw_rotary_arc(
+    res: &Resource,
+    style: &crate::core::resource::NoteStyle,
+    order: i8,
+    scale: f32,
+    color: Color,
+    translation: Vector,
+    rotation: f32,
+    sweep_deg: f32,
+    show_head: bool,
+) {
+    if sweep_deg == 0. || scale <= 0. {
+        return;
+    }
+    // 反解按键落在圆上的哪个位置：圆心在世界原点，所以起角就是落点自己的极角。
+    let p0 = vec2(translation.x, translation.y / res.aspect_ratio);
+    let radius = p0.length();
+    if radius <= f32::EPSILON {
+        return;
+    }
+    let (sin, cos) = (-rotation.to_radians()).sin_cos();
+    let turn = |v: Vec2| vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+    // `point` 取的是「从按键自己的位置出发、沿圆周扫过 angle 弧度」的那个点，所以要加上
+    // 落点本身所在的极角；只用 `angle` 会从 +x 轴开始画，整条弧就跑到别的角度上去了。
+    let start_angle = p0.y.atan2(p0.x);
+    let point = |angle: f32| {
+        let theta = start_angle + angle;
+        turn(vec2(radius * theta.cos(), radius * theta.sin()) - p0)
+    };
+    let radial = |angle: f32| {
+        let theta = start_angle + angle;
+        turn(vec2(theta.cos(), theta.sin()))
+    };
+    let sweep = sweep_deg.to_radians();
+    // 每 4 度一段：再细看不出接缝，再粗内侧会出现明显的折角。
+    let count = ((sweep_deg.abs() / 4.).ceil() as usize).clamp(1, 96);
+    let step = sweep / count as f32;
+
+    let repeat = res.res_pack.info.hold_repeat;
+    let texture = if repeat { **style.hold_body.as_ref().unwrap() } else { *style.hold };
+    // 贴图按弧长铺：v 从弧的起点走到终点，多段之间首尾相接。
+    let source = if repeat {
+        let body = style.hold_body.as_ref().unwrap();
+        Rect::new(0., 0., 1., (sweep.abs() * radius) / scale / 2. * body.width() / body.height())
+    } else {
+        style.hold_body_rect()
+    };
+    // 条身贴图是竖着排的：`hold_tail` 在贴图上方、`hold_head` 在下方（见 `NoteStyle` 的
+    // `hold_*_rect`），所以条身的起始端（贴着按键头的那一端）要取贴图的下沿，
+    // 越往尾端走越往上取；取反了头尾的渐变会整个倒过来。
+    // 尾端不取贴图最下沿的那一段：双押提示皮肤的条身端头带一道黄光，尾端应当是齐口的。
+    let (v_head, v_tail) = if repeat { (source.y, source.y + source.h) } else { (1., 0.) };
+    // v 从大往小铺时，每段的 UV 上下是反的：不打开 flip_y 就会一段一段地来回取样，
+    // 整条弧上出现一圈圈横向色阶。
+    let flip_y = v_tail < v_head;
+    for index in 0..count {
+        let start = index as f32 * step;
+        let end = start + step;
+        let a = point(start);
+        let b = point(end);
+        let ra = radial(start) * scale;
+        let rb = radial(end) * scale;
+        let p = [
+            Point::new(a.x - ra.x, a.y - ra.y),
+            Point::new(a.x + ra.x, a.y + ra.y),
+            Point::new(b.x + rb.x, b.y + rb.y),
+            Point::new(b.x - rb.x, b.y - rb.y),
+        ];
+        let v0 = v_head + (v_tail - v_head) * index as f32 / count as f32;
+        let v1 = v_head + (v_tail - v_head) * (index + 1) as f32 / count as f32;
+        draw_tex_pts(
+            res,
+            texture,
+            order,
+            p,
+            color,
+            DrawTextureParams {
+                source: Some(Rect::new(source.x, v0.min(v1), source.w, (v1 - v0).abs())),
+                flip_y,
+                ..Default::default()
+            },
+        );
+    }
+
+    // 两端直接用整张贴图（非 repeat 时 v 走 0..1）：圆角端随条身一起弯，
+    // 不需要再单独贴一块头/尾，拼缝也就没有了。
+    let _ = show_head;
+}
 fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Color) {
     let hf = vec2(scale, tex.height() * scale / tex.width());
     draw_tex(
@@ -620,8 +724,8 @@ impl Note {
     /// 而纯配置模式把那一层关掉了、只把四边形本身当噪域画（见 `Chart::render_block_area`），两个开关叠在
     /// 一起就会让每个按键周围都糊上一块噪域。
     fn force_position_drawn(&self, res: &Resource) -> bool {
-        // 「定轨谱面」不画噪域，四边形也跟着不推（`Chart::render_block_area` 会把已经攒下的清掉）。
-        if res.config.fixed_lane_chart {
+        // 「定轨谱面」「旋转式谱面」不画噪域，四边形也跟着不推（`Chart::render_block_area` 会把已经攒下的清掉）。
+        if res.config.fixed_lane_chart || res.config.rotary_chart {
             return false;
         }
         if res.config.pure_config_chart {
@@ -1032,6 +1136,23 @@ impl Note {
                     } else {
                         &res.res_pack.note_style
                     };
+
+                    // 「旋转式谱面」的弧线长按：条身沿圆周铺开，扫过的角度由 `core::rotary`
+                    // 写死，所以这里不再用 `height` / `end_height` 量长度。
+                    if let Some(sweep) = self.rotary_arc {
+                        draw_rotary_arc(
+                            res,
+                            style,
+                            order,
+                            scale,
+                            color,
+                            self.object.translation.now(),
+                            self.object.rotation.now(),
+                            sweep,
+                            res.time < self.time || res.res_pack.info.hold_keep_head,
+                        );
+                        return;
+                    }
 
                     let tex = &style.hold;
                     let ratio = style.hold_ratio();

@@ -797,6 +797,20 @@ pub struct Config {
     pub fixed_lane_hold_length: bool,
     /// 「定轨谱面」是否启用单侧第 3 条轨道：关掉时常规 4 条排不下的按键会叠在最近的轨道上。
     pub fixed_lane_third: bool,
+    /// 「旋转式谱面」：把所有按键钉在以屏幕中心为圆心、半径为 `rotary_chart_radius` 的圆周上，
+    /// 按键角度由判定时刻决定，一条穿过圆心的长判定线以 `rotary_chart_speed` 扫过按键
+    /// （见 `core::rotary`）。与其它谱面修改互斥，谱面文件不受影响，默认关闭。
+    pub rotary_chart: bool,
+    /// 「旋转式谱面」扫描角速度（度/秒）：正数逆时针、负数顺时针；判定线每转一圈是一轮按键。
+    pub rotary_chart_speed: f64,
+    /// 「旋转式谱面」圆半径（世界单位，`1` 是半个屏宽）。
+    pub rotary_chart_radius: f32,
+    /// 「旋转式谱面」是否让同一时刻的按键完全重叠：关掉时它们沿半径方向按层错开。
+    pub rotary_chart_overlap: bool,
+    /// 「旋转式谱面」沿半径方向的层间距（世界单位）：判定时刻太近的按键靠它错开。
+    pub rotary_chart_offset: f32,
+    /// 「旋转式谱面」的长按条身是否贴着圆周画成弧：关掉时是一条朝圆心方向伸出的直条。
+    pub rotary_chart_arc: bool,
     /// 「谱面修改 · 按键替换」：按 `chart_mod_replace_*` 四组映射把按键换成另一种键型，四种源键型
     /// 各自独立（换成长按时补一小截，见 `core::chart_mod`）。默认关闭。
     pub chart_mod_replace: bool,
@@ -1220,6 +1234,12 @@ impl Default for Config {
             fixed_lane_interval: 0.2,
             fixed_lane_hold_length: true,
             fixed_lane_third: false,
+            rotary_chart: false,
+            rotary_chart_speed: 150.,
+            rotary_chart_radius: 0.35,
+            rotary_chart_overlap: true,
+            rotary_chart_offset: 0.06,
+            rotary_chart_arc: true,
             chart_mod_replace: false,
             chart_mod_replace_tap: "tap".to_owned(),
             chart_mod_replace_drag: "drag".to_owned(),

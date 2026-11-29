@@ -56,9 +56,12 @@ const {
   chartModRandomPos, chartModRandomPosRange, chartModSpreadHold, chartModSpreadHoldNoteType,
   chartModSpreadHoldInterval, chartModExtendHold, chartModExtendHoldBlank, chartModCopy,
   chartModCopyTimes, chartModCopyOffset, chartModOrder,
-  // 互斥那一类里还有「定轨谱面」与「固定流速」，它们的开关在渲染页隐藏的「测试」分区里，
+  // 互斥那一类里还有「定轨谱面」与「固定流速」，它们的开关在渲染页隐藏的「测试」/「更多」分区里，
   // 本页不画它们，但互斥判断要用到，所以照样取出来喂给下面的顺序表
   fixedLaneChart, chartModFixedSpeed,
+  // 「旋转式谱面」本页也画（开关与参数在下面「谱面修改」分区里），同样是单独一类
+  rotaryChart, rotaryChartSpeed, rotaryChartRadius, rotaryChartOverlap,
+  rotaryChartOffset, rotaryChartArc,
 } = uiRefs;
 
 /**
@@ -94,6 +97,7 @@ const { chartModIndex, syncChartModOrder } = useChartModOrder({
   chartModOrder,
   pureConfigChart,
   fixedLaneChart,
+  rotaryChart,
   chartModHide,
   chartModArrange,
   chartModFixedSpeed,
@@ -502,7 +506,8 @@ onMounted(async () => {
       <!-- ===== 配置 =====
            这些功能同属一层：谱面文件不动，只改内存里刚解析出来的判定线与按键，所以预览、渲染、分屏
            走的是同一份转换，dps 里的入口只有一个（`Chart::apply_chart_mods`）。
-           **七类互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 谱面融合 / 按键那一类，
+           **各类互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 旋转式谱面 / 陈列按键 / 固定流速 / 谱面融合 /
+           采音对比 / 按键那一类，
            同一时刻只有一类生效 —— 勾上哪一类，另外几类整个关掉（见 `config/chartModOrder`）。这几类各自
            都是把整张谱面重排一遍（或整体改可见性），叠在一起只会互相覆盖，所以不给选。
            按键那一类（按键替换、随机、随机位置、长条填充、长条延长、复制音符）内部**可以同时开**，
@@ -535,6 +540,20 @@ onMounted(async () => {
              而是在渲染前给按键打一个「不画」的标记）。没有齿轮、也没有序号 —— 它是单独一类，
              与纯配置谱面 / 定轨谱面 / 陈列按键 / 按键那一类互斥。 -->
         <CfgSwitch :label="t('chart-mod-hide')" v-model="chartModHide" :tip="t('chart-mod-hide-tip')" />
+        <!-- 「旋转式谱面」：把整张谱面盘成一个圆 —— 每个按键按自己的判定时刻钉在圆周上，一条穿过圆心
+             的长判定线以固定角速度扫过它们（见 dps 的 `core::rotary`）。它也是单独一类：没有齿轮序号，
+             与纯配置谱面 / 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键那一类互斥（规则见
+             `config/chartModOrder`）。参数：角速度（度/秒，负数反向）/ 圆半径 / 是否允许按键重叠 /
+             同一时刻多押按键沿半径的层间距（关掉重叠按键才用得上）/ 长按是否贴着圆周画成弧。 -->
+        <PhiSubMenu id="sec3-rotary-chart" :label="t('rotary-chart')" :tip="t('rotary-chart-tip')" v-model="rotaryChart">
+          <div class="cfg-grid">
+            <CfgField :label="t('rotary-chart-speed')" :tip="t('rotary-chart-speed-tip')"><v-text-field density="compact" hide-details="auto" v-model="rotaryChartSpeed" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
+            <CfgField :label="t('rotary-chart-radius')" :tip="t('rotary-chart-radius-tip')"><v-text-field density="compact" hide-details="auto" v-model="rotaryChartRadius" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+            <CfgSwitch :label="t('rotary-chart-overlap')" v-model="rotaryChartOverlap" :tip="t('rotary-chart-overlap-tip')" />
+            <CfgSwitch :label="t('rotary-chart-arc')" v-model="rotaryChartArc" :tip="t('rotary-chart-arc-tip')" />
+            <CfgField :label="t('rotary-chart-offset')" :tip="t('rotary-chart-offset-tip')"><v-text-field density="compact" hide-details="auto" :disabled="rotaryChartOverlap" v-model="rotaryChartOffset" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          </div>
+        </PhiSubMenu>
         <!-- 「陈列按键」会把整张谱面收到一条基准线上，等于重排一遍，所以它和纯配置谱面 / 定轨
              谱面 / 隐藏按键 / 固定流速一样是单独一类：没有序号，与上面那几类互斥（见本分区开头的注释）。 -->
         <!-- 再往后是按键那六个功能（见 dps 的 `core::chart_mod`），各占一个齿轮弹窗、开关就是齿轮

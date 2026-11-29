@@ -326,6 +326,13 @@ const CHART = {
   fixedLaneInterval: { widget: 'number' },
   fixedLaneHoldLength: { widget: 'checkbox' },
   fixedLaneThird: { widget: 'checkbox' },
+  // 「旋转式谱面」：一个开关 + 四个参数，与定轨谱面同族。
+  rotaryChart: { widget: 'checkbox' },
+  rotaryChartSpeed: { widget: 'number' },
+  rotaryChartRadius: { widget: 'number' },
+  rotaryChartOverlap: { widget: 'checkbox' },
+  rotaryChartOffset: { widget: 'number' },
+  rotaryChartArc: { widget: 'checkbox' },
   // 「谱面修改」七项（按键替换 / 随机按键 / 随机流速 / 长条填充 / 长条延长 / 复制音符 / 随机位置 /
   // 陈列按键）：与纯配置谱面、定轨谱面同族，参数同样**不能**写 `uiValue: 'number'`。
   chartModReplace: { widget: 'checkbox' },

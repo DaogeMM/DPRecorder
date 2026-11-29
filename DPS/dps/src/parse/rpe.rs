@@ -750,6 +750,7 @@ async fn parse_notes(
             pure_config_noise: false,
             water: Default::default(),
             lava: Default::default(),
+            rotary_arc: None,
         })
     }
     Ok(notes)

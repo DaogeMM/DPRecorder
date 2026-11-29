@@ -58,6 +58,8 @@ pub mod qzkago_sp;
 mod render;
 pub use render::{copy_fbo, internal_id, MSRenderTarget};
 
+pub mod rotary;
+
 mod resource;
 pub use resource::{DigitStyle, NoteStyle, ParticleEmitter, ResPackInfo, Resource, ResourcePack, SfxMap, BUFFER_SIZE, DPI_VALUE};
 
