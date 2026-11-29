@@ -821,6 +821,7 @@ fn new_note(time: f64, x: f32, above: bool, fake: bool) -> Note {
         water: Default::default(),
         lava: Default::default(),
         rotary_arc: None,
+        hold_path: None,
     }
 }
 

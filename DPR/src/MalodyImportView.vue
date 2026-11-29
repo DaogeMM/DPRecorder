@@ -96,12 +96,12 @@ const outputDir = ref('');
 
 const chart = computed(() => probe.value?.charts.find((it) => it.index === selected.value) ?? null);
 /**
- * 当前只放 Key（`mode: 0`，固定轨道）进来转。
- * Slide（`mode: 7`，一排可长可短的横条）的转换已经写在 `src-tauri/src/dpe/malody.rs` 里（PEC + 宽度 + 斜长条），
- * 只是先不开放：这里把它当「不支持」列出来，要开放时把 `mode === 7` 加回来即可。
+ * 只有 Key（`mode: 0`，固定轨道）和 Slide（`mode: 7`，一排可长可短的横条）能转：
+ * Key 写 PGR v3，Slide 写 PEC（宽度 + 斜长条的路径写进 `~` 扩展行）。
+ * 其余模式（Catch / Pad / Taiko / Ring）的按键字段含义不同，转出来没有意义。
  */
 function convertibleMode(mode: number) {
-  return mode === 0;
+  return mode === 0 || mode === 7;
 }
 const isKey = computed(() => chart.value?.mode === 0);
 const isSlide = computed(() => chart.value?.mode === 7);

@@ -8,9 +8,10 @@
 //! 按键多宽」这个字段，而 PEC 的 `& <size>` 正好只缩放按键的横向（解析器写的是 `object.scale.0`，
 //! 见 `DPS/dps/src/parse/pec.rs`）。
 //!
-//! Slide 的长条还可能分成多段（`seg` 里好多个顶点，横条会横着滑过去）：PEC 的长按是竖直不动的，
-//! 表达不了斜的，所以横着走的那些沿折线撒成一串同宽的滑动键（间距取按键宽度的九成，串起来就是
-//! 一条连贯的斜长条），不动的直条仍然写 `n2` 长按。
+//! Slide 的长条还可能分成多段（`seg` 里好多个顶点，横条会横着滑过去）：写成一个长按 + 一条
+//! `~ 进度 横坐标 …` 扩展行，dps 把条身沿这条折线铺成曲线（见 `DPS/dps/src/core/note.rs` 的
+//! `draw_hold_path`），不动的直条仍然只写 `n2` 长按。`~` 是 DPRecorder 自己扩展的 PEC 命令，
+//! 第三方 PEC 播放器不认识这一行 —— 转出来的谱面只保证本程序能读。
 //!
 //! Key 为什么不写 PEC：PEC 里按键的 `x` 按 `0~1024 → 0~1` 折算、判定线的 `cp x` 却按
 //! `0~2048 → -1~1` 折算（见 `DPS/dps/src/parse/pec.rs`），两者口径不一致，照 PEC 的语义写出来的
@@ -970,26 +971,19 @@ fn build_pec(parsed: &Parsed, options: &Options) -> String {
             }
             continue;
         }
-        // 斜条：Phigros 没有「能倾斜的长条」，只好沿折线撒一串同一宽度的滑动键 —— 间距取按键宽度的
-        // 九成，串起来就是一条连贯的斜条；拐点各自落在折线的顶点上，多段折线也照样跟着走。
-        // 横坐标 1 个单位 = 半个屏宽，所以屏宽几成的 `width` 折成横坐标要乘 2
-        let gap = (2. * size * SLIDE_LANE_WIDTH * 0.9).max(0.01);
-        push(if note.drag { "n4" } else { "n1" }, note.start, None, note.x);
-        let mut from = (note.start, note.x);
+        // 斜条：一根长按 + 一条 `~` 路径扩展行，dps 把条身沿折线铺成曲线（见
+        // `DPS/dps/src/core/note.rs` 的 `draw_hold_path`）。进度按时间摊成 `0~1`，
+        // 折线的每个拐点各自落在自己的进度上，首尾正好是按键头与尾端。
+        push("n2", note.start, Some(note.end()), note.x);
+        let span = (note.end() - note.start).max(1e-6);
+        let mut path = String::from("~");
+        path.push_str(&format!(" 0 {}", num(note.x * 1024.)));
         for &(time, x) in &note.path {
-            let dx = x - from.1;
-            let steps = ((dx.abs() / gap).ceil() as usize).clamp(1, 64);
-            for step in 1..=steps {
-                let ratio = step as f64 / steps as f64;
-                push(
-                    "n4",
-                    from.0 + (time - from.0) * ratio,
-                    None,
-                    from.1 + dx * ratio,
-                );
-            }
-            from = (time, x);
+            let progress = ((time - note.start) / span).clamp(0., 1.);
+            path.push_str(&format!(" {} {}", num(progress), num(x * 1024.)));
         }
+        text.push_str(&path);
+        text.push('\n');
     }
     text
 }
@@ -1536,8 +1530,7 @@ mod tests {
                 let mut source = Source::open(chart)?;
                 let output = source.convert(0, None, None, Options::default()).await?;
                 assert!(output.name.contains(".Slide."), "产物名要带模式：{}", output.name);
-                // 这张谱面 62 条：1 条 BGM 提示 + 61 个可演奏的横条；
-                // 其中 4 根是直条（写 `n2`），4 根斜条要撒成 6 个滑动键，所以 PEC 里一共 67 个按键
+                // 这张谱面 62 条：1 条 BGM 提示 + 61 个可演奏的横条，每根横条都只写一个按键
                 assert_eq!(output.notes, 61);
                 let file = |name: &str| {
                     output
@@ -1554,24 +1547,38 @@ mod tests {
                 assert!(text.lines().any(|it| it.starts_with("bp 0 ")), "缺 `bp`：{text}");
                 assert!(text.lines().any(|it| it.starts_with("cv 0 0 ")), "缺 `cv`：{text}");
                 let count = |prefix: &str| text.lines().filter(|it| it.starts_with(prefix)).count();
-                assert_eq!(count("n1 "), 32, "点按数量不对");
-                assert_eq!(count("n4 "), 31, "滑动数量不对");
-                assert_eq!(count("n2 "), 4, "直条数量不对");
+                // 每根横条都是一个按键：不动的写 `n1` / `n4` / `n2`，斜条是一根 `n2` + 一条 `~` 路径行
+                assert_eq!(count("n1 ") + count("n4 ") + count("n2 "), 61, "按键数量不对");
+                assert!(count("~ ") > 0, "斜条没写路径行：{text}");
                 // 横条的宽度各不相同，所以一定有按键带横向缩放
                 assert!(count("& ") > 0, "没有任何按键写宽度：{text}");
 
-                // 引擎自己读一遍：键型、数量、落点都要对得上
+                // 引擎自己读一遍：键型、数量、落点、路径都要对得上
                 let chart = dps::parse::parse_pec(&text, dps::core::ChartExtra::default())?;
                 assert_eq!(chart.lines.len(), 1);
                 let notes = &chart.lines[0].notes;
-                assert_eq!(notes.len(), 67);
+                assert_eq!(notes.len(), 61);
                 assert_eq!(
                     notes.iter().filter(|it| matches!(it.kind, NoteKind::Drag)).count(),
-                    31
+                    count("n4 ")
+                );
+                assert_eq!(
+                    notes.iter().filter(|it| it.hold_path.is_some()).count(),
+                    count("~ "),
+                    "路径行没挂到长按上"
                 );
                 for note in notes {
                     let x = note.object.translation.0.now();
                     assert!((-1. ..=1.).contains(&x), "横坐标越界：{x}");
+                    if let Some(path) = &note.hold_path {
+                        assert!(path.len() >= 2, "路径点太少：{path:?}");
+                        assert_eq!(path[0].x, 0., "路径要从按键头开始");
+                        assert_eq!(path[path.len() - 1].x, 1., "路径要走到尾端");
+                        for pair in path.windows(2) {
+                            assert!(pair[1].x >= pair[0].x, "路径进度要单调：{path:?}");
+                            assert!((-1. ..=1.).contains(&pair[1].y), "路径横坐标越界：{path:?}");
+                        }
+                    }
                 }
 
                 // 打成谱面包再用引擎的文件系统读回来：`format: pec` + `chart.pec` 这个组合要能认
@@ -1592,13 +1599,13 @@ mod tests {
                 assert_eq!(info.chart, "chart.pec");
                 let text = String::from_utf8_lossy(&fs.load_file(&info.chart).await?).into_owned();
                 let chart = dps::parse::parse_pec(&text, dps::core::ChartExtra::default())?;
-                assert_eq!(chart.lines[0].notes.len(), 67);
+                assert_eq!(chart.lines[0].notes.len(), 61);
                 Ok::<_, anyhow::Error>(())
             })
             .expect("转换参考 Slide 谱面失败");
     }
 
-    /// Slide 的长条：直条写 `n2` 长按，斜条沿折线撒成一串滑动键。
+    /// Slide 的长条：直条写 `n2` 长按，斜条写成一个长按 + 一条 `~` 路径行。
     #[test]
     fn slide_long_notes_follow_their_segments() {
         use dps::core::NoteKind;
@@ -1617,8 +1624,7 @@ mod tests {
                 let mut source = Source::open(chart)?;
                 let output = source.convert(0, None, None, Options::default()).await?;
                 assert!(output.name.contains(".Slide."), "产物名要带模式：{}", output.name);
-                // 这张谱面 796 条：1 条 BGM 提示 + 795 个可演奏的横条，
-                // 其中 58 根是不动的直条、其余都带位移；斜条撒点之后 PEC 里一共 982 个按键
+                // 这张谱面 796 条：1 条 BGM 提示 + 795 个可演奏的横条，每根横条都只写一个按键
                 assert_eq!(output.notes, 795);
                 let text = output
                     .files
@@ -1627,35 +1633,44 @@ mod tests {
                     .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
                     .expect("产物里没有 chart.pec");
                 let count = |prefix: &str| text.lines().filter(|it| it.starts_with(prefix)).count();
-                assert_eq!(count("n1 "), 633, "点按数量不对");
-                assert_eq!(count("n4 "), 291, "滑动数量不对");
-                assert_eq!(count("n2 "), 58, "直条数量不对");
+                assert_eq!(count("n1 ") + count("n4 ") + count("n2 "), 795, "按键数量不对");
 
-                // 引擎读回来：长按的尾端在起点之后，落点都在屏幕内
+                // 引擎读回来：长按的尾端在起点之后、路径点排得开，落点都在屏幕内
                 let chart = dps::parse::parse_pec(&text, dps::core::ChartExtra::default())?;
                 let notes = &chart.lines[0].notes;
-                assert_eq!(notes.len(), 982);
+                assert_eq!(notes.len(), 795);
                 let holds: Vec<_> = notes
                     .iter()
                     .filter(|it| matches!(it.kind, NoteKind::Hold { .. }))
                     .collect();
-                assert_eq!(holds.len(), 58, "长按数量不对");
-                for note in holds {
+                assert_eq!(holds.len(), count("n2 "), "长按数量不对");
+                for note in &holds {
                     let NoteKind::Hold { end_time, .. } = &note.kind else {
                         unreachable!()
                     };
                     assert!(*end_time > note.time, "长按尾端没排在起点之后");
                 }
+                assert!(
+                    holds.iter().any(|it| it.hold_path.is_some()),
+                    "带位移的横条没写路径行"
+                );
                 for note in notes {
                     let x = note.object.translation.0.now();
                     assert!((-1. ..=1.).contains(&x), "横坐标越界：{x}");
+                    if let Some(path) = &note.hold_path {
+                        assert_eq!(path[0].x, 0., "路径要从按键头开始");
+                        assert_eq!(path[path.len() - 1].x, 1., "路径要走到尾端");
+                        for pair in path.windows(2) {
+                            assert!(pair[1].x >= pair[0].x, "路径进度要单调：{path:?}");
+                        }
+                    }
                 }
                 Ok::<_, anyhow::Error>(())
             })
             .expect("转换长条 Slide 谱面失败");
     }
 
-    /// 斜条展开：顶点要落准、相邻按键的间距不超过按键宽度、整条宽度一致。
+    /// 斜条：一根长按 + 一条 `~` 路径行，拐点的进度与横坐标都要落准。
     ///
     /// 合成一张两段折线的谱面：120 BPM、第 4 拍起、`x = 128`（正中）、`w = 64`（一个轨道宽），
     /// 两个移动段把横条移到 `+64`（正中偏右半格）再移回原位。
@@ -1687,24 +1702,19 @@ mod tests {
                 (kind, numbers)
             })
             .collect();
-        // 第 4 拍（2 秒）起两段各 2 拍：段 1 横坐标 0 → 0.25 → 0.5（×1024 = 0 / 256 / 512），
-        // 段 2 再原路退回；间距 0.5 一半是按键宽度 0.5 的九成以上，所以每段刚好两点
+        // 第 4 拍（2 秒）起两段各 2 拍：横坐标 0 → 0.5 → 0（×1024 = 0 / 512 / 0），
+        // 进度按时间摊成 0 → 0.5 → 1。斜条只写一根长按 + 一条路径，不再撒成滑动键
         assert_eq!(
             notes[0],
-            ("n1".to_owned(), vec![0., 4., 0., 1., 0.]),
-            "长条的头要按原按键的键型"
+            ("n2".to_owned(), vec![0., 4., 8., 0., 1., 0.]),
+            "斜条要写成一根长按"
         );
-        let chain: Vec<(f64, f64)> = notes[1..5]
-            .iter()
-            .map(|(kind, numbers)| {
-                assert_eq!(kind, "n4", "斜条要撒成滑动键");
-                (numbers[1], numbers[2])
-            })
-            .collect();
-        assert_eq!(
-            chain,
-            vec![(5., 256.), (6., 512.), (7., 256.), (8., 0.)],
-            "折线顶点没落准"
+        let path: Vec<&str> = text.lines().filter(|it| it.starts_with("~ ")).collect();
+        assert_eq!(path.len(), 1, "斜条要有且只有一条路径行：{text}");
+        assert_eq!(path[0], "~ 0 0 0.5 512 1 0", "路径顶点没落准：{}", path[0]);
+        assert!(
+            !text.lines().any(|it| it.starts_with("n4 ")),
+            "斜条不该再撒成滑动键：{text}"
         );
         // 一个轨道宽 = `& 1`，正好是 1 的时候不写 `&`；半格的横条写成 `& 0.5`
         assert!(
@@ -1712,10 +1722,11 @@ mod tests {
             "一个轨道宽的横条不该再缩放：{text}"
         );
         assert!(
-            notes[5].1[1] == 16. && (notes[5].1[2] - -512.).abs() < 1e-6,
+            notes[1].1[1] == 16. && (notes[1].1[2] - -512.).abs() < 1e-6,
             "单点横条没落准：{:?}",
-            notes[5]
+            notes[1]
         );
         assert!(text.contains("& 0.5\n"), "半格宽的横条要写 `& 0.5`：{text}");
     }
+
 }

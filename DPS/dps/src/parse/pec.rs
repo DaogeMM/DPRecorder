@@ -8,6 +8,7 @@ use crate::{
     judge::{HitSound, JudgeStatus},
 };
 use anyhow::{bail, Context, Result};
+use macroquad::math::vec2;
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use tracing::warn;
@@ -50,7 +51,7 @@ fn count_events(source: &str) -> (Vec<EventCounts>, usize) {
                     ensure_counts(&mut counts, id).notes += 1;
                 }
             }
-            [b'#'] | [b'&'] => {}
+            [b'#'] | [b'&'] | [b'~'] => {}
             [b'c', kind] => {
                 if let Some(Ok(id)) = it.next().map(str::parse::<usize>) {
                     let c = ensure_counts(&mut counts, id);
@@ -123,6 +124,22 @@ impl<'a, T: Iterator<Item = &'a str>> Take for T {
     fn take_time(&mut self, r: &mut BpmList) -> Result<f64> {
         self.take_f64().map(|it| r.time_beats(it))
     }
+}
+
+/// 读 `~` 扩展行：`进度 横坐标` 成对出现，进度 `0` 是按键头、`1` 是尾端，
+/// 横坐标与按键行同一口径（÷ 1024）。这是 DPRecorder 自己扩展的 PEC 命令，
+/// Malody Slide 转出来的滑动长条用它，第三方 PEC 播放器不认识这一行。
+fn take_hold_path<'a, I: Iterator<Item = &'a str>>(it: &mut I, note: &mut Note) -> Result<()> {
+    let mut path = Vec::new();
+    while let Some(progress) = it.next() {
+        let progress = progress.parse::<f32>()?;
+        let x = it.take_f32()? / 1024.;
+        path.push(vec2(progress, x));
+    }
+    if path.len() >= 2 {
+        note.hold_path = Some(path.into_boxed_slice());
+    }
+    Ok(())
 }
 
 struct PECEvent {
@@ -394,6 +411,7 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         water: Default::default(),
                         lava: Default::default(),
                         rotary_arc: None,
+                        hold_path: None,
                     });
                     if it.next() == Some("#") {
                         last_note!().speed = it.take_f64()?;
@@ -405,6 +423,9 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                             note.object.scale.0 = AnimFloat::fixed(size);
                         }
                     }
+                    if it.next() == Some("~") {
+                        take_hold_path(&mut it, last_note!())?;
+                    }
                 }
                 [b'#'] => {
                     last_note!().speed = it.take_f64()?;
@@ -415,6 +436,9 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                     if (size - 1.0).abs() >= EPS as f32 {
                         note.object.scale.0 = AnimFloat::fixed(size);
                     }
+                }
+                [b'~'] => {
+                    take_hold_path(&mut it, last_note!())?;
                 }
                 [b'c', kind] => {
                     let r = bpm!();

@@ -395,6 +395,7 @@ fn parse_notes(r: f64, mut pgr: Vec<PgrNote>, _speed: &mut AnimFloatF64, height:
                 water: Default::default(),
                 lava: Default::default(),
                 rotary_arc: None,
+                hold_path: None,
             })
         })
         .collect()

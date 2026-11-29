@@ -319,6 +319,7 @@ mod tests {
             water: Default::default(),
             lava: Default::default(),
             rotary_arc: None,
+            hold_path: None,
         }
     }
 

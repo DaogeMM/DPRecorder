@@ -83,6 +83,12 @@ pub struct Note {
     /// 再大也只是一段弧，不会变成一条穿过圆心的弦。标记由 `core::rotary` 转换时写死，
     /// 不进二进制谱面（二进制里读回来一律 `None`）。
     pub rotary_arc: Option<f32>,
+    /// 「曲线长条」：这个长按的条身沿一条折线铺开时的路径，存 `(进度, 谱面横坐标)` 采样。
+    ///
+    /// 进度 `0` 是按键头（判定时刻那一端）、`1` 是尾端；横坐标与 `object.translation.x` 同一口径。
+    /// 纵向不在这里给 —— 条身高度照旧由 `height` / `end_height` 算出来，进度就是沿这段高度走的比例。
+    /// Malody Slide 转出来的滑动长条（PEC 的 `~` 扩展行）用它，普通长按是 `None`；不进二进制谱面。
+    pub hold_path: Option<Box<[Vec2]>>,
 }
 
 unsafe impl Sync for Note {}
@@ -275,6 +281,58 @@ fn draw_tex_pts(res: &Resource, texture: Texture2D, order: i8, p: [Point; 4], co
 ///
 /// `sweep_deg` 是这条长按扫过的角度（度，带符号，正 = 逆时针）；`translation` 是按键
 /// 在谱面坐标里的落点（圆心恒在原点），`rotation` 是按键自身的旋转（度）。
+/// 旋转式谱面：长按在 `progress`（0 = 头、1 = 尾）处的局部坐标。
+///
+/// 判定线扫过之后头端就不在按键原本的位置上了，粒子这类「长在头上的东西」要贴到
+/// 弧上现在的位置，所以按和绘制同一套公式再算一遍。
+fn rotary_local_point(note: &Note, res: &Resource, progress: f32) -> Option<Vec2> {
+    let sweep = note.rotary_arc?;
+    let tr = note.object.translation.now();
+    let p0 = vec2(tr.x, tr.y / res.aspect_ratio);
+    let radius = p0.length();
+    if radius <= f32::EPSILON {
+        return None;
+    }
+    let (sin, cos) = (-note.object.rotation.now().to_radians()).sin_cos();
+    let theta = p0.y.atan2(p0.x) + sweep.to_radians() * progress;
+    let dx = radius * theta.cos() - p0.x;
+    let dy = radius * theta.sin() - p0.y;
+    Some(vec2(dx * cos - dy * sin, dx * sin + dy * cos))
+}
+
+/// 滑动长条（`hold_path`）在判定线处的**局部横坐标偏移**（0 = 按键原来的位置）。
+///
+/// 按住期间条身沿折线刚性下移，判定线切在折线的哪个进度上只看两头的高度：头在
+/// `self.height - line_height`、整条跨度 `end_height - self.height`（流速 / 宽高比在
+/// 同一颗按键里是同一个倍数，约掉之后与 `Note::render` 里算出来的是同一个进度）。
+/// 打击特效这类「长在条身下沿的东西」要贴到那个进度对应的横坐标上，才跟着滑动走。
+fn slide_local_x(note: &Note, ctrl_obj: &CtrlObject, line_height: f64, path: &[Vec2]) -> Option<f32> {
+    let NoteKind::Hold { end_height, .. } = note.kind else {
+        return None;
+    };
+    let span = end_height - note.height;
+    if span.abs() <= 1e-6 || path.is_empty() {
+        return None;
+    }
+    let progress = ((line_height - note.height) / span).clamp(0., 1.) as f32;
+    // 折线的顶点是 (进度, 谱面横坐标)，按进度线性插值
+    let mut x = path[0].y;
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if progress <= b.x {
+            let t = if b.x - a.x > 1e-6 { ((progress - a.x) / (b.x - a.x)).clamp(0., 1.) } else { 0. };
+            x = a.y + (b.y - a.y) * t;
+            break;
+        }
+        x = b.y;
+    }
+    // 粒子的模型不带按键自己的横向缩放（`now_transform(.., false, false)`），只有
+    // `ctrl_obj.size` 这一层，所以局部偏移要按它折回去
+    let size = ctrl_obj.size.now_opt().unwrap_or(1.0);
+    let head_x = note.object.translation.now().x;
+    Some((x - head_x) / size)
+}
+
 fn draw_rotary_arc(
     res: &Resource,
     style: &crate::core::resource::NoteStyle,
@@ -284,6 +342,8 @@ fn draw_rotary_arc(
     translation: Vector,
     rotation: f32,
     sweep_deg: f32,
+    // 判定线已经扫过去的角度（度，与 `sweep_deg` 同号）：条身只画还没被扫到的那一段。
+    cut_deg: f32,
     show_head: bool,
 ) {
     if sweep_deg == 0. || scale <= 0. {
@@ -310,41 +370,43 @@ fn draw_rotary_arc(
     };
     let sweep = sweep_deg.to_radians();
     // 每 4 度一段：再细看不出接缝，再粗内侧会出现明显的折角。
-    let count = ((sweep_deg.abs() / 4.).ceil() as usize).clamp(1, 96);
-    let step = sweep / count as f32;
-
     let repeat = res.res_pack.info.hold_repeat;
-    let texture = if repeat { **style.hold_body.as_ref().unwrap() } else { *style.hold };
-    // 贴图按弧长铺：v 从弧的起点走到终点，多段之间首尾相接。
-    let source = if repeat {
-        let body = style.hold_body.as_ref().unwrap();
-        Rect::new(0., 0., 1., (sweep.abs() * radius) / scale / 2. * body.width() / body.height())
+    let texture = *style.hold;
+    let body_texture = if repeat {
+        **style.hold_body.as_ref().unwrap()
     } else {
-        style.hold_body_rect()
+        *style.hold
     };
-    // 条身贴图是竖着排的：`hold_tail` 在贴图上方、`hold_head` 在下方（见 `NoteStyle` 的
-    // `hold_*_rect`），所以条身的起始端（贴着按键头的那一端）要取贴图的下沿，
-    // 越往尾端走越往上取；取反了头尾的渐变会整个倒过来。
-    // 尾端不取贴图最下沿的那一段：双押提示皮肤的条身端头带一道黄光，尾端应当是齐口的。
-    let (v_head, v_tail) = if repeat { (source.y, source.y + source.h) } else { (1., 0.) };
-    // v 从大往小铺时，每段的 UV 上下是反的：不打开 flip_y 就会一段一段地来回取样，
-    // 整条弧上出现一圈圈横向色阶。
-    let flip_y = v_tail < v_head;
-    for index in 0..count {
-        let start = index as f32 * step;
-        let end = start + step;
-        let a = point(start);
-        let b = point(end);
-        let ra = radial(start) * scale;
-        let rb = radial(end) * scale;
+    // 判定线扫过去的比例：0 = 还没扫到，1 = 整条都被扫过去
+    let cut = (cut_deg / sweep_deg).clamp(0., 1.);
+    if cut >= 1. {
+        return;
+    }
+    let ratio = style.hold_ratio();
+    let arc_len = (sweep.abs() * radius).max(f32::EPSILON);
+    let head_rect = style.hold_head_rect();
+    let tail_rect = style.hold_tail_rect();
+    // 端帽按贴图自己的尺寸换算成弧长：头尾两端都不参与压缩
+    let f_head = (head_rect.h / head_rect.w * scale * ratio * 2. / arc_len).min(1.);
+    let f_tail = (tail_rect.h / tail_rect.w * scale * ratio * 2. / arc_len).min(1.);
+    // 尾端占最后一截，判定线扫到哪儿都不动，条身再短也先让位给尾
+    let tail_start = (1. - f_tail).max(cut);
+
+    let draw_slice = |from: f32, to: f32, texture: Texture2D, src: Rect, v_from: f32, v_to: f32| {
+        if to <= from {
+            return;
+        }
+        let a = point(from * sweep);
+        let b = point(to * sweep);
+        let ra = radial(from * sweep) * scale;
+        let rb = radial(to * sweep) * scale;
         let p = [
             Point::new(a.x - ra.x, a.y - ra.y),
             Point::new(a.x + ra.x, a.y + ra.y),
             Point::new(b.x + rb.x, b.y + rb.y),
             Point::new(b.x - rb.x, b.y - rb.y),
         ];
-        let v0 = v_head + (v_tail - v_head) * index as f32 / count as f32;
-        let v1 = v_head + (v_tail - v_head) * (index + 1) as f32 / count as f32;
+        // v 从大往小铺时每段 UV 会上下颠倒，不开 flip_y 就会出现一圈圈色阶
         draw_tex_pts(
             res,
             texture,
@@ -352,17 +414,246 @@ fn draw_rotary_arc(
             p,
             color,
             DrawTextureParams {
-                source: Some(Rect::new(source.x, v0.min(v1), source.w, (v1 - v0).abs())),
-                flip_y,
+                source: Some(Rect::new(src.x, v_from.min(v_to), src.w, (v_to - v_from).abs())),
+                flip_y: v_to < v_from,
                 ..Default::default()
             },
         );
+    };
+
+    // 条身：从判定线铺到尾端端帽，贴图整段拉伸——被压缩的只有这一段
+    if repeat {
+        let body = style.hold_body.as_ref().unwrap();
+        let src = Rect::new(
+            0.,
+            0.,
+            1.,
+            (arc_len * (tail_start - cut)) / scale / 2. * body.width() / body.height(),
+        );
+        draw_slice(cut, tail_start, body_texture, src, src.y + src.h, src.y);
+    } else {
+        let src = style.hold_body_rect();
+        let span = (tail_start - cut).max(f32::EPSILON);
+        let body_count = ((span * sweep_deg.abs() / 4.).ceil() as usize).clamp(1, 96);
+        for index in 0..body_count {
+            let f0 = cut + span * (index as f32 / body_count as f32);
+            let f1 = cut + span * ((index + 1) as f32 / body_count as f32);
+            let t0 = (f0 - cut) / span;
+            let t1 = (f1 - cut) / span;
+            let v_head = src.y + src.h;
+            let v_tail = src.y;
+            draw_slice(
+                f0,
+                f1,
+                body_texture,
+                src,
+                v_head + (v_tail - v_head) * t0,
+                v_head + (v_tail - v_head) * t1,
+            );
+        }
     }
 
-    // 两端直接用整张贴图（非 repeat 时 v 走 0..1）：圆角端随条身一起弯，
-    // 不需要再单独贴一块头/尾，拼缝也就没有了。
-    let _ = show_head;
+    // 头：和普通长按一样，只在没被打中之前画，贴在条身起点外侧
+    if show_head && f_head > 0. {
+        draw_slice(
+            -f_head,
+            0.,
+            texture,
+            head_rect,
+            head_rect.y + head_rect.h,
+            head_rect.y,
+        );
+    }
+    // 尾：固定在远端，原尺寸，不压缩
+    draw_slice(
+        tail_start,
+        1.,
+        texture,
+        tail_rect,
+        tail_rect.y + tail_rect.h,
+        tail_rect.y,
+    );
 }
+
+/// Malody Slide 转出来的滑动长条的条身画法（只有 `Note::hold_path` 用它）。
+///
+/// `points` 是音符局部空间里的折线，`(横坐标, 局部 y)`，首点是按键头、末点是尾端。
+/// 每一段的两个端面都是**水平的**（平行于判定线）：换向处因此是一截横切面，而不是
+/// 把每段斜着撑开——这是 Slide 的条身该有的样子，与「旋转式谱面」的弧各自一套画法。
+///
+/// 和普通长按一样分头 / 身 / 尾三段：头、尾按贴图自己的尺寸贴，**只有条身在压缩**
+/// （按住之后从头那端一路缩短，折线本身不变形）；判定线以下露不出来的部分不画。
+/// `cut_y` 是判定线的局部 y，`show_head` 决定头还画不画（打中之后就不画了）。
+fn draw_slide_hold(
+    res: &Resource,
+    style: &crate::core::resource::NoteStyle,
+    order: i8,
+    scale: f32,
+    color: Color,
+    points: &[Vec2],
+    cut_y: f32,
+    show_head: bool,
+) {
+    if scale <= 0. || points.len() < 2 {
+        return;
+    }
+    // 每段的长度；累计长度决定贴图 v 怎么铺
+    let mut lengths = Vec::with_capacity(points.len() - 1);
+    let mut total = 0.;
+    for pair in points.windows(2) {
+        let len = (pair[1] - pair[0]).length();
+        lengths.push(len);
+        total += len;
+    }
+    if total <= f32::EPSILON {
+        return;
+    }
+
+    // 折线上某个累计长度处的点
+    let point_at = |len: f32| -> Vec2 {
+        let mut walked = 0.;
+        for index in 0..points.len() - 1 {
+            let len_of = lengths[index];
+            if walked + len_of >= len {
+                let t = ((len - walked) / len_of.max(f32::EPSILON)).clamp(0., 1.);
+                return points[index].lerp(points[index + 1], t);
+            }
+            walked += len_of;
+        }
+        *points.last().unwrap()
+    };
+
+    let ratio = style.hold_ratio();
+    let head_rect = style.hold_head_rect();
+    let tail_rect = style.hold_tail_rect();
+    let head_len = head_rect.h / head_rect.w * scale * ratio * 2.;
+    let tail_len = tail_rect.h / tail_rect.w * scale * ratio * 2.;
+
+    // 判定线切掉多少：从路径头开始累积到第一次越过判定线为止
+    let mut start = 0.;
+    if points[0].y < cut_y {
+        let mut walked = 0.;
+        let mut found = false;
+        for index in 0..points.len() - 1 {
+            let a = points[index];
+            let b = points[index + 1];
+            if b.y >= cut_y {
+                let t = ((cut_y - a.y) / (b.y - a.y)).clamp(0., 1.);
+                start = walked + lengths[index] * t;
+                found = true;
+                break;
+            }
+            walked += lengths[index];
+        }
+        if !found {
+            return;
+        }
+    }
+    // 条身：判定线 → 尾端端帽；尾端那截固定不动，条身再短也先让位给尾
+    let body_start = start;
+    let body_end = (total - tail_len).max(body_start);
+    let body_span = (body_end - body_start).max(f32::EPSILON);
+
+    let repeat = res.res_pack.info.hold_repeat;
+    let texture = *style.hold;
+    let body_texture = if repeat {
+        **style.hold_body.as_ref().unwrap()
+    } else {
+        *style.hold
+    };
+    let body_source = if repeat {
+        let body = style.hold_body.as_ref().unwrap();
+        Rect::new(
+            0.,
+            0.,
+            1.,
+            body_span / scale / 2. * body.width() / body.height(),
+        )
+    } else {
+        style.hold_body_rect()
+    };
+    // 头在贴图下沿、尾在上沿（见 `NoteStyle` 的 `hold_*_rect`）
+    let body_v_head = body_source.y + body_source.h;
+    let body_v_tail = body_source.y;
+
+    // 一段横截面水平的条带；v 从大往小铺时必须开 flip_y，否则每段 UV 上下颠倒
+    let draw_bar = |a: Vec2, b: Vec2, tex: Texture2D, src: Rect, v_from: f32, v_to: f32| {
+        if a == b {
+            return;
+        }
+        draw_tex_pts(
+            res,
+            tex,
+            order,
+            [
+                Point::new(a.x - scale, a.y),
+                Point::new(a.x + scale, a.y),
+                Point::new(b.x + scale, b.y),
+                Point::new(b.x - scale, b.y),
+            ],
+            color,
+            DrawTextureParams {
+                source: Some(Rect::new(src.x, v_from.min(v_to), src.w, (v_to - v_from).abs())),
+                flip_y: v_to < v_from,
+                ..Default::default()
+            },
+        );
+    };
+
+    // 条身：body 贴图整段拉伸铺满「判定线 → 尾端端帽」，压缩只发生在这里
+    let mut walked = 0.;
+    for index in 0..points.len() - 1 {
+        let len = lengths[index];
+        let seg_start = walked;
+        walked += len;
+        let s0 = seg_start.max(body_start);
+        let s1 = walked.min(body_end);
+        if s1 <= s0 {
+            continue;
+        }
+        let t0 = ((s0 - body_start) / body_span).clamp(0., 1.);
+        let t1 = ((s1 - body_start) / body_span).clamp(0., 1.);
+        draw_bar(
+            point_at(s0),
+            point_at(s1),
+            body_texture,
+            body_source,
+            body_v_head + (body_v_tail - body_v_head) * t0,
+            body_v_head + (body_v_tail - body_v_head) * t1,
+        );
+    }
+
+    // 头：和普通长按一样，打中之前才画，贴在路径头外侧；「长条头常驻」时头已经沉到
+    // 判定线以下，端帽改钉在判定线上（`start` 处），不跟着往下走
+    if show_head && head_len > 0. {
+        let head = if points[0].y < cut_y {
+            point_at(start)
+        } else {
+            points[0]
+        };
+        draw_bar(
+            vec2(head.x, head.y - head_len),
+            head,
+            texture,
+            head_rect,
+            head_rect.y + head_rect.h,
+            head_rect.y,
+        );
+    }
+    // 尾：固定在远端，原尺寸，不压缩
+    if tail_len > 0. && total > body_start {
+        draw_bar(
+            point_at(body_end.max(body_start)),
+            point_at(total),
+            texture,
+            tail_rect,
+            tail_rect.y + tail_rect.h,
+            tail_rect.y,
+        );
+    }
+}
+
+
 fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Color) {
     let hf = vec2(scale, tex.height() * scale / tex.width());
     draw_tex(
@@ -615,9 +906,27 @@ impl Note {
         if let Some(color) = color {
             self.init_ctrl_obj(ctrl_obj, line_height);
             let rotation = if self.above { 0. } else { 180. };
+            let mut model = parent_tr * self.now_transform(res, ctrl_obj, 0., 0., false, false);
+            // 旋转式谱面：按住期间判定线已经扫过去了，粒子要落在弧上现在的位置
+            // （头端贴着判定线），不能一直挂在按键原本的位置上。
+            let progress = match self.kind {
+                NoteKind::Hold { end_time, .. } => {
+                    let span = (end_time.max(self.time) - self.time).max(1e-6);
+                    ((res.time - self.time) / span).clamp(0., 1.) as f32
+                }
+                _ => 0.,
+            };
+            if let Some(point) = rotary_local_point(self, res, progress) {
+                model *= Matrix::new_translation(&Vector::new(point.x, point.y));
+            } else if let Some(path) = &self.hold_path {
+                // 滑动长条：判定线切在折线的哪一点，持续粒子就跟到哪一点（跟着滑动走）
+                if let Some(dx) = slide_local_x(self, ctrl_obj, line_height, path) {
+                    model *= Matrix::new_translation(&Vector::new(dx, 0.));
+                }
+            }
             // Hold 按住期间每几拍发一颗，整条长条应当保持同一个朝向 ⇒ 这一路的粒子不参与
             // 「打击特效随机反转」（Tap / Drag / Flick 的判定特效才翻）。
-            res.with_model(parent_tr * self.now_transform(res, ctrl_obj, 0., 0., false, false), |res| {
+            res.with_model(model, |res| {
                 res.emit_at_origin_with_flip(parent_rot + rotation, color, false)
             });
         }
@@ -1140,6 +1449,16 @@ impl Note {
                     // 「旋转式谱面」的弧线长按：条身沿圆周铺开，扫过的角度由 `core::rotary`
                     // 写死，所以这里不再用 `height` / `end_height` 量长度。
                     if let Some(sweep) = self.rotary_arc {
+                        // 判定线扫到哪了：条身跟着缩短，已经扫过去的那截不画。判定线的角速度与
+                        // 按键排布同源（都是 `START_ANGLE + speed * t`），所以扫过的比例就是
+                        // 「已经过去的时长 / 整条时长」。
+                        let passed = match self.kind {
+                            NoteKind::Hold { end_time, .. } => {
+                                let span = (end_time.max(self.time) - self.time).max(1e-6);
+                                ((res.time - self.time) / span).clamp(0., 1.) as f32 * sweep
+                            }
+                            _ => 0.,
+                        };
                         draw_rotary_arc(
                             res,
                             style,
@@ -1149,6 +1468,42 @@ impl Note {
                             self.object.translation.now(),
                             self.object.rotation.now(),
                             sweep,
+                            passed,
+                            res.time < self.time || res.res_pack.info.hold_keep_head,
+                        );
+                        return;
+                    }
+
+                    // 「曲线长条」：条身沿 `hold_path` 那条折线铺开（画法见 `draw_slide_hold`）。
+                    // 纵向从头（`height`）铺到尾（`top`），折线上的进度就是沿这段高度走的比例；
+                    // 被打之后头会压到判定线以下，只画线上露出来的那截。
+                    if let Some(path) = &self.hold_path {
+                        let head_x = self.object.translation.now().x as f32;
+                        // 局部 x 在模型矩阵里还会被「按键宽度」（对象 x 缩放）乘一次，
+                        // 先把谱面横坐标折回局部，转出来的宽横条才不会被横向拉伸。
+                        let sx = (self.object.scale.now_with_def(1.0, 1.0).x
+                            * ctrl_obj.size.now_opt().unwrap_or(1.0)) as f32;
+                        let sx = if sx.abs() > 1e-4 { sx } else { 1. };
+                        // 折线按「每个顶点自己的时刻」定位：头在 `height`、尾在 `end_height`，
+                        // 两者都减掉当前的 `line_height`，于是整条折线随判定线**刚性**匀速下移，
+                        // 弯点不随按住时间挪位置。⚠️ 不能把头钉在判定线上（`bottom` 归零）再把
+                        // 整条按比例塞进「线 → 尾」那段：那样折线会越按越扁，弯点被拖到线上。
+                        // 按住之后头落到线以下，靠 `cut_y` 把线下面那截裁掉。
+                        let head_y = (height - line_height) as f32;
+                        let tail_y = top as f32;
+                        let span = tail_y - head_y;
+                        let points: Vec<Vec2> = path
+                            .iter()
+                            .map(|it| vec2((it.y - head_x) / sx, head_y + span * it.x))
+                            .collect();
+                        draw_slide_hold(
+                            res,
+                            style,
+                            order,
+                            scale,
+                            color,
+                            &points,
+                            if head_y < 0. { 0. } else { f32::NEG_INFINITY },
                             res.time < self.time || res.res_pack.info.hold_keep_head,
                         );
                         return;
