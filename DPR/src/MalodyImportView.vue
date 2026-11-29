@@ -33,7 +33,12 @@ const router = useRouter();
  * 三个排版量：含义与 DPR「定轨谱面」的三个同名参数一致（`fixed_lane_line_y` /
  * `fixed_lane_gap` / `fixed_lane_speed`），取一组常用的定轨排布当默认值。
  */
-const options = useStorage('MalodyImportView.Options', { lineY: 0.12, gap: 0.18, speed: 2.7, width: 1 });
+const options = useStorage('MalodyImportView.Options', {
+  lineY: 0.12,
+  gap: 0.18,
+  speed: 2.7,
+  width: 1,
+});
 
 /** 包内的一张谱面（字段与 `src-tauri/src/dpe/malody.rs` 的 `Entry` 一一对应） */
 interface MalodyEntry {
@@ -43,7 +48,7 @@ interface MalodyEntry {
   artist: string;
   charter: string;
   version: string;
-  /** Malody 的 `meta.mode`：0 是 Key，其余模式只展示、不转 */
+  /** Malody 的 `meta.mode`：0 是 Key、6 是 Ring、7 是 Slide，其余模式只展示、不转 */
   mode: number;
   /** 模式名（`Key` / `Catch` / `Pad` / `Taiko` / `Ring` / `Slide`） */
   mode_name: string;
@@ -96,14 +101,20 @@ const outputDir = ref('');
 
 const chart = computed(() => probe.value?.charts.find((it) => it.index === selected.value) ?? null);
 /**
- * 只有 Key（`mode: 0`，固定轨道）和 Slide（`mode: 7`，一排可长可短的横条）能转：
- * Key 写 PGR v3，Slide 写 PEC（宽度 + 斜长条的路径写进 `~` 扩展行）。
- * 其余模式（Catch / Pad / Taiko / Ring）的按键字段含义不同，转出来没有意义。
+ * 只有 Key（`mode: 0`，固定轨道）、Catch（`mode: 3`，水果按横坐标落下）、Pad（`mode: 4`，4×4 的鼓垫方阵，
+ * 按横排折成 4 条轨道）、Taiko（`mode: 5`，只有「咚 / 咔」两条轨道）、Ring（`mode: 6`，按键排在圆周上）
+ * 和 Slide（`mode: 7`，一排可长可短的横条）能转：Key / Pad / Taiko / Ring 写 PGR v3
+ * （Pad 按 `index % 4` 排轨道、每行再错开一点，Taiko 按 `style` 分两条轨道，Ring 按列序折成固定 6 轨），
+ * Catch / Slide 写 PEC（Catch 的每个水果都写成拖拽键，Slide 带宽度与斜长条的 `~` 路径）。
+ * 其余模式的按键字段含义不同，转出来没有意义。
  */
 function convertibleMode(mode: number) {
-  return mode === 0 || mode === 7;
+  return mode === 0 || mode === 3 || mode === 4 || mode === 5 || mode === 6 || mode === 7;
 }
-const isKey = computed(() => chart.value?.mode === 0);
+/** Key / Pad / Taiko / Ring 都写定轨的 PGR，共用判定线高度 / 轨道间距 / 流速这三个排版量 */
+const isLane = computed(
+  () => chart.value?.mode === 0 || chart.value?.mode === 4 || chart.value?.mode === 5 || chart.value?.mode === 6,
+);
 const isSlide = computed(() => chart.value?.mode === 7);
 const convertible = computed(() => !!chart.value && convertibleMode(chart.value.mode));
 const statusText = computed(() => (probing.value ? t('md-loading') : converting.value ? t('md-converting') : ''));
@@ -335,7 +346,7 @@ onUnmounted(() => {
                   v-model.number="options.lineY"
                 ></v-text-field>
               </CfgField>
-              <CfgField v-if="isKey" :label="t('md-gap')" :tip="t('md-gap-tip')">
+              <CfgField v-if="isLane" :label="t('md-gap')" :tip="t('md-gap-tip')">
                 <v-text-field
                   density="compact"
                   hide-details="auto"
@@ -501,7 +512,7 @@ onUnmounted(() => {
   width: 30%;
 }
 
-/* 模式列：能转的（Key / Slide）用正常色，其余模式的整行压暗 */
+/* 模式列：能转的（Key / Catch / Pad / Taiko / Ring / Slide）用正常色，其余模式的整行压暗 */
 .md-col-mode {
   width: 96px;
 }

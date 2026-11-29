@@ -1,5 +1,5 @@
 {
-  "malody-import": "Malody 转 Phigros",
+  "malody-import": "Malody 转谱",
 
   "md-loading": "读取谱面…",
   "md-converting": "转换中…",
@@ -15,7 +15,7 @@
   "md-line-y": "判定线高度",
   "md-line-y-tip": "判定线在屏幕上的高度",
   "md-gap": "轨道间距",
-  "md-gap-tip": "相邻两条轨道的横向间距（只有 Key 模式用得上）",
+  "md-gap-tip": "相邻两条轨道的横向间距（Key / Pad / Taiko / Ring 都按这个间距摆轨道）",
   "md-width": "按键宽度",
   "md-width-tip": "Slide 横条的宽度先按「一个轨道宽 = 1」折算，再乘这个倍率（只有 Slide 用得上）",
   "md-speed": "下落速度",

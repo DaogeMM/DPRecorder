@@ -1094,6 +1094,7 @@ async fn parse_judge_line(
         anchor: rpe.anchor.unwrap_or([0.5, 0.5]),
         z_index: rpe.z_order,
         show_below: rpe.is_cover != 1,
+        length: None,
         attach_ui: rpe.attach_ui,
 
         cache,

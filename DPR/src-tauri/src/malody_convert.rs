@@ -75,7 +75,7 @@ pub async fn dpe_malody_convert(
     .await
 }
 
-/// Malody 转 Phigros 的输出目录：`<程序目录>/dpe/Mal2Phi`。页面用它列已经生成过的谱面包。
+/// Malody 转谱的输出目录：`<程序目录>/dpe/Mal2Phi`。页面用它列已经生成过的谱面包。
 #[tauri::command]
 pub fn get_dpe_malody_dir_path() -> Result<String, InvokeError> {
     crate::common::dpe_output_dir(MAL2PHI_DIR)

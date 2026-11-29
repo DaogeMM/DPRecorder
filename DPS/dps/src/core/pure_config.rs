@@ -221,6 +221,7 @@ fn side_line(x: f32, rotation: f32, notes: Vec<Note>, end_time: f64, speed: f64)
         rotate_with_parent: false,
         z_index: 0,
         show_below: true,
+        length: None,
         attach_ui: None,
         cache,
         anchor: [0.5, 0.5],

@@ -176,6 +176,10 @@ pub struct JudgeLine {
     pub rotate_with_parent: bool,
     pub z_index: i32,
     pub show_below: bool,
+    /// 判定线的半长（世界坐标，画出来是 `[-length, length]` 这一段）。
+    /// `None` 用全局的 `res.info.line_length`；目前只有本程序自己扩展的 PEC 命令 `cl` 会写它
+    /// （平面 Ring 的三根竖判定线要用它画满屏幕）。
+    pub length: Option<f32>,
     pub attach_ui: Option<UIElement>,
 
     pub cache: JudgeLineCache,
@@ -418,10 +422,11 @@ impl JudgeLine {
                             if color.a == 0.0 {
                                 return;
                             }
+                            let half = self.length.unwrap_or(res.info.line_length);
                             let len = if settings.line_reference_y_axis {
-                                res.info.line_length / res.aspect_ratio
+                                half / res.aspect_ratio
                             } else {
-                                res.info.line_length
+                                half
                             };
                             let thickness = if settings.line_reference_y_axis {
                                 0.0150 / res.aspect_ratio

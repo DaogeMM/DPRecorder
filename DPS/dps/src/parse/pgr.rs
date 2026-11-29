@@ -459,6 +459,7 @@ fn parse_judge_line(mut pgr: PgrJudgeLine, max_time: f64, format_version: u32) -
         anchor: [0.5, 0.5],
         z_index: 0,
         show_below: false,
+        length: None,
         attach_ui: None,
 
         cache,

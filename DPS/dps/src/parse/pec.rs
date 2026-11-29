@@ -9,6 +9,7 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use macroquad::math::vec2;
+use macroquad::prelude::Color;
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use tracing::warn;
@@ -171,6 +172,10 @@ struct PECJudgeLine {
     move_events: (Vec<PECEvent>, Vec<PECEvent>),
     rotate_events: Vec<PECEvent>,
     notes: Vec<Note>,
+    /// `cl` 命令给的半长；`None` 用全局的 `res.info.line_length`
+    length: Option<f32>,
+    /// `cc` 命令给的判定线颜色；`None` 用全局默认色
+    color: Option<Color>,
 }
 
 fn sanitize_events(events: &mut [PECEvent], id: usize, desc: &str) {
@@ -276,7 +281,7 @@ fn parse_judge_line(mut pec: PECJudgeLine, id: usize, max_time: f64) -> Result<J
             rotation: parse_events(pec.rotate_events, id, "rotate")?,
             scale: AnimVector(AnimFloat::fixed(3.91 / 6.), AnimFloat::default()),
         },
-        color: Anim::default(),
+        color: pec.color.map_or_else(Anim::default, Anim::fixed),
         ctrl_obj: RefCell::default(),
         kind: JudgeLineKind::Normal,
         height,
@@ -287,6 +292,7 @@ fn parse_judge_line(mut pec: PECJudgeLine, id: usize, max_time: f64) -> Result<J
         anchor: [0.5, 0.5],
         z_index: 0,
         show_below: false,
+        length: pec.length,
         attach_ui: None,
 
         cache,
@@ -309,6 +315,8 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
             ),
             rotate_events: Vec::with_capacity(c.rotate_events),
             notes: Vec::with_capacity(c.notes),
+            length: None,
+            color: None,
         })
         .collect();
     let mut bpm_list = Vec::with_capacity(bpm_count);
@@ -448,6 +456,20 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         b'v' => {
                             line.speed_events.push((time, it.take_f64()? / 5.85));
                             max_time = max_time.max(time);
+                        }
+                        // 判定线半长：本程序扩展，`cl <line> <time> <length>`，`length` 是世界坐标
+                        // （画出来是 `[-length, length]` 这一段）。没有这一行的谱面按全局长度画。
+                        // 判定线颜色：本程序扩展，`cc <line> <time> <r> <g> <b> <a>`，四个分量都是 `0~1`。
+                        // 它只改判定线本体（贴图 / gif 判定线不跟着变），按键的颜色另由按键自己带。
+                        b'c' => {
+                            let r = it.take_f32()?;
+                            let g = it.take_f32()?;
+                            let b = it.take_f32()?;
+                            let a = it.take_f32()?;
+                            line.color = Some(Color::new(r, g, b, a));
+                        }
+                        b'l' => {
+                            line.length = Some(it.take_f32()?);
                         }
                         b'p' => {
                             let x = it.take_f32()?;
