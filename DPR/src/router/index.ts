@@ -10,6 +10,7 @@ import TasksView from '../TasksView.vue';
 import SettingsView from '../SettingsView.vue';
 import VideoNoiseView from '../VideoNoiseView.vue';
 import MalodyImportView from '../MalodyImportView.vue';
+import BerryImportView from '../BerryImportView.vue';
 
 import { useOnLoaded } from '../App.vue';
 import { beginPageLoad } from '../pageLoad';
@@ -30,6 +31,7 @@ const router = createRouter({
     { path: '/tasks', name: 'tasks', component: TasksView },
     { path: '/noise', name: 'noise-player', component: VideoNoiseView },
     { path: '/malody', name: 'malody-import', component: MalodyImportView },
+    { path: '/berry', name: 'berry-import', component: BerryImportView },
     { path: '/settings', name: 'settings', component: SettingsView },
   ],
   scrollBehavior(_to, from, savedPosition) {

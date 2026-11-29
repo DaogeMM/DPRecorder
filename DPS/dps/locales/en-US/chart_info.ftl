@@ -35,3 +35,4 @@ line-length = Line length
 hold-particle-interval-ratio = Hold particle interval ratio
 
 illegal-input = Illegal input
+berry-hold = Berry hold (no head, no hit sound, one note per end)

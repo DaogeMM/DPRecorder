@@ -36,6 +36,7 @@ import settingzhCN from './locales/zh-CN/setting.json';
 import taskzhCN from './locales/zh-CN/task.json';
 import noisePlayerzhCN from './locales/zh-CN/noise-player.json';
 import malodyzhCN from './locales/zh-CN/malody.json';
+import berryzhCN from './locales/zh-CN/berry.json';
 import debuggerzhCN from './locales/zh-CN/debugger.json';
 
 // 界面只有简体中文：没有语言切换，也不再读 localStorage 里的 `locale`
@@ -56,6 +57,7 @@ const i18n = createI18n({
       ...taskzhCN,
       ...noisePlayerzhCN,
       ...malodyzhCN,
+      ...berryzhCN,
       ...debuggerzhCN,
     },
   },

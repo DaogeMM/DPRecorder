@@ -139,6 +139,10 @@ pub struct ChartInfo {
     pub score_total: u32,
     pub hold_particle_interval_ratio: f32,
     pub fold_animation: bool,
+    /// Berry Melody 兼容：长条不画头、按下去不放打击音，头与尾各算一个按键。
+    ///
+    /// 这三条是一个整体，都由它控制；`info.yml` 里写 `berryHold: true`。
+    pub berry_hold: bool,
 
     pub created: Option<DateTime<Utc>>,
     pub updated: Option<DateTime<Utc>>,
@@ -184,6 +188,7 @@ impl Default for ChartInfo {
             score_total: 1_000_000,
             hold_particle_interval_ratio: 1.0,
             fold_animation: false,
+            berry_hold: false,
 
             created: None,
             updated: None,
@@ -234,5 +239,14 @@ lvl: 15
         assert_eq!(info.composer, "UK");
         assert_eq!(info.tip, None);
         assert!(info.tags.is_empty());
+    }
+
+    /// Berry 长按兼容的开关：`info.yml` 里按 camelCase 写成 `berryHold`。
+    #[test]
+    fn berry_hold_flag_is_read_from_yaml() {
+        let info: ChartInfo = serde_yaml::from_str("name: x\nberryHold: true\n").unwrap();
+        assert!(info.berry_hold);
+        let info: ChartInfo = serde_yaml::from_str("name: x\n").unwrap();
+        assert!(!info.berry_hold);
     }
 }

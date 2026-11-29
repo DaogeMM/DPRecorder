@@ -1469,7 +1469,7 @@ impl Note {
                             self.object.rotation.now(),
                             sweep,
                             passed,
-                            res.time < self.time || res.res_pack.info.hold_keep_head,
+                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold,
                         );
                         return;
                     }
@@ -1504,7 +1504,7 @@ impl Note {
                             color,
                             &points,
                             if head_y < 0. { 0. } else { f32::NEG_INFINITY },
-                            res.time < self.time || res.res_pack.info.hold_keep_head,
+                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold,
                         );
                         return;
                     }
@@ -1554,7 +1554,7 @@ impl Note {
                         );
                     }
                     // head
-                    if res.time < self.time || res.res_pack.info.hold_keep_head {
+                    if (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold {
                         let r = style.hold_head_rect();
                         let hf = vec2(scale, r.h / r.w * scale * ratio);
                         let head_y = if flip_y { bottom as f32 + hf.y * 2. } else { bottom as f32 };

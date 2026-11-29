@@ -217,6 +217,8 @@ pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (
         dy!(r.h + s);
         let r = ui.checkbox(tl!("fold-animation"), &mut info.fold_animation);
         dy!(r.h + s);
+        let r = ui.checkbox(tl!("berry-hold"), &mut info.berry_hold);
+        dy!(r.h + s);
         ui.dx(-0.01);
 
         ui.dx(-rt);

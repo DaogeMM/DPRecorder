@@ -621,7 +621,7 @@ impl GameScene {
         res.track_length =
             Self::track_length_with_note_tail(res.music.length(), res.config.play_end_time, chart.last_note_time() + offset);
 
-        let judge = Judge::new(&chart);
+        let judge = Judge::new(&chart, res.info.berry_hold);
 
         let exercise_range = offset + res.config.play_start_time..res.track_length;
         
@@ -818,7 +818,7 @@ impl GameScene {
         }
         self.res.track_length =
             Self::track_length_with_note_tail(music_length, self.res.config.play_end_time, chart.last_note_time() + offset);
-        let mut judge = Judge::new(&chart);
+        let mut judge = Judge::new(&chart, self.res.info.berry_hold);
         let now = self.res.time;
         chart.rewind_to(now);
         judge.rewind_to(&chart, now);

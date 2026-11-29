@@ -35,3 +35,4 @@ line-length = 判定线长度
 hold-particle-interval-ratio = Hold 打击特效间隔倍率
 
 illegal-input = 非法输入
+berry-hold = Berry 长按（不画头、按压不放打击音、头尾各计一个）

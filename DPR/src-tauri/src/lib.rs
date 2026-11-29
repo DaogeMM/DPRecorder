@@ -3,6 +3,7 @@
 
 dps::tl_file!("main" mtl);
 
+mod berry_convert;
 mod chart_config;
 mod color_hex;
 mod common;
@@ -459,6 +460,9 @@ pub fn run() -> Result<()> {
             malody_convert::dpe_malody_probe,
             malody_convert::dpe_malody_convert,
             malody_convert::get_dpe_malody_dir_path,
+            berry_convert::dpe_berry_probe,
+            berry_convert::dpe_berry_convert,
+            berry_convert::get_dpe_berry_dir_path,
             debugger::open_debug_window,
             debugger::debug_context,
             debugger::debug_chart_files,
