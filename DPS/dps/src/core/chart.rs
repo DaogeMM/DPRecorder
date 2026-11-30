@@ -129,15 +129,15 @@ impl Chart {
         }
     }
 
-    /// 「谱面修改」的统一入口（见 `core::chart_mod`）：纯配置谱面、定轨谱面、隐藏按键与按键那一层都在
-    /// 这里落到谱面上。**四类互斥**，同一时刻只有一类生效（见 `chart_mod::Mods::from_config`）；
-    /// 按键那一层的落地顺序就是用户勾选的先后（`mods.steps`）。
+    /// 「谱面修改」的统一入口（见 `core::chart_mod`）：纯配置谱面、定轨谱面、旋转式谱面、扫线式谱面、
+    /// 隐藏按键与按键那一层都在这里落到谱面上。**八类互斥**，同一时刻只有一类生效
+    /// （见 `chart_mod::Mods::from_config`）；按键那一层的落地顺序就是用户勾选的先后（`mods.steps`）。
     ///
-    /// 其中三步要改判定线布局，得在这里落地：「纯配置谱面」还会**新增**左右两条竖判定线，而
-    /// `render` / `render_pending_tint` 只遍历 `order`，所以新判定线要按 `new` 里同一套规则补进去；
-    /// 「陈列按键」会把整张谱面收到一条基准线上、其余判定线删掉，所以落地之后要按同一条规则重建
-    /// 绘制顺序与 `attach_ui` 索引表 —— 界面判定线与贴图 / 文字 / 画笔判定线一并保留。其余各项只动
-    /// 按键自己，交给 `chart_mod::apply_step`。
+    /// 其中几步要改判定线布局，得在这里落地：「纯配置谱面」还会**新增**左右两条竖判定线，「旋转式谱面」
+    /// 追加一条扫过的判定线，「扫线式谱面」追加扫动线与两条安全区界线，而 `render` / `render_pending_tint`
+    /// 只遍历 `order`，所以新判定线要按 `new` 里同一套规则补进去；「陈列按键」会把整张谱面收到一条基准线
+    /// 上、其余判定线删掉，所以落地之后要按同一条规则重建绘制顺序与 `attach_ui` 索引表 —— 界面判定线与
+    /// 贴图 / 文字 / 画笔判定线一并保留。其余各项只动按键自己，交给 `chart_mod::apply_step`。
     ///
     /// 结尾统一收尾一次（重算双押提示、重建判定线缓存，见 `chart_mod::finish`）：缓存按 `above` /
     /// `speed` / 长按尾端分桶，这几样都可能被前面的功能改过。
@@ -165,6 +165,15 @@ impl Chart {
         if let Some(rotary) = &mods.rotary {
             let before = self.lines.len();
             super::rotary::apply(&mut self.lines, rotary, aspect);
+            if self.lines.len() > before {
+                self.order.extend(before..self.lines.len());
+                self.order.sort_unstable_by_key(|it| (self.lines[*it].z_index, *it));
+            }
+        }
+        // 扫线式谱面：末尾追加「扫动的判定线 + 两条安全区界线」三条，同样要补进绘制顺序。
+        if let Some(sweep) = &mods.sweep {
+            let before = self.lines.len();
+            super::sweep::apply(&mut self.lines, sweep, aspect);
             if self.lines.len() > before {
                 self.order.extend(before..self.lines.len());
                 self.order.sort_unstable_by_key(|it| (self.lines[*it].z_index, *it));
@@ -364,8 +373,8 @@ impl Chart {
         drop(guard);
         // 旋转式谱面的按键位置是常量，可见性全靠烘焙好的 `object.alpha`。按键的动画时刻平时只由
         // `Note::update` 推进，而它只管还在 `update_order` 里的按键，判掉之后 alpha 会冻在旧时刻上
-        //（见 `rotary::sync_visibility` 的说明），所以这里统一喂一遍当前时刻。
-        if res.config.rotary_chart {
+        //（见 `rotary::sync_visibility` 的说明），所以这里统一喂一遍当前时刻。扫线式谱面同理。
+        if res.config.rotary_chart || res.config.sweep_chart {
             super::rotary::sync_visibility(&mut self.lines, res.time);
         }
         for effect in &mut self.extra.effects {
@@ -541,7 +550,7 @@ impl Chart {
     /// 写 `output()`，写进多重采样输入 FBO 反而会被丢掉。
     pub(crate) fn render_noise_reveal(&self, res: &Resource) {
         if !res.config.render_block_area || res.config.fixed_lane_chart || res.config.chart_mod_arrange
-            || res.config.pure_config_chart || res.config.rotary_chart
+            || res.config.pure_config_chart || res.config.rotary_chart || res.config.sweep_chart
         {
             return;
         }
@@ -601,12 +610,16 @@ impl Chart {
             res.note_noise_quads.borrow_mut().clear();
             return;
         }
-        // 「定轨谱面」「旋转式谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、盘到圆周上、或整张
-        // 收成一条基准线之后，方块与「强制定位」的挖洞都失去几何意义，判定范围也一并让开（它要
-        // `block_area_paint` / `judge_range_mat` 两个都非空才画）。开关只看配置，所以
-        // 与是否真的转换过无关 —— 同时打开时同样不画。按键那边照样会往
+        // 「定轨谱面」「旋转式谱面」「扫线式谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、盘到
+        // 圆周上、摞到扫过的判定线上、或整张收成一条基准线之后，方块与「强制定位」的挖洞都失去几何
+        // 意义，判定范围也一并让开（它要 `block_area_paint` / `judge_range_mat` 两个都非空才画）。
+        // 开关只看配置，所以与是否真的转换过无关 —— 同时打开时同样不画。按键那边照样会往
         // `force_position_quads` 里推矩形，这里顺手清掉，免得越攒越多。
-        if res.config.fixed_lane_chart || res.config.chart_mod_arrange || res.config.rotary_chart {
+        if res.config.fixed_lane_chart
+            || res.config.chart_mod_arrange
+            || res.config.rotary_chart
+            || res.config.sweep_chart
+        {
             res.force_position_quads.borrow_mut().clear();
             res.note_noise_quads.borrow_mut().clear();
             return;

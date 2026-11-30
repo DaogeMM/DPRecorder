@@ -711,6 +711,18 @@ export interface RenderConfig {
   rotaryChartOffset: number;
   /** 「旋转式谱面」：长按条身是否贴着圆周画成弧。 */
   rotaryChartArc: boolean;
+  /** 「扫线式谱面」：按键留在原横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 */
+  sweepChart: boolean;
+  /** 「扫线式谱面」扫动速度（屏幕高度/秒）：越大扫得越快、屏幕上同时看到的按键越少 */
+  sweepChartSpeed: number;
+  /** 「扫线式谱面」安全区：折返处离上下屏幕边的距离（占屏幕高度的比例） */
+  sweepChartSafe: number;
+  /** 「扫线式谱面」浮现结束（＝可见范围）：判定前多少趟完全显现，占一趟的比例（0.4 = 四成） */
+  sweepChartWindow: number;
+  /** 「扫线式谱面」浮现开始：判定前多少趟开始淡入（0.5 = 半趟前） */
+  sweepChartFade: number;
+  /** 「扫线式谱面」未轮到这一趟的按键（提前露出、属于另一个扫向）的不透明度（0.5 = 半透明） */
+  sweepChartEarlyAlpha: number;
   /** 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立（谱面文件不受影响） */
   chartModReplace: boolean;
   /** 按键替换：`TAP` 换成哪种键型（tap / drag / hold / flick，换成它自己等于不动） */
@@ -1145,6 +1157,12 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   rotaryChartOverlap: true,
   rotaryChartOffset: 0.06,
   rotaryChartArc: true,
+  sweepChart: false,
+  sweepChartSpeed: 0.55,
+  sweepChartSafe: 0.28,
+  sweepChartWindow: 0.4,
+  sweepChartFade: 0.5,
+  sweepChartEarlyAlpha: 1.0,
   chartModReplace: false,
   chartModReplaceTap: 'tap',
   chartModReplaceDrag: 'drag',

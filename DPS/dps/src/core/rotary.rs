@@ -91,7 +91,10 @@ fn radius_at(radius: f32, offset: f32, layer: i32) -> f32 {
 /// 之后一点点，且彼此错开 —— 两帧同时刻会让插值除零。
 ///
 /// 时间还必须整体单调递增：长按太短、时间窗太窄（角速度特别大）时后一帧并进前一帧。
-fn visibility_keyframes(appear: f64, end: f64) -> Vec<Keyframe<f32>> {
+///
+/// 「扫线式谱面」（`core::sweep`）用的是同一套可见性：按键位置同样是常量，只在判定前整颗硬出现、
+/// 判定之后整颗硬消失。
+pub(crate) fn visibility_keyframes(appear: f64, end: f64) -> Vec<Keyframe<f32>> {
     let mut frames: Vec<Keyframe<f32>> = Vec::with_capacity(4);
     let mut push = |time: f64, value: f32| {
         match frames.last_mut() {
@@ -274,7 +277,8 @@ pub fn apply(lines: &mut Vec<JudgeLine>, rotary: &Rotary, aspect: f32) {
 /// 的按键就停在一个旧时刻上，`now_alpha()` 读到的是冻结值，圆上会突然冒出 / 少掉一颗。
 ///
 /// 旋转式谱面里所有按键的位置都是常量（平移 / 旋转都是单帧动画），只有这一份 alpha 真的需要
-/// 跟着时间走，所以这里统一喂一遍就够，代价是每帧每颗按键一次 `set_time`。
+/// 跟着时间走，所以这里统一喂一遍就够，代价是每帧每颗按键一次 `set_time`。「扫线式谱面」
+/// （`core::sweep`）同理，直接复用这一份。
 pub fn sync_visibility(lines: &mut [JudgeLine], time: f64) {
     for line in lines {
         if line.attach_ui.is_some() {

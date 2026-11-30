@@ -66,6 +66,8 @@ pub use resource::{DigitStyle, NoteStyle, ParticleEmitter, ResPackInfo, Resource
 mod smooth;
 pub use smooth::Smooth;
 
+pub mod sweep;
+
 mod tween;
 pub use tween::{
     easing_from, BezierTween, ClampedTween, CurveTween, GeneralIntegralTween, IntegralClampedTween, IntegralStaticTween, SpeedIntegralTween, StaticTween,

@@ -11,14 +11,14 @@
 //! 没有这一项，照样能跑。固定流速不在这一串里：它把整张谱面的下落节奏换掉，和别的功能叠在一起没有
 //! 意义，界面上它也放在「测试」那一栏。
 //!
-//! 六类**互斥**（[`Mods::from_config`] 里兜底）：纯配置谱面 / 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 /
-//! 按键那一层，同一时刻只让一类生效。前五类各自把整张谱面（或全部按键的下落节奏、可见性）改一遍，和
-//! 别的类叠在一起只会互相覆盖；界面按同一规则联动开关，手改 config.toml 同时开了几类时按界面行序取
-//! 最靠前的那一类。
+//! 八类**互斥**（[`Mods::from_config`] 里兜底）：纯配置谱面 / 定轨谱面 / 旋转式谱面 / 扫线式谱面 /
+//! 隐藏按键 / 陈列按键 / 固定流速 / 按键那一层，同一时刻只让一类生效。前七类各自把整张谱面（或全部按键的
+//! 下落节奏、可见性）改一遍，和别的类叠在一起只会互相覆盖；界面按同一规则联动开关，手改 config.toml
+//! 同时开了几类时按界面行序取最靠前的那一类。
 //!
-//! 其中「纯配置谱面」「定轨谱面」改判定线布局、「陈列按键」会把整张谱面收到一条基准线上，这三项由
-//! [`crate::core::Chart::apply_chart_mods`] 自己落地；「固定流速」和其余各项走 [`apply_step`] —— 它虽然
-//! 也改判定线，但改的是每条线各自的高度曲线，不需要重排绘制顺序。
+//! 其中「纯配置谱面」「定轨谱面」「旋转式谱面」「扫线式谱面」改判定线布局、「陈列按键」会把整张谱面收到
+//! 一条基准线上，这几项由 [`crate::core::Chart::apply_chart_mods`] 自己落地；「固定流速」和其余各项走
+//! [`apply_step`] —— 它虽然也改判定线，但改的是每条线各自的高度曲线，不需要重排绘制顺序。
 //!
 //! 与 modify 的差别有三处：
 //!
@@ -30,8 +30,9 @@
 use crate::{
     config::Config,
     core::{
-        fixed_lane::Lanes, pure_config::SideLines, rotary::Rotary, Anim, AnimFloat, AnimFloatF64, AnimVector, BpmList, JudgeLine, JudgeLineCache, JudgeLineKind,
-        Keyframe, Note, NoteKind, Object, StaticTween, Vector,
+        fixed_lane::Lanes, pure_config::SideLines, rotary::Rotary, sweep::Sweep, Anim, AnimFloat,
+        AnimFloatF64, AnimVector, BpmList, JudgeLine, JudgeLineCache, JudgeLineKind, Keyframe, Note,
+        NoteKind, Object, StaticTween, Vector,
     },
     judge::{HitSound, JudgeStatus},
 };
@@ -186,8 +187,8 @@ impl Step {
     }
 }
 
-/// 「谱面修改」这一类的全部功能。七类互斥（纯配置谱面 / 定轨谱面 / 旋转式谱面 / 隐藏按键 / 陈列按键 /
-/// 固定流速 / 按键级的那几个），同一时刻只有一类会落在里面；按键那几个按用户勾选的先后排好。
+/// 「谱面修改」这一类的全部功能。八类互斥（纯配置谱面 / 定轨谱面 / 旋转式谱面 / 扫线式谱面 / 隐藏按键 /
+/// 陈列按键 / 固定流速 / 按键级的那几个），同一时刻只有一类会落在里面；按键那几个按用户勾选的先后排好。
 pub struct Mods {
     /// 依次要落地的功能；空表就是一个功能都没开（或走的是下面几类之一）。
     pub steps: Vec<Step>,
@@ -195,6 +196,8 @@ pub struct Mods {
     pub lane: Option<Lanes>,
     /// 旋转式谱面：同样单独一类。
     pub rotary: Option<Rotary>,
+    /// 扫线式谱面：同样单独一类。
+    pub sweep: Option<Sweep>,
     /// 隐藏按键：单独一类，落地时只改可见性。
     pub hide: bool,
 }
@@ -202,10 +205,11 @@ pub struct Mods {
 impl Mods {
     /// 从 dps 配置里收出这一趟要落地的功能。
     ///
-    /// 六类**互斥**：纯配置谱面 / 定轨谱面 / 旋转式谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键级的那些
-    /// 功能（按键替换、随机、随机位置、长条填充、长条延长、复制音符）—— 同一时刻只让一类生效。界面按同一
-    /// 规则联动开关，这里兜底手改的 config.toml：同时开了几类时，按界面行序取最靠前的那一类
-    /// （纯配置谱面 → 定轨谱面 → 旋转式谱面 → 隐藏按键 → 陈列按键 → 固定流速 → 按键那一类）。
+    /// 八类**互斥**：纯配置谱面 / 定轨谱面 / 旋转式谱面 / 扫线式谱面 / 隐藏按键 / 陈列按键 / 固定流速 /
+    /// 按键级的那些功能（按键替换、随机、随机位置、长条填充、长条延长、复制音符）—— 同一时刻只让一类
+    /// 生效。界面按同一规则联动开关，这里兜底手改的 config.toml：同时开了几类时，按界面行序取最靠前的
+    /// 那一类（纯配置谱面 → 定轨谱面 → 旋转式谱面 → 扫线式谱面 → 隐藏按键 → 陈列按键 → 固定流速 →
+    /// 按键那一类）。
     ///
     /// 按键那一类的顺序照 `chart_mod_order` 走 —— 那是界面按勾选先后写进来的；表里没提到的功能
     /// 按界面行序续在后面，所以老的 config.toml（没有这一项）照样能跑，只是顺序退回界面行序。
@@ -224,6 +228,7 @@ impl Mods {
                 })],
                 lane: None,
                 rotary: None,
+                sweep: None,
                 hide: false,
             };
         }
@@ -238,6 +243,7 @@ impl Mods {
                     third: config.fixed_lane_third,
                 }),
                 rotary: None,
+                sweep: None,
                 hide: false,
             };
         }
@@ -252,6 +258,22 @@ impl Mods {
                     offset: config.rotary_chart_offset,
                     arc: config.rotary_chart_arc,
                 }),
+                sweep: None,
+                hide: false,
+            };
+        }
+        if config.sweep_chart {
+            return Self {
+                steps: Vec::new(),
+                lane: None,
+                rotary: None,
+                sweep: Some(Sweep {
+                    speed: config.sweep_chart_speed,
+                    safe: config.sweep_chart_safe,
+            window: config.sweep_chart_window,
+            fade: config.sweep_chart_fade,
+            early_alpha: config.sweep_chart_early_alpha,
+                }),
                 hide: false,
             };
         }
@@ -260,6 +282,7 @@ impl Mods {
                 steps: Vec::new(),
                 lane: None,
                 rotary: None,
+                sweep: None,
                 hide: true,
             };
         }
@@ -272,6 +295,7 @@ impl Mods {
                 })],
                 lane: None,
                 rotary: None,
+                sweep: None,
                 hide: false,
             };
         }
@@ -280,6 +304,7 @@ impl Mods {
                 steps: vec![Step::FixedSpeed(config.chart_mod_fixed_speed_value)],
                 lane: None,
                 rotary: None,
+                sweep: None,
                 hide: false,
             };
         }
@@ -330,13 +355,18 @@ impl Mods {
             steps,
             lane: None,
             rotary: None,
+            sweep: None,
             hide: false,
         }
     }
 
     /// 一个功能都没开：`GameScene` 据此跳过整步转换。
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty() && self.lane.is_none() && self.rotary.is_none() && !self.hide
+        self.steps.is_empty()
+            && self.lane.is_none()
+            && self.rotary.is_none()
+            && self.sweep.is_none()
+            && !self.hide
     }
 }
 
@@ -993,7 +1023,13 @@ mod tests {
         };
         let mut chart = crate::parse::parse_phigros(&text, crate::core::ChartExtra::default()).unwrap();
         let speed = 2.8;
-        let mods = Mods { steps: vec![Step::FixedSpeed(speed)], lane: None, rotary: None, hide: false };
+        let mods = Mods {
+            steps: vec![Step::FixedSpeed(speed)],
+            lane: None,
+            rotary: None,
+            sweep: None,
+            hide: false,
+        };
         chart.apply_chart_mods(&mods, 16. / 9., 200.);
 
         let mut checked = 0usize;

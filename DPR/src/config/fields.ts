@@ -340,6 +340,13 @@ const CHART = {
   rotaryChartOverlap: { widget: 'checkbox' },
   rotaryChartOffset: { widget: 'number' },
   rotaryChartArc: { widget: 'checkbox' },
+  // 「扫线式谱面」：一个开关 + 五个参数（速度 / 安全区 / 浮现结束 / 浮现开始 / 未轮到透明度），与旋转式谱面同族。
+  sweepChart: { widget: 'checkbox' },
+  sweepChartSpeed: { widget: 'number' },
+  sweepChartSafe: { widget: 'number' },
+  sweepChartWindow: { widget: 'number' },
+  sweepChartFade: { widget: 'number' },
+  sweepChartEarlyAlpha: { widget: 'number' },
   // 「谱面修改」七项（按键替换 / 随机按键 / 随机流速 / 长条填充 / 长条延长 / 复制音符 / 随机位置 /
   // 陈列按键）：与纯配置谱面、定轨谱面同族，参数同样**不能**写 `uiValue: 'number'`。
   chartModReplace: { widget: 'checkbox' },

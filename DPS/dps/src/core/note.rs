@@ -654,6 +654,186 @@ fn draw_slide_hold(
 }
 
 
+/// 「扫线式谱面」的长条画法（只在 `res.config.sweep_chart` 时用它）。
+///
+/// `points` 是音符局部空间里的折线，首点是按键头、末点是尾端；条身是竖直的，判定线折返 / 传送处就是
+/// 折点。每一段的两个端面都是水平的（平行于判定线），所以换向处是一截横切面。
+///
+/// `start` 是判定线已经扫过的路径长度（0 = 还没判定、整条都在；`>= total` = 整条已经扫完）。
+///
+/// 与 [`draw_slide_hold`] 只差端帽方向：那条折线是从头往上铺的，这里可上可下，端帽得朝**背离条身**
+/// 的那一侧贴 —— 否则条身朝下时端帽会翻过来压在条身上。
+fn draw_sweep_hold(
+    res: &Resource,
+    style: &crate::core::resource::NoteStyle,
+    order: i8,
+    scale: f32,
+    color: Color,
+    points: &[Vec2],
+    start: f32,
+    show_head: bool,
+) {
+    if scale <= 0. || points.len() < 2 {
+        return;
+    }
+    // 每段的长度；累计长度决定贴图 v 怎么铺
+    let mut lengths = Vec::with_capacity(points.len() - 1);
+    let mut total = 0.;
+    for pair in points.windows(2) {
+        let len = (pair[1] - pair[0]).length();
+        lengths.push(len);
+        total += len;
+    }
+    if total <= f32::EPSILON {
+        return;
+    }
+
+    // 折线上某个累计长度处的点
+    let point_at = |len: f32| -> Vec2 {
+        let mut walked = 0.;
+        for index in 0..points.len() - 1 {
+            let len_of = lengths[index];
+            if walked + len_of >= len {
+                let t = ((len - walked) / len_of.max(f32::EPSILON)).clamp(0., 1.);
+                return points[index].lerp(points[index + 1], t);
+            }
+            walked += len_of;
+        }
+        *points.last().unwrap()
+    };
+
+    let ratio = style.hold_ratio();
+    let head_rect = style.hold_head_rect();
+    let tail_rect = style.hold_tail_rect();
+    let head_len = head_rect.h / head_rect.w * scale * ratio * 2.;
+    let tail_len = tail_rect.h / tail_rect.w * scale * ratio * 2.;
+
+    // 判定线已经把这截条身扫过去了：只剩尾端端帽时就不必再画条身
+    let start = start.clamp(0., total);
+
+    // 条身：判定线 → 尾端端帽；尾端那截固定不动，条身再短也先让位给尾
+    let body_start = start;
+    let body_end = (total - tail_len).max(body_start);
+    let body_span = (body_end - body_start).max(f32::EPSILON);
+
+    let repeat = res.res_pack.info.hold_repeat;
+    let texture = *style.hold;
+    let body_texture = if repeat {
+        **style.hold_body.as_ref().unwrap()
+    } else {
+        *style.hold
+    };
+    let body_source = if repeat {
+        let body = style.hold_body.as_ref().unwrap();
+        Rect::new(
+            0.,
+            0.,
+            1.,
+            body_span / scale / 2. * body.width() / body.height(),
+        )
+    } else {
+        style.hold_body_rect()
+    };
+    // 头在贴图下沿、尾在上沿（见 `NoteStyle` 的 `hold_*_rect`）
+    let body_v_head = body_source.y + body_source.h;
+    let body_v_tail = body_source.y;
+
+    // 一段横截面水平的条带；v 从大往小铺时必须开 flip_y，否则每段 UV 上下颠倒
+    let draw_bar = |a: Vec2, b: Vec2, tex: Texture2D, src: Rect, v_from: f32, v_to: f32| {
+        if a == b {
+            return;
+        }
+        draw_tex_pts(
+            res,
+            tex,
+            order,
+            [
+                Point::new(a.x - scale, a.y),
+                Point::new(a.x + scale, a.y),
+                Point::new(b.x + scale, b.y),
+                Point::new(b.x - scale, b.y),
+            ],
+            color,
+            DrawTextureParams {
+                source: Some(Rect::new(src.x, v_from.min(v_to), src.w, (v_to - v_from).abs())),
+                flip_y: v_to < v_from,
+                ..Default::default()
+            },
+        );
+    };
+
+    // 条身：body 贴图整段拉伸铺满「判定线 → 尾端端帽」，压缩只发生在这里
+    let mut walked = 0.;
+    for index in 0..points.len() - 1 {
+        let len = lengths[index];
+        let seg_start = walked;
+        walked += len;
+        let s0 = seg_start.max(body_start);
+        let s1 = walked.min(body_end);
+        if s1 <= s0 {
+            continue;
+        }
+        let t0 = ((s0 - body_start) / body_span).clamp(0., 1.);
+        let t1 = ((s1 - body_start) / body_span).clamp(0., 1.);
+        draw_bar(
+            point_at(s0),
+            point_at(s1),
+            body_texture,
+            body_source,
+            body_v_head + (body_v_tail - body_v_head) * t0,
+            body_v_head + (body_v_tail - body_v_head) * t1,
+        );
+    }
+
+    // 头：端帽朝条身的反方向（条身朝上 → 帽朝下）；「长条头常驻」时钉在判定线上
+    if show_head && head_len > 0. {
+        let head = point_at(start);
+        let dir = if points[1].y < points[0].y { -1. } else { 1. };
+        draw_bar(
+            vec2(head.x, head.y - dir * head_len),
+            head,
+            texture,
+            head_rect,
+            head_rect.y + head_rect.h,
+            head_rect.y,
+        );
+    }
+    // 尾：固定在远端，原尺寸，不压缩
+    if tail_len > 0. && total > body_start {
+        draw_bar(
+            point_at(body_end.max(body_start)),
+            point_at(total),
+            texture,
+            tail_rect,
+            tail_rect.y + tail_rect.h,
+            tail_rect.y,
+        );
+    }
+}
+
+/// 折线上「时刻 `now` 之前」那段路径的长度（`times` 与 `points` 等长、时间递增）。
+///
+/// 扫线式谱面的长按靠它决定条身缩到哪：折返回来重走的那一截也算在「已经扫过」里，所以判定线往回扫时
+/// 条身是接着往外缩的，不会重新长出来。
+fn consumed_len(points: &[Vec2], times: &[f64], now: f64) -> f32 {
+    let mut walked = 0.;
+    for index in 0..points.len() - 1 {
+        let (t0, t1) = (times[index], times[index + 1]);
+        let seg = (points[index + 1] - points[index]).length();
+        if now >= t1 {
+            walked += seg;
+            continue;
+        }
+        if now > t0 {
+            let t = ((now - t0) / (t1 - t0).max(1e-9)).clamp(0., 1.) as f32;
+            walked += seg * t;
+        }
+        break;
+    }
+    walked
+}
+
+
 fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Color) {
     let hf = vec2(scale, tex.height() * scale / tex.width());
     draw_tex(
@@ -944,6 +1124,21 @@ impl Note {
                 if let Some(dx) = slide_local_x(self, ctrl_obj, line_height, path) {
                     model *= Matrix::new_translation(&Vector::new(dx, 0.));
                 }
+            } else if res.config.sweep_chart {
+                // 扫线式谱面：按住期间判定线在动，粒子要落在条身被切到的那一点（跟着线走），
+                // 不能一直挂在按键原先的高度上。
+                let sweep = crate::core::sweep::Sweep {
+                    speed: res.config.sweep_chart_speed,
+                    safe: res.config.sweep_chart_safe,
+                    window: res.config.sweep_chart_window,
+                    fade: res.config.sweep_chart_fade,
+                    early_alpha: res.config.sweep_chart_early_alpha,
+                };
+                let aspect = res.aspect_ratio as f32;
+                let dy = (crate::core::sweep::position(aspect, &sweep, res.time)
+                    - crate::core::sweep::position(aspect, &sweep, self.time))
+                    / res.aspect_ratio as f32;
+                model *= Matrix::new_translation(&Vector::new(0., dy));
             }
             // Hold 按住期间每几拍发一颗，整条长条应当保持同一个朝向 ⇒ 这一路的粒子不参与
             // 「打击特效随机反转」（Tap / Drag / Flick 的判定特效才翻）。
@@ -1098,8 +1293,9 @@ impl Note {
     /// 而纯配置模式把那一层关掉了、只把四边形本身当噪域画（见 `Chart::render_block_area`），两个开关叠在
     /// 一起就会让每个按键周围都糊上一块噪域。
     fn force_position_drawn(&self, res: &Resource) -> bool {
-        // 「定轨谱面」「旋转式谱面」不画噪域，四边形也跟着不推（`Chart::render_block_area` 会把已经攒下的清掉）。
-        if res.config.fixed_lane_chart || res.config.rotary_chart {
+        // 「定轨谱面」「旋转式谱面」「扫线式谱面」不画噪域，四边形也跟着不推
+        //（`Chart::render_block_area` 会把已经攒下的清掉）。
+        if res.config.fixed_lane_chart || res.config.rotary_chart || res.config.sweep_chart {
             return false;
         }
         if res.config.pure_config_chart {
@@ -1152,6 +1348,24 @@ impl Note {
                 });
             }
         }
+    }
+
+    /// 这颗按键该用「多押版」皮肤吗。
+    ///
+    /// 平时只看 `multiple_hint`（并且要开着「多押提示」）；「扫线式谱面」里不按多押判定，改按判定线
+    /// 扫到它时的方向：从下往上扫的那一趟用单押版，掉头往下扫的那一趟用多押版。
+    fn use_multi_style(&self, res: &Resource) -> bool {
+        if res.config.sweep_chart {
+            let sweep = crate::core::sweep::Sweep {
+                speed: res.config.sweep_chart_speed,
+                safe: res.config.sweep_chart_safe,
+                window: res.config.sweep_chart_window,
+                fade: res.config.sweep_chart_fade,
+                early_alpha: res.config.sweep_chart_early_alpha,
+            };
+            return !crate::core::sweep::is_upward(res.aspect_ratio as f32, &sweep, self.time);
+        }
+        res.config.render_double_hint && self.multiple_hint
     }
 
     pub fn render(
@@ -1235,6 +1449,24 @@ impl Note {
 
         let alpha = self.object.now_alpha().max(0.);
         color.a = parse_alpha(color.a * alpha, 1.0, 0.2, res.config.chart_debug_note > 0.);
+
+        // 「扫线式谱面」：可见范围里提前露出来的、属于**另一趟**（另一个扫向）的按键先按配置的不透明度
+        // 变淡 —— 它们是下一趟才轮到判定的，判定线掉头扫回来之后才恢复正常。同一趟的按键不受影响。
+        if res.config.sweep_chart {
+            let sweep = crate::core::sweep::Sweep {
+                speed: res.config.sweep_chart_speed,
+                safe: res.config.sweep_chart_safe,
+                window: res.config.sweep_chart_window,
+                fade: res.config.sweep_chart_fade,
+                early_alpha: res.config.sweep_chart_early_alpha,
+            };
+            let aspect = res.aspect_ratio as f32;
+            if crate::core::sweep::is_upward(aspect, &sweep, res.time)
+                != crate::core::sweep::is_upward(aspect, &sweep, self.time)
+            {
+                color.a *= sweep.early_alpha.clamp(0., 1.);
+            }
+        }
 
         // 「实时 BPM 染色」：BPM 与全谱主流 BPM（拥有按键最多的那个）不同的按键，换成按 BPM
         // 区分的浅色；alpha 照旧走下面的淡入淡出，与普通按键完全一致。
@@ -1412,13 +1644,14 @@ impl Note {
                 }
             }
         }
-        let scale = (if res.config.render_double_hint && self.multiple_hint {
+        let multi_style = self.use_multi_style(res);
+        let scale = (if multi_style {
             res.res_pack.note_style_mh.click.width() / res.res_pack.note_style.click.width()
         } else {
             1.0
         }) * res.note_width;
         let order = self.kind.order();
-        let style = if res.config.render_double_hint && self.multiple_hint {
+        let style = if multi_style {
             &res.res_pack.note_style_mh
         } else {
             &res.res_pack.note_style
@@ -1512,11 +1745,42 @@ impl Note {
                         end_height - line_height
                     };
 
-                    let style = if res.config.render_double_hint && self.multiple_hint {
+                    let style = if multi_style {
                         &res.res_pack.note_style_mh
                     } else {
                         &res.res_pack.note_style
                     };
+
+                    // 「扫线式谱面」：条身沿判定线在按住期间走过的竖直折线铺开（折返处是折点），判定线
+                    // 扫过去的那一截按**时间**切掉 —— 条身只往尾端缩，端帽跟着方向转（见 `draw_sweep_hold`）。
+                    if res.config.sweep_chart {
+                        let sweep = crate::core::sweep::Sweep {
+                            speed: res.config.sweep_chart_speed,
+                            safe: res.config.sweep_chart_safe,
+                            window: res.config.sweep_chart_window,
+                            fade: res.config.sweep_chart_fade,
+                            early_alpha: res.config.sweep_chart_early_alpha,
+                        };
+                        let aspect = res.aspect_ratio as f32;
+                        let head = crate::core::sweep::position(aspect, &sweep, self.time);
+                        // 谱面坐标 → 局部坐标：局部空间里纵向已是「谱面 y / aspect」，横向不动。
+                        let to_local = |y: f32| (y - head) / aspect_ratio as f32;
+                        let show_head =
+                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold;
+                        let path = crate::core::sweep::hold_path(aspect, &sweep, self.time, end_time);
+                        if path.len() >= 2 {
+                            let points: Vec<Vec2> = path.iter().map(|(_, y)| vec2(0., to_local(*y))).collect();
+                            let times: Vec<f64> = path.iter().map(|(t, _)| *t).collect();
+                            // 判定线走到哪了：按时间算「已扫过」的路径长度。
+                            let start = if res.time <= times[0] {
+                                0.
+                            } else {
+                                consumed_len(&points, &times, res.time)
+                            };
+                            draw_sweep_hold(res, style, order, scale, color, &points, start, show_head);
+                        }
+                        return;
+                    }
 
                     // 「旋转式谱面」的弧线长按：条身沿圆周铺开，扫过的角度由 `core::rotary`
                     // 写死，所以这里不再用 `height` / `end_height` 量长度。
@@ -1633,6 +1897,7 @@ impl Note {
                             clip,
                         );
                     }
+
                     // head
                     if (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold {
                         let r = style.hold_head_rect();

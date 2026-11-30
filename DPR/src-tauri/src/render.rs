@@ -732,6 +732,19 @@ pub struct RenderConfig {
     pub rotary_chart_offset: f32,
     /// 长按条身是否贴着圆周画成弧。
     pub rotary_chart_arc: bool,
+    /// 「扫线式谱面」：按键留在原横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们，扫到某颗按键的纵坐标时
+    /// 正好是它的判定时刻（见 dps 的 `core::sweep`）。与其它谱面修改互斥，默认关闭。
+    pub sweep_chart: bool,
+    /// 「扫线式谱面」扫动速度（屏幕高度/秒）：越大扫得越快、屏幕上同时看到的按键越少
+    pub sweep_chart_speed: f32,
+    /// 「扫线式谱面」安全区：折返处离上下屏幕边的距离（占屏幕高度的比例），两条界线半透明画出来
+    pub sweep_chart_safe: f32,
+    /// 「扫线式谱面」浮现结束（＝可见范围）：判定前多少趟完全显现，占一趟的比例（0.4 = 四成）
+    pub sweep_chart_window: f32,
+    /// 「扫线式谱面」浮现开始：判定前多少趟开始从全透明淡入（0.5 = 半趟前）
+    pub sweep_chart_fade: f32,
+    /// 「扫线式谱面」未轮到这一趟的按键（提前露出、属于另一个扫向的）的不透明度（1 = 不透明，0.5 = 半透明）
+    pub sweep_chart_early_alpha: f32,
     /// 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立，默认关闭
     pub chart_mod_replace: bool,
     /// 按键替换：`TAP` 换成哪种键型（`tap` / `drag` / `hold` / `flick`，换成它自己等于不动）
@@ -813,6 +826,7 @@ impl RenderConfig {
         self.fixed_lane_chart = false;
         self.rotary_chart = false;
         self.rotary_chart_arc = true;
+        self.sweep_chart = false;
         self.chart_mod_replace = false;
         self.chart_mod_random = false;
         self.chart_mod_fixed_speed = false;
@@ -1146,6 +1160,12 @@ impl RenderConfig {
             rotary_chart_overlap: self.rotary_chart_overlap,
             rotary_chart_offset: self.rotary_chart_offset,
             rotary_chart_arc: self.rotary_chart_arc,
+            sweep_chart: self.sweep_chart,
+            sweep_chart_speed: self.sweep_chart_speed,
+            sweep_chart_safe: self.sweep_chart_safe,
+            sweep_chart_window: self.sweep_chart_window,
+            sweep_chart_fade: self.sweep_chart_fade,
+            sweep_chart_early_alpha: self.sweep_chart_early_alpha,
             chart_mod_replace: self.chart_mod_replace,
             chart_mod_replace_tap: self.chart_mod_replace_tap.clone(),
             chart_mod_replace_drag: self.chart_mod_replace_drag.clone(),
@@ -1558,6 +1578,12 @@ impl Default for RenderConfig {
             rotary_chart_overlap: true,
             rotary_chart_offset: 0.06,
             rotary_chart_arc: true,
+            sweep_chart: false,
+            sweep_chart_speed: 0.55,
+            sweep_chart_safe: 0.28,
+            sweep_chart_window: 0.4,
+            sweep_chart_fade: 0.5,
+            sweep_chart_early_alpha: 1.0,
             // 谱面修改：七个功能默认全关（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
             chart_mod_replace: false,
             chart_mod_replace_tap: "tap".to_owned(),

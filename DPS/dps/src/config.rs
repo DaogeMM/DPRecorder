@@ -836,6 +836,25 @@ pub struct Config {
     pub rotary_chart_offset: f32,
     /// 「旋转式谱面」的长按条身是否贴着圆周画成弧：关掉时是一条朝圆心方向伸出的直条。
     pub rotary_chart_arc: bool,
+    /// 「扫线式谱面」：按键留在自己原来的横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 ——
+    /// 判定线扫到某颗按键的纵坐标时正好是它的判定时刻（见 `core::sweep`）。按键皮肤也跟着扫向走：
+    /// 往上扫的那一趟用单押版、掉头往下扫的那一趟用多押版。与其它谱面修改互斥，
+    /// 谱面文件不受影响，默认关闭。
+    pub sweep_chart: bool,
+    /// 「扫线式谱面」扫动速度（屏幕高度/秒）：越大扫得越快、屏幕上同时看到的按键越少；
+    /// `0` 等于判定线不动（所有按键都堆在起点上）。
+    pub sweep_chart_speed: f32,
+    /// 「扫线式谱面」安全区：折返处离上下屏幕边的距离（占屏幕高度的比例，`0.28` = 各留 28%）。
+    /// 两条界线会以半透明判定线的形式画在屏幕上。
+    pub sweep_chart_safe: f32,
+    /// 「扫线式谱面」浮现结束（＝可见范围）：判定前多少趟完全显现，占一趟扫动（判定线扫过整屏一次）的比例。
+    /// `0.4` = 一趟的四成（默认），`1` = 整整一趟，越小屏幕上同时看到的实心按键越少。
+    pub sweep_chart_window: f32,
+    /// 「扫线式谱面」浮现开始：判定前多少趟开始从全透明淡入（`0.5` = 半趟前；与上面那个值之差就是浮现时长）。
+    pub sweep_chart_fade: f32,
+    /// 「扫线式谱面」未轮到这一趟的按键（提前露出、属于另一个扫向的）的不透明度：
+    /// `1` = 与同一趟的按键一样（默认），`0.5` = 半透明，`0` = 完全看不见。
+    pub sweep_chart_early_alpha: f32,
     /// 「谱面修改 · 按键替换」：按 `chart_mod_replace_*` 四组映射把按键换成另一种键型，四种源键型
     /// 各自独立（换成长按时补一小截，见 `core::chart_mod`）。默认关闭。
     pub chart_mod_replace: bool,
@@ -1272,6 +1291,12 @@ impl Default for Config {
             rotary_chart_overlap: true,
             rotary_chart_offset: 0.06,
             rotary_chart_arc: true,
+            sweep_chart: false,
+            sweep_chart_speed: 0.55,
+            sweep_chart_safe: 0.28,
+            sweep_chart_window: 0.4,
+            sweep_chart_fade: 0.5,
+            sweep_chart_early_alpha: 1.0,
             chart_mod_replace: false,
             chart_mod_replace_tap: "tap".to_owned(),
             chart_mod_replace_drag: "drag".to_owned(),

@@ -62,6 +62,8 @@ const {
   // 「旋转式谱面」本页也画（开关与参数在下面「谱面修改」分区里），同样是单独一类
   rotaryChart, rotaryChartSpeed, rotaryChartRadius, rotaryChartOverlap,
   rotaryChartOffset, rotaryChartArc,
+  // 「扫线式谱面」同样是单独一类，开关与参数也画在下面「谱面修改」分区里
+  sweepChart, sweepChartSpeed, sweepChartSafe, sweepChartWindow, sweepChartFade, sweepChartEarlyAlpha,
 } = uiRefs;
 
 /**
@@ -98,6 +100,7 @@ const { chartModIndex, syncChartModOrder } = useChartModOrder({
   pureConfigChart,
   fixedLaneChart,
   rotaryChart,
+  sweepChart,
   chartModHide,
   chartModArrange,
   chartModFixedSpeed,
@@ -506,7 +509,7 @@ onMounted(async () => {
       <!-- ===== 配置 =====
            这些功能同属一层：谱面文件不动，只改内存里刚解析出来的判定线与按键，所以预览、渲染、分屏
            走的是同一份转换，dps 里的入口只有一个（`Chart::apply_chart_mods`）。
-           **各类互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 旋转式谱面 / 陈列按键 / 固定流速 / 谱面融合 /
+           **各类互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 旋转式谱面 / 扫线式谱面 / 陈列按键 / 固定流速 / 谱面融合 /
            采音对比 / 按键那一类，
            同一时刻只有一类生效 —— 勾上哪一类，另外几类整个关掉（见 `config/chartModOrder`）。这几类各自
            都是把整张谱面重排一遍（或整体改可见性），叠在一起只会互相覆盖，所以不给选。
@@ -514,7 +517,7 @@ onMounted(async () => {
            落地顺序就是界面上勾选的先后：勾上的那一项追加到顺序表末尾，齿轮左边那个数字就是它在这一次
            转换里的次序。配置里记着这张表（`chartModOrder`），dps 按同一个次序逐个落地 —— 先开哪个，
            后面的功能就在它改完的谱面上再改一遍。载入预设 / 手改 config.toml 里没这张表时按下面这个行序补齐。
-           只有按键那一类有齿轮序号；纯配置谱面、隐藏按键、陈列按键都是单独一步。每一行左边 ✅/❌ 是
+           只有按键那一类有齿轮序号；纯配置谱面、隐藏按键、旋转式谱面、扫线式谱面、陈列按键都是单独一步。每一行左边 ✅/❌ 是
            这一项的开关、齿轮里是它的参数。 -->
       <PhiSection id="sec-chart-mod" :title="t('chart-mod')">
         <div class="cfg-grid">
@@ -552,6 +555,21 @@ onMounted(async () => {
             <CfgSwitch :label="t('rotary-chart-overlap')" v-model="rotaryChartOverlap" :tip="t('rotary-chart-overlap-tip')" />
             <CfgSwitch :label="t('rotary-chart-arc')" v-model="rotaryChartArc" :tip="t('rotary-chart-arc-tip')" />
             <CfgField :label="t('rotary-chart-offset')" :tip="t('rotary-chart-offset-tip')"><v-text-field density="compact" hide-details="auto" :disabled="rotaryChartOverlap" v-model="rotaryChartOffset" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          </div>
+        </PhiSubMenu>
+        <!-- 「扫线式谱面」：按键留在原来的横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 —— 扫到某颗
+              按键的纵坐标时正好是它的判定时刻（见 dps 的 `core::sweep`）。同样是单独一类：没有齿轮序号，
+              与纯配置谱面 / 定轨谱面 / 旋转式谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键那一类互斥。
+              参数：扫动速度（屏幕高度/秒）/ 安全区（占屏高的比例，两条半透明判定线标出折返位置）/
+              浮现开始（判定前几轮开始淡入）/ 浮现结束（判定前几轮完全显现，也是可见范围）。按键皮肤不按多押判定：往上扫的那一趟用单押版，
+              掉头往下扫的那一趟用多押版；提前露出、属于另一扫向的按键先半透明，掉头后恢复。 -->
+        <PhiSubMenu id="sec3-sweep-chart" :label="t('sweep-chart')" :tip="t('sweep-chart-tip')" v-model="sweepChart">
+          <div class="cfg-grid">
+            <CfgField :label="t('sweep-chart-speed')" :tip="t('sweep-chart-speed-tip')"><v-text-field density="compact" hide-details="auto" v-model="sweepChartSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+            <CfgField :label="t('sweep-chart-safe')" :tip="t('sweep-chart-safe-tip')"><v-text-field density="compact" hide-details="auto" v-model="sweepChartSafe" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+            <CfgField :label="t('sweep-chart-fade')" :tip="t('sweep-chart-fade-tip')"><v-text-field density="compact" hide-details="auto" v-model="sweepChartFade" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+            <CfgField :label="t('sweep-chart-window')" :tip="t('sweep-chart-window-tip')"><v-text-field density="compact" hide-details="auto" v-model="sweepChartWindow" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+            <CfgField :label="t('sweep-chart-early-alpha')" :tip="t('sweep-chart-early-alpha-tip')"><v-text-field density="compact" hide-details="auto" v-model="sweepChartEarlyAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           </div>
         </PhiSubMenu>
         <!-- 「陈列按键」会把整张谱面收到一条基准线上，等于重排一遍，所以它和纯配置谱面 / 定轨

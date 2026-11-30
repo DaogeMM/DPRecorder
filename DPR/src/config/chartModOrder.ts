@@ -6,10 +6,10 @@ import { watch, type Ref } from 'vue';
  * 这些功能同属一层：谱面文件不动，只改内存里刚解析出来的判定线与按键，所以预览、渲染、分屏
  * 走的是同一份转换，dps 里的入口只有一个（`core::chart_mod` + `Chart::apply_chart_mods`）。
  *
- * **九类互斥**：纯配置谱面 / 定轨谱面 / 隐藏按键 / 旋转式谱面 / 陈列按键 / 固定流速 / 谱面融合 / 采音对比 /
- * 按键那一类（按键替换、随机按键、随机流速、随机位置、长条填充、长条延长、复制音符）—— 同一时刻只有一类
- * 生效，勾上哪一类就把另外几类整个关掉。这几类各自都是把整张谱面重排一遍（或整体改可见性），
- * 叠在一起只会互相覆盖，所以不给选。
+ * **十类互斥**：纯配置谱面 / 定轨谱面 / 旋转式谱面 / 扫线式谱面 / 隐藏按键 / 陈列按键 / 固定流速 /
+ * 谱面融合 / 采音对比 / 按键那一类（按键替换、随机按键、随机流速、随机位置、长条填充、长条延长、复制音符）
+ * —— 同一时刻只有一类生效，勾上哪一类就把另外几类整个关掉。这几类各自都是把整张谱面重排一遍（或整体改
+ * 可见性），叠在一起只会互相覆盖，所以不给选。
  *
  * 「谱面融合」与「采音对比」只出现在 DPE 的谱面修改页：前者把勾中的几个难度拼成一张谱面，
  * 后者把勾中的两张谱面对比着色，产出都是谱面包，与别的修改叠在一起没有意义。它们不改 dps 的
@@ -45,6 +45,10 @@ export interface ChartModSlots {
    * 同样要把它关掉，免得一份配置里两套重排同时挂着。
    */
   rotaryChart?: Ref<boolean | undefined> | undefined;
+  /**
+   * 「扫线式谱面」：同样两边都有这个开关，互斥规则与旋转式谱面一致。
+   */
+  sweepChart?: Ref<boolean | undefined> | undefined;
   chartModHide: Ref<boolean | undefined> | undefined;
   chartModArrange: Ref<boolean | undefined> | undefined;
   chartModFixedSpeed: Ref<boolean | undefined> | undefined;
@@ -66,6 +70,7 @@ export function useChartModOrder(slots: ChartModSlots) {
     { key: 'pure', flag: slots.pureConfigChart },
     { key: 'lane', flag: slots.fixedLaneChart },
     { key: 'rotary', flag: slots.rotaryChart },
+    { key: 'sweep', flag: slots.sweepChart },
     { key: 'hide', flag: slots.chartModHide },
     { key: 'arrange', flag: slots.chartModArrange },
     { key: 'fixed_speed', flag: slots.chartModFixedSpeed },
