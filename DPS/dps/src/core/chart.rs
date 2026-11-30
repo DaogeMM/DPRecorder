@@ -546,7 +546,13 @@ impl Chart {
             return;
         }
         use super::block_area::{next, reveal};
-        let native = super::block_area::collect_zones(&self.block_areas, res.time, res.aspect_ratio, false);
+        let native = super::block_area::collect_zones(
+            &self.block_areas,
+            res.time,
+            res.aspect_ratio,
+            false,
+            res.config.block_area_swap_activation,
+        );
         if !res.config.block_area_reveal_cutouts {
             reveal::draw_individual(res, native.into_iter().chain(next::zones(&self.next_block_areas, res.time, res.aspect_ratio)));
             return;
@@ -592,6 +598,7 @@ impl Chart {
         res.judge_range_mat = None;
         if res.config.block_area_reveal {
             res.force_position_quads.borrow_mut().clear();
+            res.note_noise_quads.borrow_mut().clear();
             return;
         }
         // 「定轨谱面」「旋转式谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、盘到圆周上、或整张
@@ -601,6 +608,7 @@ impl Chart {
         // `force_position_quads` 里推矩形，这里顺手清掉，免得越攒越多。
         if res.config.fixed_lane_chart || res.config.chart_mod_arrange || res.config.rotary_chart {
             res.force_position_quads.borrow_mut().clear();
+            res.note_noise_quads.borrow_mut().clear();
             return;
         }
         // 「强制定位」：**不理谱面自带的 `blockAreaList`**（谱面一条噪域都没有也照样生效），
@@ -634,22 +642,31 @@ impl Chart {
             super::block_area::render_native_block_areas(res, &[], &[], &[], time, flip_x, simplified, reuse, &self.blocked_touches);
             return;
         }
-        if res.config.pure_config_chart
-            || (!res.config.render_block_area && !res.config.simplified_block_area)
-            || (!force && self.block_areas.is_empty() && self.next_block_areas.is_empty())
+        // 「噪域按键」自己也要能出画面：谱面一条噪域都没有、噪域总开关也关着时，这一趟仍要跑
+        //（方块列表全空，`render_all` 只画按键推出来的那些矩形）。
+        let noise_note = res.config.noise_note;
+        if !noise_note
+            && (res.config.pure_config_chart
+                || (!res.config.render_block_area && !res.config.simplified_block_area)
+                || (!force && self.block_areas.is_empty() && self.next_block_areas.is_empty()))
         {
             return;
         }
+        // 纯配置谱面、或噪域总开关关着时，谱面自带的噪域整层不画（纯配置下那些方块按判定线
+        // 原先的坐标定位，画出来与拍平后的按键对不上）。「噪域按键」不受这条影响。
+        let show_chart_noise =
+            !res.config.pure_config_chart && (res.config.render_block_area || res.config.simplified_block_area);
         let time = res.time;
         let forced = [BlockArea::force_position_fullscreen()];
         // 全屏那块合成噪域铺在**下层**：`render_all` 先铺 `underlay`、再铺 `blocks`，所以
         // 勾了「保留原噪域」时谱面自带的方块画在它上面（编号、岩浆贴图、简化文字都照旧）。
         // 反向强制定位没有全屏块，`underlay` 是空的。
         let underlay: &[BlockArea] = if force && !force_invert { &forced } else { &[] };
-        // 谱面自带的方块：强制定位默认整层换掉，勾了「保留原噪域」才并进来（反向时同理）。
-        let blocks: &[BlockArea] = if force && !keep_noise { &[] } else { &self.block_areas };
+        // 谱面自带的方块：强制定位默认整层换掉，勾了「保留原噪域」才并进来（反向时同理）；
+        // 噪域总开关关掉时也整层不画，只留「噪域按键」。
+        let blocks: &[BlockArea] = if !show_chart_noise || (force && !keep_noise) { &[] } else { &self.block_areas };
         // 同上，rpe-next 那批噪域也算谱面自带的：跟着原版噪域一起保留或一起忽略。
-        let next: &[NextArea] = if force && !keep_noise { &[] } else { &self.next_block_areas };
+        let next: &[NextArea] = if !show_chart_noise || (force && !keep_noise) { &[] } else { &self.next_block_areas };
         let flip_x = res.config.flip_x();
         // 噪域现在只有一条管线：Phira-Pro 的原生实现（掩码 + 原版 Unity 面元着色器）。
         // 「简化噪域」**不是另一条路**，而是让同一份官方材质退化成「纯色 × 不透明度」

@@ -830,7 +830,15 @@ impl Judge {
                 let p = Vector::new(touch.position.x, -touch.position.y);
                 // 已经被挡住的触点不再重复测试（它可能已经滑出噪域），仍然算挡着
                 let inside = !self.blocked_finger_ids.contains(&touch.id)
-                    && block_touch_blocked(areas, next, p, t, aspect, chart.next_single_inversion);
+                    && block_touch_blocked(
+                        areas,
+                        next,
+                        p,
+                        t,
+                        aspect,
+                        chart.next_single_inversion,
+                        res.config.block_area_swap_activation,
+                    );
                 if finger_blocked(&mut self.blocked_finger_ids, touch.id, touch.phase, inside) {
                     blocked.push((touch.id, p));
                     false

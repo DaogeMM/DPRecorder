@@ -181,6 +181,16 @@ export interface RenderConfig {
   hitFxRandomFlipChance: number;
   /** 打击特效跟随按键旋转：开着时打击特效贴图跟着按键的判定线旋转角一起转 */
   hitFxFollowRotation: boolean;
+  /** 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 A · sin(ω t + φ) */
+  noteBounce: boolean;
+  /** 正弦轨迹的 A：幅度，世界单位，1 = 屏幕半高 */
+  noteBounceAmplitude: number;
+  /** 正弦轨迹的 ω：角频率（rad/s） */
+  noteBounceOmega: number;
+  /** 正弦轨迹的 φ：相位（弧度） */
+  noteBouncePhase: number;
+  /** 正弦轨迹的整体绝对值：打开后取 |sin|，只朝一个方向跳 */
+  noteBounceAbsolute: boolean;
   playerAvatar: string | null;
   playerName: string;
   playerRks: number;
@@ -224,6 +234,8 @@ export interface RenderConfig {
   renderLineExtra: boolean;
   hideNotesOnNegativeLineAlpha: boolean;
   renderNote: boolean;
+  /** 「噪域按键」：按键改用噪域材质渲染（默认关） */
+  noiseNote: boolean;
   renderDoubleHint: boolean;
   /** 待判按键：把最近一个将要判定的按键染色再画一遍（画在噪域之上）。 */
   renderPendingNote: boolean;
@@ -621,6 +633,8 @@ export interface RenderConfig {
   blockAreaRevealCutouts: boolean;
   blockAreaRevealOutline: boolean;
   blockAreaRevealAlpha: number;
+  /** 「激活性对调」：把噪域「已生效 / 未生效」两种画法互换（默认关） */
+  blockAreaSwapActivation: boolean;
   /** 噪域密度：噪域边缘那圈像素颗粒的疏密，默认 2.5，越大颗粒越细越密 */
   blockAreaDensity: number;
   /** 噪域火花：完整噪域里那层火花点阵（默认 true） */
@@ -821,6 +835,13 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   hitFxRandomFlip: false,
   hitFxRandomFlipChance: 0.5,
   hitFxFollowRotation: false,
+  // 正弦轨迹默认关；A = 0.05 个屏幕半高、ω = 12.566 rad/s（每秒 2 个周期）、φ = 0、不取绝对值
+  //（后端 RenderConfig / dps Config 用的是同一组值）
+  noteBounce: false,
+  noteBounceAmplitude: 0.05,
+  noteBounceOmega: 12.566,
+  noteBouncePhase: 0,
+  noteBounceAbsolute: false,
   playerAvatar: null,
   // 玩家名：填上后端 RenderConfig::default() 的默认值（src-tauri/src/render.rs 里是 "DaogeMM"），
   // 否则界面里这个输入框是空的，而后端不带参数渲染时用的是 DaogeMM
@@ -861,6 +882,7 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   renderLineExtra: true,
   hideNotesOnNegativeLineAlpha: true,
   renderNote: true,
+  noiseNote: false,
   renderDoubleHint: true,
   renderPendingNote: false,
   pendingNoteColor: [1, 0.18, 0.18],
@@ -1070,6 +1092,7 @@ export const DEFAULT_RENDER_CONFIG: RenderConfig = {
   blockAreaRevealCutouts: true,
   blockAreaRevealOutline: true,
   blockAreaRevealAlpha: 0.5,
+  blockAreaSwapActivation: false,
   blockAreaDensity: 2.5,
   blockAreaSpark: true,
   blockAreaNoiseBlotch: true,

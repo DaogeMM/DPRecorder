@@ -179,6 +179,7 @@ const CHART_INFO = {
 const RENDER_ITEM = {
   renderLine: { widget: 'checkbox' },
   renderNote: { widget: 'checkbox' },
+  noiseNote: { widget: 'checkbox' },
   renderDoubleHint: { widget: 'checkbox' },
   renderPendingNote: { widget: 'checkbox' },
   pendingNoteColor: { widget: 'color' },
@@ -216,6 +217,12 @@ const CHART = {
   chartRatio: { widget: 'number', uiValue: 'number' },
   effectChartInput: { widget: 'checkbox' },
   noteScale: { widget: 'number', uiValue: 'number' },
+  // 「正弦轨迹」：一行齿轮（开关 + A / ω / φ / 整体绝对值），控件写在 ConfigView 的 `sec-more-chart` 里
+  noteBounce: { widget: 'checkbox' },
+  noteBounceAmplitude: { widget: 'number' },
+  noteBounceOmega: { widget: 'number' },
+  noteBouncePhase: { widget: 'number' },
+  noteBounceAbsolute: { widget: 'checkbox' },
   speed: { widget: 'combobox' },
   fade: { widget: 'number' },
   chartDebugLine: { widget: 'number', uiValue: 'number' },
@@ -657,6 +664,7 @@ const BLOCK_AREA = {
   blockAreaRevealCutouts: { widget: 'checkbox' },
   blockAreaRevealOutline: { widget: 'checkbox' },
   blockAreaRevealAlpha: { widget: 'number' },
+  blockAreaSwapActivation: { widget: 'checkbox' },
   blockAreaColor: { widget: 'color' },
   simplifiedBlockAreaTextColor: { widget: 'color' },
   simplifiedBlockAreaTextPaleColor: { widget: 'color' },

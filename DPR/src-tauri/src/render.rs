@@ -12,7 +12,7 @@ use macroquad::{miniquad::gl::*, prelude::*};
 use ndarray::{s, Array1};
 use dps::{
     config::{ChallengeModeColor, Config, Mods},
-    core::{internal_id, HitSound, MSRenderTarget, Note, ResourcePack},
+    core::{internal_id, HitSound, MSRenderTarget, Note, NoteKind, ResourcePack},
     ext::{NotNanExt, SafeTexture, BLACK_TEXTURE},
     fs::{self, FileSystem},
     info::ChartInfo,
@@ -181,6 +181,16 @@ pub struct RenderConfig {
     pub hit_fx_random_flip_chance: f32,
     /// 打击特效跟随按键旋转：开启时打击特效贴图跟着按键的判定线旋转角一起转
     pub hit_fx_follow_rotation: bool,
+    /// 「正弦轨迹」：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 `A · sin(ω t + φ)`
+    pub note_bounce: bool,
+    /// 「正弦轨迹」的 A：幅度，世界单位，1.0 = 屏幕半高
+    pub note_bounce_amplitude: f32,
+    /// 「正弦轨迹」的 ω：角频率（rad/s）
+    pub note_bounce_omega: f32,
+    /// 「正弦轨迹」的 φ：相位（弧度）
+    pub note_bounce_phase: f32,
+    /// 「正弦轨迹」的整体绝对值：打开后取 `|sin|`，只朝一个方向跳
+    pub note_bounce_absolute: bool,
     pub player_avatar: Option<String>,
     pub player_name: String,
     pub player_rks: f32,
@@ -229,6 +239,8 @@ pub struct RenderConfig {
     pub render_line_extra: bool,
     pub hide_notes_on_negative_line_alpha: bool,
     pub render_note: bool,
+    /// 「噪域按键」：按键本体改用噪域材质渲染（把每个按键的矩形交给噪域那一趟）。
+    pub noise_note: bool,
     pub render_double_hint: bool,
     /// 待判按键：把最近一个将要判定的按键染成 `pending_note_color` 再画一遍，画在噪域之上。
     pub render_pending_note: bool,
@@ -635,6 +647,8 @@ pub struct RenderConfig {
     pub block_area_reveal_cutouts: bool,
     pub block_area_reveal_outline: bool,
     pub block_area_reveal_alpha: f32,
+    /// 「激活性对调」：把噪域「已生效 / 未生效」两种画法互换。
+    pub block_area_swap_activation: bool,
     pub block_area_draw_on_top: bool,
     pub block_area_ignore_skin: bool,
     pub block_area_density: f32,
@@ -827,6 +841,11 @@ impl RenderConfig {
             hit_fx_random_flip: self.hit_fx_random_flip,
             hit_fx_random_flip_chance: self.hit_fx_random_flip_chance,
             hit_fx_follow_rotation: self.hit_fx_follow_rotation,
+            note_bounce: self.note_bounce,
+            note_bounce_amplitude: self.note_bounce_amplitude,
+            note_bounce_omega: self.note_bounce_omega,
+            note_bounce_phase: self.note_bounce_phase,
+            note_bounce_absolute: self.note_bounce_absolute,
             player_name: self.player_name.clone(),
             player_rks: self.player_rks,
             sample_count: self.sample_count,
@@ -877,6 +896,7 @@ impl RenderConfig {
             render_line_extra: self.render_line_extra,
             hide_notes_on_negative_line_alpha: self.hide_notes_on_negative_line_alpha,
             render_note: self.render_note,
+            noise_note: self.noise_note,
             render_double_hint: self.render_double_hint,
             render_pending_note: self.render_pending_note,
             pending_note_color: self.pending_note_color,
@@ -1077,6 +1097,7 @@ impl RenderConfig {
             block_area_reveal_cutouts: self.block_area_reveal_cutouts,
             block_area_reveal_outline: self.block_area_reveal_outline,
             block_area_reveal_alpha: self.block_area_reveal_alpha,
+            block_area_swap_activation: self.block_area_swap_activation,
             block_area_draw_on_top: self.block_area_draw_on_top,
             block_area_ignore_skin: self.block_area_ignore_skin,
             block_area_density: self.block_area_density,
@@ -1197,6 +1218,11 @@ impl Default for RenderConfig {
             hit_fx_random_flip: false,
             hit_fx_random_flip_chance: 0.5,
             hit_fx_follow_rotation: false,
+            note_bounce: false,
+            note_bounce_amplitude: 0.05,
+            note_bounce_omega: 12.566,
+            note_bounce_phase: 0.,
+            note_bounce_absolute: false,
             player_name: "DaogeMM".to_string(),
             player_rks: 17.0,
             sample_count: 8,
@@ -1259,6 +1285,7 @@ impl Default for RenderConfig {
             render_line_extra: true,
             hide_notes_on_negative_line_alpha: true,
             render_note: true,
+            noise_note: false,
             render_double_hint: true,
             render_pending_note: false,
             pending_note_color: [1., 0.18, 0.18],
@@ -1476,6 +1503,7 @@ impl Default for RenderConfig {
             block_area_reveal_cutouts: true,
             block_area_reveal_outline: true,
             block_area_reveal_alpha: 0.5,
+            block_area_swap_activation: false,
             block_area_draw_on_top: false,
             block_area_ignore_skin: false,
             block_area_density: 2.5,
@@ -2612,6 +2640,9 @@ pub async fn main(cmd: bool) -> Result<()> {
 
     let get_hitsound = |note: &Note| match &note.hitsound {
         HitSound::None => None,
+        // Berry 的长条不放打击音：音轨也别铺它的音头，否则成片里长条照样响一声。
+        // 与游玩侧 `Judge` 同一口径（那边看的是同一份 `berryHold`）。
+        _ if info.berry_hold && matches!(note.kind, NoteKind::Hold { .. }) => None,
         HitSound::Click => Some(&sfx_click),
         HitSound::Flick => Some(&sfx_flick),
         HitSound::Drag => Some(&sfx_drag),

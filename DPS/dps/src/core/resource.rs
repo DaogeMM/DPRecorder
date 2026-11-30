@@ -851,6 +851,12 @@ pub struct Resource {
     /// 由 `core::note::Note::render`（非 fake 音符）在开着「强制定位」时每帧推入，
     /// `core::block_area::native::render_all` 消费后清空（`native\mask.rs` 的 `judge_cover`）。
     pub force_position_quads: RefCell<Vec<([[f32; 2]; 4], f32)>>,
+    /// 「噪域按键」用的四边形集合：每个元素是**按键本体**变换到 chart 世界坐标后的四个角点
+    /// （覆盖度恒为 1.0，噪域那一趟照原样画成方块，不挖洞）。
+    ///
+    /// 由 `core::note::Note::render` 在开着 `noise_note` 时每帧推入（普通按键是贴图那块矩形、
+    /// 长按是从头到尾的整条），`core::block_area::native::render_all` 消费后清空。
+    pub note_noise_quads: RefCell<Vec<([[f32; 2]; 4], f32)>>,
     /// 「待判按键」：**还没判定、且判定时刻最早**的那个按键的判定时刻（没有则为 `f64::INFINITY`）。
     ///
     /// 由 `core::note::Note::render` 在开着 `render_pending_note` 时逐帧收敛（普通那一趟顺手
@@ -1083,6 +1089,7 @@ impl Resource {
             block_area_paint: None,
             judge_range_mat: None,
             force_position_quads: RefCell::new(Vec::new()),
+            note_noise_quads: RefCell::new(Vec::new()),
             pending_note_time: std::cell::Cell::new(f64::INFINITY),
             pending_tint: std::cell::Cell::new(false),
             chart_debug_main_bpm: std::cell::Cell::new(f64::NAN),

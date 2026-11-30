@@ -203,11 +203,12 @@ const {
   fps, dynamicBitrateControl, bitrate, aggressiveChart, aggressiveNote,
   aggressiveParticle, challengeColor, challengeRank, noteScale, particle, particleSquare,
   hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation,
+  noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute,
   playerAvatar, playerName, playerRks, sampleCount, speed, volumeMusic, volumeSfx, musicLeftGain, musicRightGain, sfxLeftGain, sfxRightGain, separateTracks, stereoHit, watermark,
   notecolor, rrHitFxColor, rrHitFxScale, rrHitFxSpeed, hitcolor, linecolor, roman, chinese, combo, difficulty, judgeOffset, forceLimit,
   limitThreshold,
   loudnessEqualization, audioMixOptimization, fileNameFormat, renderLine, renderLineExtra, hideNotesOnNegativeLineAlpha,
-  renderNote, renderDoubleHint, renderPendingNote, pendingNoteColor, renderUiPause, renderUiName, renderUiLevel, renderUiDifficulty,
+  renderNote, noiseNote, renderDoubleHint, renderPendingNote, pendingNoteColor, renderUiPause, renderUiName, renderUiLevel, renderUiDifficulty,
   renderUiScore, renderUiCombo, renderUiBar, renderUiMilthm, flipChart, flipUi, mirrorAngle, renderBg, renderBgDim, solidBg, backgroundDim,
   // 谱面侧渲染参数：它们与谱面信息（ChartInfo）同名，`RenderView.buildParams()` 会并进 info，
   // **配置值优先** ⇒ 导入谱面不再覆盖这些设置（详见下面对「宽 : 高」与「偏移」的说明）
@@ -236,7 +237,7 @@ const {
   blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow,
   blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, blockAreaColor,
   blockAreaNormalColor, simplifiedBlockAreaTextColor, simplifiedBlockAreaTextPaleColor,
-  blockAreaDrawOnTop, blockAreaIgnoreSkin, blockAreaReveal, blockAreaRevealAlpha, blockAreaRevealCutouts, blockAreaRevealOutline, blockAreaAlpha, blockAreaDensity, blockAreaSpark, blockAreaNoiseBlotch, blockAreaDisplaceStrength,
+  blockAreaDrawOnTop, blockAreaIgnoreSkin, blockAreaReveal, blockAreaRevealAlpha, blockAreaRevealCutouts, blockAreaRevealOutline, blockAreaSwapActivation, blockAreaAlpha, blockAreaDensity, blockAreaSpark, blockAreaNoiseBlotch, blockAreaDisplaceStrength,
   blockAreaHover, blockAreaHoverRadius,
   blockAreaPixelScale, blockAreaDisplaceSpeed, blockAreaNoiseRadius, blockAreaNoiseSmoothness,
   blockAreaEdgeNoise, directBlockHollow, blockAreaDistort, renderJudgeRange, judgeRangeWidth,
@@ -276,6 +277,65 @@ const {
   // 界面独占的槽位
   hwAccel, maxParticlesText, judgeRangeTransition, respack, encoder, judgeMode, chartModOrder,
 } = toRefs(ui);
+
+/** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
+ *  或勾「整体绝对值」时它跟着变。数字最多留三位小数、去掉多余的 0，负号写成减号。 */
+const noteBounceFormula = computed(() => {
+  const num = (value: unknown) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const f = (n: number) => String(Number(n.toFixed(3)));
+  const a = num(noteBounceAmplitude?.value);
+  const w = num(noteBounceOmega?.value);
+  const p = num(noteBouncePhase?.value);
+  const omega = w < 0 ? `− ${f(-w)}t` : `${f(w)}t`;
+  const phase = p < 0 ? ` − ${f(-p)}` : ` + ${f(p)}`;
+  const sin = noteBounceAbsolute?.value ? `|sin(${omega}${phase})|` : `sin(${omega}${phase})`;
+  return `y = ${f(a)}${sin}`;
+});
+
+/** 「正弦轨迹」的周期 T（秒）与频率 n（Hz）：都是角频率 ω 的另一种写法
+ *  （`T = 2π / ω`、`n = ω / 2π`），配置里只存 ω。
+ *  三个输入框互为换算：动 ω 就把 T 与 n 重算过来，动 T 或 n 就把 ω 写回配置。
+ *  `noteBounceEditing` 记住「当前正在敲哪个框」，watcher 里就跳过那一个 —— 否则
+ *  「1.」这种还没敲完的中间态会被立刻改回「1」。 */
+const noteBouncePeriod = ref('');
+const noteBounceFrequency = ref('');
+const noteBounceEditing = ref<'period' | 'frequency' | null>(null);
+watch(
+  () => noteBounceOmega?.value,
+  (value) => {
+    const omega = Number(value);
+    if (noteBounceEditing.value !== 'period') {
+      noteBouncePeriod.value = omega > 0 ? String(Number((2 * Math.PI / omega).toFixed(3))) : '0';
+    }
+    if (noteBounceEditing.value !== 'frequency') {
+      noteBounceFrequency.value = omega > 0 ? String(Number((omega / (2 * Math.PI)).toFixed(3))) : '0';
+    }
+  },
+  { immediate: true },
+);
+function commitNoteBouncePeriod(text: string) {
+  noteBouncePeriod.value = text;
+  const period = Number(text);
+  if (!Number.isFinite(period) || period <= 0 || !noteBounceOmega) return;
+  noteBounceEditing.value = 'period';
+  noteBounceOmega.value = String(Number((2 * Math.PI / period).toFixed(3)));
+  nextTick(() => {
+    noteBounceEditing.value = null;
+  });
+}
+function commitNoteBounceFrequency(text: string) {
+  noteBounceFrequency.value = text;
+  const frequency = Number(text);
+  if (!Number.isFinite(frequency) || frequency <= 0 || !noteBounceOmega) return;
+  noteBounceEditing.value = 'frequency';
+  noteBounceOmega.value = String(Number((2 * Math.PI * frequency).toFixed(3)));
+  nextTick(() => {
+    noteBounceEditing.value = null;
+  });
+}
 
 /** 选中资源包的缺失说明：包在但缺文件时点名，整个不在时笼统提示。 */
 const respackMissingTip = computed(() => {
@@ -1073,6 +1133,8 @@ defineExpose({
               <CfgField :label="t('block-area-reveal-alpha')" :tip="t('block-area-reveal-alpha-tip')"><v-text-field v-model="blockAreaRevealAlpha" type="number" min="0" max="1" step="0.05" density="compact" :rules="[RULES.notEmpty, RULES.alpha01]" /></CfgField>
             </div>
           </PhiSubMenu>
+          <!-- 「激活性对调」：把噪域「已生效 / 未生效」两种画法互换，原来实心的那段改用未生效的画法。 -->
+          <CfgSwitch :label="t('block-area-swap-activation')" :tip="t('block-area-swap-activation-tip')" v-model="blockAreaSwapActivation" :disabled="!renderBlockArea" />
           <!-- 噪域置于着色器上层 / 忽略谱面噪域皮肤：与「噪域调试」同属噪域叠画方式，排在它后面。 -->
           <CfgSwitch :label="t('block-area-draw-on-top')" :tip="t('block-area-draw-on-top-tip')" v-model="blockAreaDrawOnTop" :disabled="!renderBlockArea || blockAreaReveal" />
           <CfgSwitch :label="t('block-area-ignore-skin')" :tip="t('block-area-ignore-skin-tip')" v-model="blockAreaIgnoreSkin" :disabled="!renderBlockArea || blockAreaReveal" />
@@ -1280,6 +1342,19 @@ defineExpose({
               <CfgField :label="t('pending-note-color')"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('pending-note-color-tip')" v-model="pendingNoteColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
+          <!-- 正弦轨迹：轨迹是正弦 A · sin(ω t + φ)（t = 谱面时间），勾「整体绝对值」就取 |sin|。
+               纯视觉（只动模型矩阵），判定用的时刻与高度一个字节都不动；判定时刻起偏移严格归零
+               （`Note::bounce_offset`），于是「打中的那一刻」按键还画在原判定坐标上。 -->
+          <PhiSubMenu id="sec3-note-bounce" :label="t('note-bounce')" :tip="t('note-bounce-tip')" :suffix="noteBounceFormula" :disabled="!renderNote" v-model="noteBounce">
+            <div class="cfg-grid">
+              <CfgField :label="t('note-bounce-amplitude')" :tip="t('note-bounce-amplitude-tip')"><v-text-field density="compact" hide-details="auto" v-model="noteBounceAmplitude" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-phase')" :tip="t('note-bounce-phase-tip')"><v-text-field density="compact" hide-details="auto" v-model="noteBouncePhase" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-frequency')" :tip="t('note-bounce-frequency-tip')"><v-text-field density="compact" hide-details="auto" :model-value="noteBounceFrequency" @update:model-value="commitNoteBounceFrequency" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-period')" :tip="t('note-bounce-period-tip')"><v-text-field density="compact" hide-details="auto" :model-value="noteBouncePeriod" @update:model-value="commitNoteBouncePeriod" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-omega')" :tip="t('note-bounce-omega-tip')"><v-text-field density="compact" hide-details="auto" v-model="noteBounceOmega" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
+              <CfgSwitch :label="t('note-bounce-absolute')" v-model="noteBounceAbsolute" :tip="t('note-bounce-absolute-tip')" />
+            </div>
+          </PhiSubMenu>
           <!-- 岩浆噪域 / 强制定位：紧跟「判定范围」、排在「判定模式」之前
                 （本分区惯例是勾选框 / 三级菜单行在前，文本框在后）。
                 互斥关系（岩浆噪域 ⇔ 简化噪域）与 :disabled 如下：
@@ -1288,6 +1363,9 @@ defineExpose({
                 （`:disabled` 里没有 `|| blockAreaLava`，useRenderConfig.ts 也没有对应 watch），
                 改由引擎在代码层面直接忽略这三项。 -->
           <CfgSwitch :label="t('block-area-lava')" v-model="blockAreaLava" :disabled="!renderBlockArea || simplifiedBlockArea" :tip="t('block-area-lava-tip')" />
+          <!-- 噪域按键：按键本体不再画皮肤贴图，改用噪域材质画（把每个按键的矩形交给噪域那一趟）。
+                排在「颠倒界面」之前；不受「噪域」总开关管，勾上就一定出画面。 -->
+          <CfgSwitch :label="t('noise-note')" :tip="t('noise-note-tip')" v-model="noiseNote" :disabled="!renderNote" />
           <!-- 颠倒界面：✅/❌ 是总开关（两个一起开关），齿轮弹窗里分别控制谱面与界面；
                谱面颠倒 = 沿屏幕水平中线镜像，界面颠倒 = 文字与贴图原地转 180°（位置不变）。 -->
           <PhiSubMenu id="sec3-flip-screen" :label="t('flip-screen')" :tip="t('flip-screen-tip')" v-model="flipScreen">

@@ -114,6 +114,11 @@ particleSquare = true
 hitFxRandomFlip = false        # 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右+上下，等价于转 180°）
 hitFxRandomFlipChance = 0.5    # 打击特效随机反转的概率 0~1：每颗打击特效粒子各自按它决定翻不翻
 hitFxFollowRotation = false    # 打击特效跟随按键旋转：开着时贴图跟着按键的判定线旋转角一起转
+noteBounce = false             # 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定）
+noteBounceAmplitude = 0.05     # 正弦轨迹的 A：世界单位，1 = 屏幕半高
+noteBounceOmega = 12.566       # 正弦轨迹的 ω：角频率（rad/s），12.566 ≈ 每秒 2 个周期
+noteBouncePhase = 0.0          # 正弦轨迹的 φ：相位（弧度）
+noteBounceAbsolute = false     # 正弦轨迹的整体绝对值：打开后取 |sin|，只朝一个方向跳
 renderExtra = true
 pureConfigChart = false       # 谱面修改·纯配置谱面：把判定线的移动/旋转/消失/速度全部拍平，只保留按键在屏幕上的横向位置（谱面文件不受影响）
 pureConfigChartLineY = 0.1    # 纯配置谱面：判定线钉在哪个高度，0 = 屏幕底边、1 = 屏幕顶边、0.5 = 正中

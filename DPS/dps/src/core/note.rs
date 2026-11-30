@@ -671,6 +671,27 @@ fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Col
     );
 }
 
+/// 「噪域按键」：把按键本体那块矩形（音符局部坐标）过一遍模型栈，交给噪域那一层当方块画。
+///
+/// 局部坐标与 `draw_tex` 那套一致（横向 ±`half_w`、纵向 `bottom..top`），
+/// `world_to_screen` 用的是当前模型栈，所以位置 / 旋转 / 判定线变换 / 正弦轨迹的跳动
+/// 全都和按键本体严格一致。`alpha` 跟着按键自己的淡入淡出走（死亡动画、判定后变暗）。
+fn push_note_noise_quad(res: &Resource, half_w: f32, bottom: f32, top: f32, alpha: f32) {
+    if !(half_w > 0.) || !(top >= bottom) {
+        return;
+    }
+    let p = [
+        Point::new(-half_w, bottom),
+        Point::new(half_w, bottom),
+        Point::new(half_w, top),
+        Point::new(-half_w, top),
+    ];
+    let p = p.map(|it| res.world_to_screen(it));
+    res.note_noise_quads
+        .borrow_mut()
+        .push(([[p[0].x, p[0].y], [p[1].x, p[1].y], [p[2].x, p[2].y], [p[3].x, p[3].y]], alpha.clamp(0., 1.)));
+}
+
 /// 判定范围：以音符中心为中心的半透明矩形。
 ///
 /// - Tap / Hold：半宽 = `judge_range_width` × 屏幕高度 / 10（默认 1.9）。
@@ -974,10 +995,19 @@ impl Note {
     }
 
     pub fn now_transform(&self, res: &Resource, ctrl_obj: &CtrlObject, base: f32, incline_sin: f32, can_scale_x: bool, can_scale_y: bool) -> Matrix {
+        self.now_transform_shifted(res, ctrl_obj, base, 0., incline_sin, can_scale_x, can_scale_y)
+    }
+
+    /// 同上，但纵向平移上再多加一个 `bounce`（「正弦轨迹」的视觉偏移）。
+    ///
+    /// 只有按键**本体**的绘制走带偏移的那条路（见 [`Note::now_transform_bounce`]）：判定范围、
+    /// 强制定位挖洞、BPM 文本这些辅助图形一律用 `now_transform`（`bounce = 0`），
+    /// 于是它们待在原地，屏上看到的是按键自己在抖。
+    fn now_transform_shifted(&self, res: &Resource, ctrl_obj: &CtrlObject, base: f32, bounce: f32, incline_sin: f32, can_scale_x: bool, can_scale_y: bool) -> Matrix {
         let incline_val = 1. - incline_sin * (base * res.aspect_ratio + self.object.translation.1.now()) * RPE_HEIGHT / 2. / 360.;
         let mut tr = self.object.now_translation(res);
         tr.x *= incline_val * ctrl_obj.pos.now_opt().unwrap_or(1.);
-        tr.y += base;
+        tr.y += base + bounce;
         let mut scale = self.object.scale.now_with_def(1.0, 1.0);
         if !can_scale_x {
             scale.x = 1.0;
@@ -1013,6 +1043,41 @@ impl Note {
             }
         }
         mat.append_translation(&tr)
+    }
+
+    /// 「正弦轨迹」：把 [`Note::bounce_offset`] 叠进纵向平移的 `now_transform`（按键本体专用）。
+    fn now_transform_bounce(&self, res: &Resource, ctrl_obj: &CtrlObject, base: f32, incline_sin: f32, can_scale_x: bool, can_scale_y: bool) -> Matrix {
+        self.now_transform_shifted(res, ctrl_obj, base, self.bounce_offset(res), incline_sin, can_scale_x, can_scale_y)
+    }
+
+    /// 「正弦轨迹」在**这一帧**的纵向视觉偏移（正数朝谱面上方）。
+    ///
+    /// 轨迹就是 `y = A · sin(ω t + φ)`，t 取谱面时间（秒）；勾了「整体绝对值」则取 `A · |sin(ω t + φ)|`，
+    /// 只朝一个方向跳（像球落地反弹）。A / ω / φ 都在齿轮里配，所有按键共用同一个相位。
+    ///
+    /// 幅度是「世界单位」（1.0 = 屏幕半高），而模型矩阵里纵向平移的 1.0 不是半屏：
+    /// 世界坐标里屏幕宽度恒为 2.0（见 `draw_judge_range` 的注释），屏幕半高于是 `1 / aspect_ratio`，
+    /// 所以按 `aspect_ratio` 把幅度折成本地单位。
+    fn bounce_offset(&self, res: &Resource) -> f32 {
+        let config = &res.config;
+        if !config.note_bounce || config.note_bounce_amplitude == 0. || config.note_bounce_omega == 0. {
+            return 0.;
+        }
+        // 判定时刻（`self.time`）起偏移**严格为 0**：判定用的是判定线与判定范围框那套固定坐标，
+        // 画出来的按键在「打中的那一刻」必须落在同一个位置，否则按键与判定范围 / 打击特效对不上。
+        // 最后 `BOUNCE_SETTLE` 秒内用 smoothstep 收回去，免得临门一脚硬切一下。
+        // Hold 的判定时刻取头部：按住期间整条也就跟着不再上下动。
+        const BOUNCE_SETTLE: f64 = 0.12;
+        let weight = ((self.time - res.time) / BOUNCE_SETTLE).clamp(0., 1.) as f32;
+        if weight <= 0. {
+            return 0.;
+        }
+        let weight = weight * weight * (3. - 2. * weight);
+        let mut sin = (config.note_bounce_omega * res.time as f32 + config.note_bounce_phase).sin();
+        if config.note_bounce_absolute {
+            sin = sin.abs();
+        }
+        sin * (config.note_bounce_amplitude / res.aspect_ratio) * weight
     }
 
     /// 「强制定位」的**延后视窗**（`block_area_force_delay`，默认 0.3 秒）：判定完的按键周围
@@ -1370,7 +1435,7 @@ impl Note {
             if death > 0. {
                 color.a = (death / death_total.max(1e-3)).clamp(0., 1.);
             }
-            res.with_model(self.now_transform(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
+            res.with_model(self.now_transform_bounce(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
                 // 「激进谱面」去重只在普通那一趟生效：染色那一趟再数一次的话，待判按键那个位置的
                 // 计数会被多算一份，附近的按键会被提前剔掉。
                 if res.config.aggressive_note && !tint {
@@ -1385,6 +1450,13 @@ impl Note {
                     } else {
                         return;
                     }
+                }
+                // 「噪域按键」：本体改由噪域那一趟画，这里不再画贴图。染色那一趟（`tint`）
+                // 只是同一个按键换个颜色再画一遍，推两次会让同一块叠成两层，所以跳过。
+                if res.config.noise_note && !tint {
+                    let hf = tex.height() * scale / tex.width();
+                    push_note_noise_quad(res, scale, -hf, hf, color.a);
+                    return;
                 }
                 draw_center(res, tex, order, scale, color);
             });
@@ -1406,7 +1478,7 @@ impl Note {
                 };
                 // 「屏幕进水」：溺水死亡的长条仍然画长条本体的红色死亡动画（整条变红 + 倾斜 +
                 // 淡出），只是不再被判定后的 0.5 倍透明度压暗（见下面 `Judged` 的守卫）。
-                res.with_model(self.now_transform(res, ctrl_obj, 0., 0., true, false), |res| {
+                res.with_model(self.now_transform_bounce(res, ctrl_obj, 0., 0., true, false), |res| {
                     if matches!(self.judge, JudgeStatus::Judged) && self.danger_death().0 <= 0. {
                         // miss
                         color.a *= 0.5;
@@ -1521,6 +1593,14 @@ impl Note {
                     let head_h = head.h / head.w * scale * ratio * 2.;
                     let body_h = if short { real_h.min(head_h) } else { real_h };
                     let body_y = if flip_y { bottom as f32 - body_h } else { bottom as f32 };
+                    // 「噪域按键」：整条长按画成一块噪域方块（曲线长条 / 旋转式弧线在上面已经
+                    // 各自 return，它们的条身不是矩形）。头尾端帽一并并进这块矩形里。
+                    if res.config.noise_note {
+                        // 「负长度长条」`body_h` 会是负的（整条朝反方向铺），取 min/max 才不会漏画。
+                        let (y0, y1) = (body_y.min(body_y + body_h), body_y.max(body_y + body_h));
+                        push_note_noise_quad(res, scale, y0, y1, color.a);
+                        return;
+                    }
                     // body：溺水死亡的动画期间叠 4 遍 —— 条身贴图本身带半透明（单画一遍时红色
                     // 看着发灰、像半透明），叠 4 遍后不透明度约 97%，是一条实心的红条；活着时只画一遍。
                     for _ in 0..(if self.danger_death().0 > 0. { 4 } else { 1 }) {

@@ -45,6 +45,11 @@ const props = defineProps<{
    * 「谱面修改」按勾选的先后落地，这个数字就是这一项的落地次序：1 = 最先落地。
    */
   badge?: number;
+  /**
+   * 齿轮弹窗标题**右侧**的附注（不传就没有），例如这一项背后的公式。
+   * 只出现在弹窗标题上，闸门行那边不显示 —— 行里要留空位给齿轮与开关。
+   */
+  suffix?: string;
 }>();
 
 const emit = defineEmits<{
@@ -135,6 +140,7 @@ onUnmounted(() => {
       <v-card class="log-card-only-window phi-submenu__dialog">
         <div class="phi-submenu__head phi-submenu__dialog-head">
           <span class="phi-submenu__title">{{ label }}</span>
+          <span v-if="suffix" class="phi-submenu__suffix">{{ suffix }}</span>
         </div>
         <v-card-text class="config-root phi-submenu__dialog-body">
           <slot></slot>
@@ -255,6 +261,20 @@ onUnmounted(() => {
 }
 .phi-submenu__dialog-head .phi-submenu__title {
   font-size: 1.5rem;
+}
+/* 标题右侧的附注（例如公式）：比标题小一档、颜色淡一档，不抢标题。
+   标题行里的标题是**居中**的，附注如果参与那道居中就会把标题挤偏，所以这里改成绝对定位、
+   钉在标题行的最右边（右侧留出和标题同样的内边距），标题的居中不受影响。 */
+.phi-submenu__suffix {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--phi-space-3) * 2.2);
+  transform: translateY(-50%);
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--phi-label-tertiary);
+  white-space: nowrap;
+  user-select: text;
 }
 .phi-submenu__dialog-body {
   padding: 0 0 var(--phi-space-3);

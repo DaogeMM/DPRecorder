@@ -291,14 +291,24 @@ fn inset_local(size: f32, inset_world: f32) -> f32 {
 /// 已经解算成同一空间的矩形，所以这里只需在原生结果上再或一次。
 ///
 /// `single_inversion` 见 [`super::next::blocked`]：v230 的层模型只认「恰好一次反转」。
-pub fn block_touch_blocked(areas: &[BlockArea], next: &[NextArea], p: Vector, t: f64, aspect: f32, single_inversion: bool) -> bool {
+///
+/// `swap` 是「激活性对调」：生效时段与画面显隐一起换，判定也跟着换到新的生效时段上。
+pub fn block_touch_blocked(
+    areas: &[BlockArea],
+    next: &[NextArea],
+    p: Vector,
+    t: f64,
+    aspect: f32,
+    single_inversion: bool,
+    swap: bool,
+) -> bool {
     let inset = touch_inset_world(aspect);
     let mut orig_non = false;
     let mut orig_sub = 0u32;
     let mut ins_non = false;
     let mut ins_sub = 0u32;
     for b in areas {
-        if b.phase(t) != BlockPhase::Active {
+        if !b.is_active(t, swap) {
             continue;
         }
         if b.contains(p, t, aspect, 0.) {
@@ -362,11 +372,20 @@ pub fn render_all(
     touches: &[(u64, Vector)],
 ) {
     let aspect = res.aspect_ratio;
-    let mut zones = collect(underlay, time, aspect, reuse);
-    zones.extend(collect(blocks, time, aspect, reuse));
+    let swap = res.config.block_area_swap_activation;
+    let mut zones = collect(underlay, time, aspect, reuse, swap);
+    zones.extend(collect(blocks, time, aspect, reuse, swap));
     // rpe-next 的块必须并进同一趟：早退条件只看 `zones`，单独渲染会让「只有 rpe-next 噪域的
     // 谱面」整层画不出来。
     zones.extend(super::next::zones(next, time, aspect));
+    // 「噪域按键」：这一帧按键推的矩形当成**真方块**并进来（与「反向强制定位」同一条通路：
+    // `judge_cover = 0` ⇒ 照常进层、照常被绘制）。不勾时也要清空，免得没画出来的那几帧越攒越多。
+    if res.config.noise_note {
+        let quads = std::mem::take(&mut *res.note_noise_quads.borrow_mut());
+        push_force_zones(&quads, &mut zones);
+    } else {
+        res.note_noise_quads.borrow_mut().clear();
+    }
     // 「反向强制定位」：上游（`Chart::render_block_area`）此时不铺全屏噪域；屏幕上唯一该出现
     // 噪域的地方就是每个按键周围那圈矩形，于是把它们当成**真方块**
     // 推进 `zones`（`judge_cover = 0` ⇒ 照常进层、照常被绘制；编号取 `usize::MAX` ⇒ 不印号）。
@@ -472,7 +491,9 @@ fn push_quad_zones(quads: &[([[f32; 2]; 4], f32)], zones: &mut Vec<Zone>, cover:
             ready: false,
             ready_mix: 1.,
             before_enable: false,
-            opacity: 1.,
+            // 合成块（挖洞）不参与绘制，`opacity` 无所谓；真方块（反向强制定位、
+            //「噪域按键」）拿它承载按键自己的淡入淡出（死亡动画、判定后变暗）。
+            opacity: if cover { 1. } else { (*alpha).clamp(0., 1.) },
             index: usize::MAX,
             // 「判定范围让位」按**整块**擦：`judge_cover` 只有 0 / 255 两个值，掩码里就
             // 不会出现中间灰度，`Masks::render_rings` 便一直走位图膨胀那条便宜路径。
@@ -592,14 +613,15 @@ fn draw_zone_numbers(aspect: f32, zones: &[Zone], active_color: [f32; 3], pale_c
 /// `Zone::index` 记的是它在**谱面 `blockAreaList` 里的原始序号**（`BlockArea::index`，不是过滤后的
 /// 位置），「简化噪域文字」印的就是这个号。`reuse` 是「噪域优化」：改成印 `BlockArea::slot`，
 /// 也就是**复用号**——同一时刻存在的噪域一定不同号，一条消失后它的号立刻被下一条复用。
-pub fn collect(blocks: &[BlockArea], t: f64, aspect: f32, reuse: bool) -> Vec<Zone> {
+/// `swap` 是「激活性对调」，见 [`BlockArea::is_active`]。
+pub fn collect(blocks: &[BlockArea], t: f64, aspect: f32, reuse: bool, swap: bool) -> Vec<Zone> {
     // 噪域谱面一帧要扫几十万条（60 s 的 720p 噪域谱就有 85 万条），单线程扫一遍就是一个核
     // 跑满整帧。这里按条数分片并行：`par_iter` 的 `filter_map` + `collect` **保持原顺序**，
     // 所以 `zones` 的次序与串行逐条过滤完全一致，后续栅格化/合成的结果逐像素不变。
     // 条数少时（普通谱面几十到几千条）起线程池反而更贵，仍走串行的那条路。
     let keep = |b: &BlockArea| {
         let index = if reuse { b.slot } else { b.index };
-        Zone::from_area(b, t, aspect).map(|zone| Zone { index, ..zone })
+        Zone::from_area(b, t, aspect, swap).map(|zone| Zone { index, ..zone })
     };
     if blocks.len() >= PARALLEL_COLLECT_MIN {
         use rayon::prelude::*;

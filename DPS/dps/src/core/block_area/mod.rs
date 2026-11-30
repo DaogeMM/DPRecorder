@@ -443,6 +443,16 @@ impl BlockArea {
         }
     }
 
+    /// 这块噪域在 `t` 时刻该不该按**已生效**（实心那一趟）画。
+    ///
+    /// 平时就是 `enable..disable` 那一段；`swap`（「激活性对调」）把两段画法互换：
+    /// 原本生效的那段改用未生效的画法，前后两段反而按已生效画。噪域自己的出现 / 消失
+    ///（`appear` / `disappear`）不受影响，遮挡与显隐也只跟着这一趟走。
+    #[inline]
+    pub fn is_active(&self, t: f64, swap: bool) -> bool {
+        (self.phase(t) == BlockPhase::Active) != swap
+    }
+
     pub fn phase(&self, t: f64) -> BlockPhase {
         if t < self.appear_time {
             BlockPhase::HiddenBefore
@@ -1044,7 +1054,7 @@ mod tests {
         let raw: RawBlockArea = serde_json::from_value(json).unwrap();
         let area = BlockArea::from_raw(raw, 0);
         assert_eq!(area.color, Some([0.2, 0.4, 0.8]));
-        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9.).unwrap();
+        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9., false).unwrap();
         assert_eq!(zone.color, Some([0.2, 0.4, 0.8]));
         assert!(zone.is_colored());
 
@@ -1056,7 +1066,7 @@ mod tests {
         let raw: RawBlockArea = serde_json::from_value(json).unwrap();
         let area = BlockArea::from_raw(raw, 0);
         assert_eq!(area.color, None);
-        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9.).unwrap();
+        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9., false).unwrap();
         assert!(!zone.is_colored());
     }
 

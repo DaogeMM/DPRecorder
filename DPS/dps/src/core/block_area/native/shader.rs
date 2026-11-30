@@ -81,7 +81,8 @@ impl Zone {
 }
 
 impl Zone {
-    pub fn from_area(area: &BlockArea, time: f64, aspect: f32) -> Option<Self> {
+    /// `swap` = 「激活性对调」：见 [`BlockArea::is_active`]，只换画法不换出现时刻。
+    pub fn from_area(area: &BlockArea, time: f64, aspect: f32, swap: bool) -> Option<Self> {
         let phase = area.phase(time);
         if phase == BlockPhase::HiddenBefore || phase == BlockPhase::HiddenAfter {
             return None;
@@ -91,7 +92,7 @@ impl Zone {
         if half.x == 0. || half.y == 0. {
             return None;
         }
-        let active = phase == BlockPhase::Active;
+        let active = area.is_active(time, swap);
         let fades_in = area.phase(area.appear_time) != BlockPhase::Active;
         Some(Self {
             center: tr.center,

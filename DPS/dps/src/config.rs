@@ -155,6 +155,18 @@ pub struct Config {
     /// 打击特效跟随按键旋转：开启时打击特效贴图跟着按键的判定线旋转角一起转；
     /// 关闭时沿用资源包 `info.yml` 里的 `hitFxRotate`
     pub hit_fx_follow_rotation: bool,
+    /// 「正弦轨迹」：按键整体一直上下跳动。纯视觉 —— 只动模型矩阵，判定用的时刻 / 高度一个字节都不动。
+    /// 轨迹是正弦 `y = A · sin(ω t + φ)`（勾了「整体绝对值」就是 `A · |sin(ω t + φ)|`），t 是谱面时间
+    pub note_bounce: bool,
+    /// 「正弦轨迹」的 A：幅度，世界单位，1.0 = 屏幕半高（默认 0.05，即半高的 5%）。
+    /// 幅度按屏幕高度算而不是按谱面高度算，换分辨率 / 换画幅时看到的跳动比例一致
+    pub note_bounce_amplitude: f32,
+    /// 「正弦轨迹」的 ω：角频率（rad/s，默认 12.566 = 每秒 2 个周期）
+    pub note_bounce_omega: f32,
+    /// 「正弦轨迹」的 φ：相位（弧度，默认 0），整体时间上的平移
+    pub note_bounce_phase: f32,
+    /// 「正弦轨迹」的整体绝对值：打开后取 `|sin|`，只朝一个方向跳（像球落地反弹），关掉则上下对称
+    pub note_bounce_absolute: bool,
     pub player_name: String,
     pub player_rks: f32,
     pub res_pack_path: Option<String>,
@@ -195,6 +207,13 @@ pub struct Config {
     pub render_line_extra: bool,
     pub hide_notes_on_negative_line_alpha: bool,
     pub render_note: bool,
+    /// 「噪域按键」：按键不再画皮肤贴图，而是把每个按键的矩形交给噪域那一层，用噪域材质画出来。
+    ///
+    /// 几何与位置和按键本体完全一致（同一套模型变换），只是换了渲染通路：`Note::render`
+    /// 把四边形推进 `Resource::note_noise_quads`，`block_area::native::render_all` 再把它们
+    /// 当成真方块并进噪域那一趟 —— 所以噪域材质、颜色、密度、扭曲全都跟着噪域配置走。
+    /// 曲线长条 / 旋转式弧线仍按原样画：它们的条身不是一块矩形，塞不进噪域方块。
+    pub noise_note: bool,
     pub render_double_hint: bool,
     /// 「待判按键」：把**最近一个将要判定**的按键染成 `pending_note_color` 再画一遍。
     ///
@@ -683,6 +702,12 @@ pub struct Config {
     pub block_area_reveal_cutouts: bool,
     pub block_area_reveal_outline: bool,
     pub block_area_reveal_alpha: f32,
+    /// 「激活性对调」：把噪域「已生效」与「未生效」两种画法互换 —— 原本实心那段改用未生效
+    /// 的画法，`enable` 之前与 `disable` 之后反而按实心画。默认 `false`。
+    ///
+    /// 只换画法与遮挡，不换噪域的出现 / 消失时刻（`appear` / `disappear`）。也只作用于原生
+    /// （百分比）噪域：rpe-next 那套的生效期是一串区间而不是一对时刻，没有可对调的东西。
+    pub block_area_swap_activation: bool,
     pub block_area_draw_on_top: bool,
     pub block_area_ignore_skin: bool,
     /// 「噪域密度」：噪域边缘那圈像素颗粒的疏密，默认 2.5（= 1 时是上游硬编码的 `width / 8` 栅格）。
@@ -958,6 +983,11 @@ impl Default for Config {
             hit_fx_random_flip: false,
             hit_fx_random_flip_chance: 0.5,
             hit_fx_follow_rotation: false,
+            note_bounce: false,
+            note_bounce_amplitude: 0.05,
+            note_bounce_omega: 12.566,
+            note_bounce_phase: 0.,
+            note_bounce_absolute: false,
             player_name: "Guest".to_string(),
             player_rks: 15.,
             res_pack_path: None,
@@ -993,6 +1023,7 @@ impl Default for Config {
             render_line_extra: true,
             hide_notes_on_negative_line_alpha: true,
             render_note: true,
+            noise_note: false,
             render_double_hint: true,
             render_pending_note: false,
             pending_note_color: [1., 0.18, 0.18],
@@ -1192,6 +1223,7 @@ impl Default for Config {
             block_area_reveal_cutouts: true,
             block_area_reveal_outline: true,
             block_area_reveal_alpha: 0.5,
+            block_area_swap_activation: false,
             block_area_draw_on_top: false,
             block_area_ignore_skin: false,
             block_area_density: 2.5,
