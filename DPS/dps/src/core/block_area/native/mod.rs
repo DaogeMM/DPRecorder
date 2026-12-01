@@ -380,11 +380,22 @@ pub fn render_all(
     zones.extend(super::next::zones(next, time, aspect));
     // 「噪域按键」：这一帧按键推的矩形当成**真方块**并进来（与「反向强制定位」同一条通路：
     // `judge_cover = 0` ⇒ 照常进层、照常被绘制）。不勾时也要清空，免得没画出来的那几帧越攒越多。
+    //
+    // 「按键染色」：勾了就把这批方块染成**各自那颗按键的颜色**（按键本来要画的颜色，含谱面
+    // 单独指定的颜色），没勾就保持噪域原本的红色 —— 传 `false` 走原生那条便宜路径。
     if res.config.noise_note {
         let quads = std::mem::take(&mut *res.note_noise_quads.borrow_mut());
-        push_force_zones(&quads, &mut zones);
+        push_noise_zones(&quads, &mut zones, res.config.noise_note_tint);
     } else {
         res.note_noise_quads.borrow_mut().clear();
+    }
+    // 「噪域判定线」：同上，矩形来自 `JudgeLine::render`；「判定线染色」同理，取各自那条
+    // 判定线的颜色（判定线在谱面里单独指定颜色时就是那个颜色）。
+    if res.config.noise_line {
+        let quads = std::mem::take(&mut *res.line_noise_quads.borrow_mut());
+        push_noise_zones(&quads, &mut zones, res.config.noise_line_tint);
+    } else {
+        res.line_noise_quads.borrow_mut().clear();
     }
     // 「反向强制定位」：上游（`Chart::render_block_area`）此时不铺全屏噪域；屏幕上唯一该出现
     // 噪域的地方就是每个按键周围那圈矩形，于是把它们当成**真方块**
@@ -471,46 +482,70 @@ fn push_force_zones(quads: &[([[f32; 2]; 4], f32)], zones: &mut Vec<Zone>) {
     push_quad_zones(quads, zones, false)
 }
 
-/// 把四个角点反解成中心 / 半尺寸 / 旋转角（角点来自 `Note::draw_force_position_hole`
-/// 与 `Note::draw_judge_range`，过完模型栈、已经是 chart 坐标）。`cover = true` 得到只往
-/// 掩码覆盖度位图里打点的合成块（挖洞用），`false` 得到普通噪域方块（反向强制定位用）。
+/// 「噪域按键」「噪域判定线」：同样把矩形折成**会画出来的**方块，但每个方块可以带上
+/// 它自己那颗按键 / 那条判定线的颜色。
+///
+/// 颜色只在 `tint`（「按键染色」「判定线染色」）打开时才写进 `Zone::color`：不染色时
+/// 留 `None`（= 噪域原本的红色），走最便宜的那条路径。
+fn push_noise_zones(quads: &[([[f32; 2]; 4], f32, [f32; 3])], zones: &mut Vec<Zone>, tint: bool) {
+    for (p, alpha, rgb) in quads.iter() {
+        if let Some(mut zone) = quad_zone(p, false, *alpha) {
+            if tint {
+                zone.color = Some(*rgb);
+            }
+            zones.push(zone);
+        }
+    }
+}
+
+/// 把一批 `(四个角点, 覆盖度)` 折成方块（`(覆盖度, alpha)` 那一套，没有颜色）。
 fn push_quad_zones(quads: &[([[f32; 2]; 4], f32)], zones: &mut Vec<Zone>, cover: bool) {
     for (p, alpha) in quads.iter() {
-        let (ex, ey) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
-        let (fx, fy) = (p[3][0] - p[0][0], p[3][1] - p[0][1]);
-        let half = Vector::new((ex * ex + ey * ey).sqrt() * 0.5, (fx * fx + fy * fy).sqrt() * 0.5);
-        if half.x <= 0. || half.y <= 0. {
-            continue;
+        if let Some(zone) = quad_zone(p, cover, *alpha) {
+            zones.push(zone);
         }
-        zones.push(Zone {
-            center: Vector::new((p[0][0] + p[2][0]) * 0.5, (p[0][1] + p[2][1]) * 0.5),
-            half,
-            angle: ey.atan2(ex),
-            invert: false,
-            active: true,
-            ready: false,
-            ready_mix: 1.,
-            before_enable: false,
-            // 合成块（挖洞）不参与绘制，`opacity` 无所谓；真方块（反向强制定位、
-            //「噪域按键」）拿它承载按键自己的淡入淡出（死亡动画、判定后变暗）。
-            opacity: if cover { 1. } else { (*alpha).clamp(0., 1.) },
-            index: usize::MAX,
-            // 「判定范围让位」按**整块**擦：`judge_cover` 只有 0 / 255 两个值，掩码里就
-            // 不会出现中间灰度，`Masks::render_rings` 便一直走位图膨胀那条便宜路径。
-            // 这一点是性能上的硬要求：只要掩码里有一个像素不是 0/255，它就会退化成
-            // `render_gray_rings` 的逐像素 3×3 灰度膨胀，1080p 下实测 79 ms/帧
-            //（噪域与判定范围同时打开只有 15 FPS，关掉判定范围就有 80 FPS，差的就是它）。
-            // 视觉上也正是注释里写的「从噪域里擦出一条干净的矩形」：原先按 `alpha`
-            // 打折（判定范围默认 alpha 0.1 ⇒ 只擦掉 10%），噪域照样糊在判定范围上。
-            // 顺带避开哨兵问题：`mask.rs` 用 `> 0` 判断「这是不是合成块」，而判定范围
-            // 淡入时 `alpha` 会趋近 0（`judge_range_alpha` 的 `base * (show - dt) / (show - fade)`，
-            // 默认参数下 `dt > 0.9863`），取整成 0 会让整条四边形被当成**普通方块**画成噪域。
-            judge_cover: if cover && *alpha > 0. { 255 } else { 0 },
-            // 合成块只挖洞、不绘制，没有颜色可言。
-            color: None,
-            material: None,
-        });
     }
+}
+
+/// 把四个角点反解成一个 `Zone`（中心 / 半尺寸 / 旋转角；角点来自
+/// `Note::draw_force_position_hole` 与 `Note::draw_judge_range`，过完模型栈、已经是 chart
+/// 坐标）。`cover = true` 得到只往掩码覆盖度位图里打点的合成块（挖洞用），`false` 得到
+/// 普通噪域方块（反向强制定位、噪域按键 / 判定线用）。退化（宽或高为 0）返回 `None`。
+fn quad_zone(p: &[[f32; 2]; 4], cover: bool, alpha: f32) -> Option<Zone> {
+    let (ex, ey) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
+    let (fx, fy) = (p[3][0] - p[0][0], p[3][1] - p[0][1]);
+    let half = Vector::new((ex * ex + ey * ey).sqrt() * 0.5, (fx * fx + fy * fy).sqrt() * 0.5);
+    if half.x <= 0. || half.y <= 0. {
+        return None;
+    }
+    Some(Zone {
+        center: Vector::new((p[0][0] + p[2][0]) * 0.5, (p[0][1] + p[2][1]) * 0.5),
+        half,
+        angle: ey.atan2(ex),
+        invert: false,
+        active: true,
+        ready: false,
+        ready_mix: 1.,
+        before_enable: false,
+        // 合成块（挖洞）不参与绘制，`opacity` 无所谓；真方块（反向强制定位、
+        //「噪域按键 / 判定线」）拿它承载按键 / 判定线自己的淡入淡出。
+        opacity: if cover { 1. } else { alpha.clamp(0., 1.) },
+        index: usize::MAX,
+        // 「判定范围让位」按**整块**擦：`judge_cover` 只有 0 / 255 两个值，掩码里就
+        // 不会出现中间灰度，`Masks::render_rings` 便一直走位图膨胀那条便宜路径。
+        // 这一点是性能上的硬要求：只要掩码里有一个像素不是 0/255，它就会退化成
+        // `render_gray_rings` 的逐像素 3×3 灰度膨胀，1080p 下实测 79 ms/帧
+        //（噪域与判定范围同时打开只有 15 FPS，关掉判定范围就有 80 FPS，差的就是它）。
+        // 视觉上也正是注释里写的「从噪域里擦出一条干净的矩形」：原先按 `alpha`
+        // 打折（判定范围默认 alpha 0.1 ⇒ 只擦掉 10%），噪域照样糊在判定范围上。
+        // 顺带避开哨兵问题：`mask.rs` 用 `> 0` 判断「这是不是合成块」，而判定范围
+        // 淡入时 `alpha` 会趋近 0（`judge_range_alpha` 的 `base * (show - dt) / (show - fade)`，
+        // 默认参数下 `dt > 0.9863`），取整成 0 会让整条四边形被当成**普通方块**画成噪域。
+        judge_cover: if cover && alpha > 0. { 255 } else { 0 },
+        // 合成块只挖洞、不绘制，没有颜色可言；染色由 `push_noise_zones` 事后写。
+        color: None,
+        material: None,
+    })
 }
 
 /// 字模的宽 × 高（格数）。5×7 已是可读性的甜点：再高就要开始画衬线细节，

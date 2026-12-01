@@ -3,6 +3,12 @@
 # realpath 解析不了，导致 `node_modules/vite` 里找不到 rollup 等依赖而无法构建。
 # 改用 hoisted（扁平、真实目录、无 junction）绕开该问题。
 nodeLinker: hoisted
+# trustLockfile: true —— pnpm 11 的 install 默认要对锁文件里每个包重做一次供应链校验
+# （`minimumReleaseAge`，要联网取发布时间）。本机连不上 npm 时，`cargo tauri dev` 的
+# `pnpm dev` 会在依赖自检触发的那次 install 上永远停在
+# 「Verifying lockfile against supply-chain policies」上，vite 根本没机会启动。
+# 锁文件是本机装出来的，直接当成可信，跳过这次联网校验。
+trustLockfile: true
 # confirmModulesPurge: false —— pnpm 会把绝对路径写进 node_modules\.modules.yaml
 # （virtualStoreDir）和 node_modules\.pnpm-workspace-state-v1.json（projects），所以整个
 # DPR 目录换个位置之后，它就会判定现有 node_modules 作废、要先删掉整个目录再装。

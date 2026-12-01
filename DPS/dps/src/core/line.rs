@@ -413,6 +413,8 @@ impl JudgeLine {
                             let global_default_color = Self::hex_to_color(hex_str, res.judge_line_color);
                             // 旧版本UI：判定线强制为白色
                             let mut color = color.unwrap_or(global_default_color);
+                            // 「判定线不透明度」：整体再乘一次，1 = 皮肤原样。
+                            color.a = color.a * res.config.line_alpha.clamp(0., 1.);
                             color.a = parse_alpha(
                                 color.a * alpha.max(0.0),
                                 if res.info.fold_animation { 1.0 } else { res.alpha },
@@ -428,12 +430,19 @@ impl JudgeLine {
                             } else {
                                 half
                             };
-                            let thickness = if settings.line_reference_y_axis {
+                            // 「判定线粗细倍率」乘在皮肤自带的粗细上（0 = 不画线身）
+                            let thickness = (if settings.line_reference_y_axis {
                                 0.0150 / res.aspect_ratio
                             } else {
                                 0.0100
-                            };
-                            draw_line(-len, 0., len, 0., thickness, color);
+                            }) * res.config.line_thickness_scale.max(0.);
+                            // 「噪域判定线」：本体改由噪域那一趟画（与「噪域按键」同一条通路），
+                            // 这里只把矩形推过去，不再画直线。
+                            if res.config.noise_line {
+                                push_line_noise_quad(res, len, thickness, color);
+                            } else {
+                                draw_line(-len, 0., len, 0., thickness, color);
+                            }
                         }
                     }
                     JudgeLineKind::Texture(texture, _) => {
@@ -863,4 +872,31 @@ impl JudgeLine {
             }
         });
     }
+}
+
+/// 「噪域判定线」：把判定线本体那块矩形（音符局部坐标）过一遍模型栈，交给噪域那一层当方块画。
+///
+/// 局部坐标与 `draw_line` 一致（横向 ±`len`、纵向 ±`thickness / 2`），`world_to_screen`
+/// 用的是当前模型栈，所以位置 / 旋转 / 缩放 / 判定线变换全都和判定线本体严格一致。
+/// `color` 就是这条判定线本来要画的颜色（含淡入淡出的 alpha）：染色开关打开时噪域方块
+/// 直接用它，于是每条判定线那块噪域与判定线同色。
+fn push_line_noise_quad(res: &Resource, len: f32, thickness: f32, color: Color) {
+    // 判定线长度可以是负的（`draw_line` 画的是同一个矩形），取绝对值即可。
+    let half_x = len.abs();
+    if !(half_x > 0.) || !(thickness > 0.) {
+        return;
+    }
+    let half_y = thickness * 0.5;
+    let p = [
+        Point::new(-half_x, -half_y),
+        Point::new(half_x, -half_y),
+        Point::new(half_x, half_y),
+        Point::new(-half_x, half_y),
+    ];
+    let p = p.map(|it| res.world_to_screen(it));
+    res.line_noise_quads.borrow_mut().push((
+        [[p[0].x, p[0].y], [p[1].x, p[1].y], [p[2].x, p[2].y], [p[3].x, p[3].y]],
+        color.a.clamp(0., 1.),
+        [color.r, color.g, color.b],
+    ));
 }

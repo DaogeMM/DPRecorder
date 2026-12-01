@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import defaults from './config/defaults.json';
 
 export interface ChartInfo {
 
@@ -112,6 +113,8 @@ export interface Task {
  */
 export interface RenderConfig {
   resolution: number[];
+  /** 渲染分辨率倍率：按比例降采样（0.25~1.0），1 = 原样；与「低分辨率模式」互斥时以 0.5 为准 */
+  renderScale: number;
   endingLength: number;
   renderLoading: boolean;
   hires: boolean;
@@ -173,6 +176,12 @@ export interface RenderConfig {
   challengeColor: string;
   challengeRank: number;
   noteScale: number;
+  /** 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见 */
+  noteAlpha: number;
+  /** 长按条本体不透明度：只压暗条身，头尾端帽保持原样；曲线 / 扫线 / 旋转式长条整条一起变。1 = 原样，0 = 完全看不见 */
+  holdBodyAlpha: number;
+  /** 长按条宽度倍率：整条（条身、头尾与噪域方块）一起加宽。1 = 原样 */
+  holdWidthScale: number;
   particle: boolean;
   particleSquare: boolean;
   /** 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右 + 上下，等价于把贴图转 180°）；只作用于 Tap / Drag / Flick，Hold 不翻 */
@@ -181,6 +190,18 @@ export interface RenderConfig {
   hitFxRandomFlipChance: number;
   /** 打击特效跟随按键旋转：开着时打击特效贴图跟着按键的判定线旋转角一起转 */
   hitFxFollowRotation: boolean;
+  /** 打击特效大小倍率：叠在资源包与「Rr」的值之上。1 = 原样 */
+  hitFxScale: number;
+  /** 打击特效不透明度：乘在打击特效颜色的 alpha 上。1 = 原样，0 = 完全看不见 */
+  hitFxAlpha: number;
+  /** 打击特效颜色 · TAP（#RRGGBB，留空 = 跟随资源包 / 「打击特效染色」） */
+  hitFxColorTap: string;
+  /** 打击特效颜色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」） */
+  hitFxColorDrag: string;
+  /** 打击特效颜色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」） */
+  hitFxColorHold: string;
+  /** 打击特效颜色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」） */
+  hitFxColorFlick: string;
   /** 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 A · sin(ω t + φ) */
   noteBounce: boolean;
   /** 正弦轨迹的 A：幅度，世界单位，1 = 屏幕半高 */
@@ -236,6 +257,12 @@ export interface RenderConfig {
   renderNote: boolean;
   /** 「噪域按键」：按键改用噪域材质渲染（默认关） */
   noiseNote: boolean;
+  /** 「噪域按键」的染色：勾了就把按键那块噪域方块按按键类型上色（Tap 蓝 / Drag 黄 / Flick 红 / Hold 灰蓝），再乘上按键自己的颜色（默认关） */
+  noiseNoteTint: boolean;
+  /** 「噪域判定线」：判定线改用噪域材质渲染，只对线段判定线生效（默认关） */
+  noiseLine: boolean;
+  /** 「噪域判定线」的染色：勾了就把判定线那块噪域方块染成这条判定线自己的颜色（默认关） */
+  noiseLineTint: boolean;
   renderDoubleHint: boolean;
   /** 待判按键：把最近一个将要判定的按键染色再画一遍（画在噪域之上）。 */
   renderPendingNote: boolean;
@@ -544,6 +571,10 @@ export interface RenderConfig {
   holdParticleIntervalRatio: number;
   /** 判定线长度（默认 6） */
   lineLength: number;
+  /** 判定线粗细倍率（1 = 皮肤原样） */
+  lineThicknessScale: number;
+  /** 判定线不透明度（1 = 皮肤原样，0 = 整条不画） */
+  lineAlpha: number;
   /** 总分（默认 1000000） */
   scoreTotal: number;
   /** 预览开始时间（秒，默认 0） */
@@ -641,11 +672,45 @@ export interface RenderConfig {
   blockAreaSpark: boolean;
   blockAreaNoiseBlotch: boolean;
   blockAreaDisplaceStrength: number;
+  /** 取色半径：噪域从周围取色时把取色点再推开的倍数，1 = 官方，0 = 只取原位颜色 */
+  blockAreaColorRadius: number;
+  /** 背景混入：填充里露出底下画面的比例，0 = 纯填充色，1 = 全是背景，官方 0.667 */
+  blockAreaFillStrength: number;
   blockAreaPixelScale: number;
   blockAreaDisplaceSpeed: number;
   blockAreaNoiseRadius: number;
   blockAreaNoiseSmoothness: number;
   blockAreaEdgeNoise: number;
+  /** 边界不透明度：噪域外圈描边的 alpha（0~1，官方 0.8） */
+  blockAreaEdgeOpacity: number;
+  /** 边界颜色：噪域描边的颜色，null = 官方描边色（跟着「噪域颜色」的色相走） */
+  blockAreaEdgeColor: [number, number, number] | null;
+  /** 辉光强度：描边外侧那圈辉光的强度（官方 0.8） */
+  blockAreaGlowIntensity: number;
+  /** 辉光颜色：辉光的颜色，null = 官方辉光色 */
+  blockAreaGlowColor: [number, number, number] | null;
+  /** 流光速度：噪域表面那道光扫过的速度（官方 37.9，0 = 关掉） */
+  blockAreaShineSpeed: number;
+  /** 流光亮度：流光叠在噪域上的亮度（官方 0.12） */
+  blockAreaShineBrightness: number;
+  /** 未激活不透明度：还没到生效时间的噪域块的 alpha（官方 0.4） */
+  blockAreaDisabledOpacity: number;
+  /** 取色模糊：场景快照的模糊半径（单位快照纹素，0 = 官方单点取色） */
+  blockAreaColorBlur: number;
+  /** 噪点演化速度：噪声图案本身的变化速度（官方 0.03，0 = 静止） */
+  blockAreaNoiseEvoSpeed: number;
+  /** 火花颜色：null = 官方火花色 */
+  blockAreaSparkColor: [number, number, number] | null;
+  /** 火花强度：火花点阵的密度 / 亮度（官方 5.69） */
+  blockAreaSparkOpacity: number;
+  /** 火花抖动：火花点阵沿噪声位移的幅度（官方 0.2） */
+  blockAreaSparkHueShift: number;
+  /** 火花位移：火花采样噪声的缩放（官方 2.39） */
+  blockAreaSparkDisplace: number;
+  /** 噪域色调：噪域自身的染色，null = 官方红 */
+  blockAreaNoiseTint: [number, number, number] | null;
+  /** 明暗对比：填充里噪声阴影的浓度（官方 0.411，0 = 纯色填充） */
+  blockAreaDisplaceBlend: number;
   directBlockHollow: boolean;
   /** 噪域扭曲：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度 */
   blockAreaDistort: boolean;
@@ -795,410 +860,19 @@ export interface RenderConfig {
   alphaTint: boolean;
 }
 
+/**
+ * 渲染配置默认值：由后端 `RenderConfig::default()` 生成到 `src/config/defaults.json`，
+ * 前端不再手抄一份。`cargo test -p dpr defaults_json_matches_rust_default` 会校验两者一致；
+ * 改默认值时跑 `DPR_WRITE_DEFAULTS=1 cargo test -p dpr` 重新生成。
+ *
+ * 几处值得记住的取值：谱面激进优化默认关（打开按键 / 粒子激进优化时由 ConfigView 的 watch 跟着开）；
+ * 正弦轨迹 A = 0.05 个屏幕半高、ω = 12.566 rad/s；玩家名默认 "DaogeMM"；判定范围默认关，
+ * 显现 1.0s、淡入 0.3s，被噪域遮蔽默认开；定轨 / 旋转式谱面默认关。
+ */
 export const DEFAULT_RENDER_CONFIG: RenderConfig = {
-  resolution: [1920, 1080],
-  endingLength: 0.0,
-  renderLoading: false,
-  hires: false,
-  chartDebugLine: 0.,
-  chartDebugLineFields: 'id,parent,height,ulp,z,aui,anchor,kind',
-  chartDebugNote: 0.,
-  chartDebugNoteFields: 'line,time,height,base,speed,above,fake,angle',
-  chartDebugUi: false,
-  chartDebugUiAnchorX: 0.,
-  chartDebugUiAnchorY: -0.75,
-  chartDebugUiSize: 0.9,
-  chartDebugUiAlpha: 1.,
-  chartDebugUiNoteCount: true,
-  chartDebugUiTap: false,
-  chartDebugUiHold: false,
-  chartDebugUiFlick: false,
-  chartDebugUiDrag: false,
-  chartDebugUiBpm: false,
-  chartDebugUiBpmColor: false,
-  chartDebugUiBpmTextOffset: 0.04,
-  chartDebugUiBpmTextSize: 0.4,
-  chartRatio: 1,
-  effectChartInput: false,
-  allGood: false,
-  allBad: false,
-  touchSim: false,
-  touchSimWidth: 0.12,
-  fps: 60,
-  hardwareAccel: true,
-  // 高性能模式默认关闭：默认渲染流程保持与从前一致（见 RenderConfig 接口上的注释）
-  highPerformance: false,
-  hevc: false,
-  mpeg4: false,
-  customEncoder: null,
-  dynamicBitrateControl: true,
-  bitrate: '28',
-
-  // 谱面激进优化：默认关闭（打开「按键激进优化 / 粒子激进优化」时会自动跟着打开，见 ConfigView.vue 的 watch）
-  aggressiveChart: false,
-  aggressiveNote: false,
-  aggressiveParticle: false,
-  challengeColor: 'rainbow',
-  challengeRank: 52,
-  noteScale: 1,
-  particle: true,
-  particleSquare: true,
-  // 打击特效反转 / 跟随旋转默认都关；概率给 0.5，打开开关就是「一半翻一半不翻」
-  hitFxRandomFlip: false,
-  hitFxRandomFlipChance: 0.5,
-  hitFxFollowRotation: false,
-  // 正弦轨迹默认关；A = 0.05 个屏幕半高、ω = 12.566 rad/s（每秒 2 个周期）、φ = 0、不取绝对值
-  //（后端 RenderConfig / dps Config 用的是同一组值）
-  noteBounce: false,
-  noteBounceAmplitude: 0.05,
-  noteBounceOmega: 12.566,
-  noteBouncePhase: 0,
-  noteBounceAbsolute: false,
-  playerAvatar: null,
-  // 玩家名：填上后端 RenderConfig::default() 的默认值（src-tauri/src/render.rs 里是 "DaogeMM"），
-  // 否则界面里这个输入框是空的，而后端不带参数渲染时用的是 DaogeMM
-  playerName: 'DaogeMM',
-  playerRks: 17.00,
-  sampleCount: 8,
-  fxaa: false,
-  resPackPath: null,
-  speed: 1,
-  volumeMusic: 0.5,
-  volumeSfx: 0.4,
-  musicLeftGain: 1,
-  musicRightGain: 1,
-  sfxLeftGain: 1,
-  sfxRightGain: 1,
-  separateTracks: false,
-  stereoHit: false,
-  forceLimit: true,
-  limitThreshold: 0.5,
-  loudnessEqualization: false,
-  audioMixOptimization: true,
-  watermark: '',
-  notecolor: '',
-  rrHitFxColor: '#FBA373',
-  rrHitFxScale: 1,
-  rrHitFxSpeed: 1,
-  hitcolor: '',
-  linecolor: '',
-  roman: false,
-  chinese: false,
-  combo: 'AUTOPLAY',
-  lvl: 1,
-  diff: '',
-  difficulty: '',
-  judgeOffset: 0,
-  fileNameFormat: '%date% %time% %file%',
-  renderLine: true,
-  renderLineExtra: true,
-  hideNotesOnNegativeLineAlpha: true,
-  renderNote: true,
-  noiseNote: false,
-  renderDoubleHint: true,
-  renderPendingNote: false,
-  pendingNoteColor: [1, 0.18, 0.18],
-  renderUiPause: true,
-  renderUiName: true,
-  renderUiLevel: true,
-  renderUiDifficulty: true,
-  renderUiScore: true,
-  renderUiCombo: true,
-  renderUiBar: true,
-  renderUiMilthm: false,
-  flipChart: false,
-  flipUi: false,
-  mirrorAngle: 0,
-  xuejiangSpFakeNotes: 305,
-  xuejiangSpFakeBarSeconds: 120,
-  xuejiangSpBurstCombo: 240,
-  xuejiangSpRollScale: 0.75,
-  xuejiangSpDiffFake: 'IN Lv.I2',
-  xuejiangSpDiffReal: 'SP Lv.?',
-  xuejiangSpVolumePercentile: 0.99,
-  xuejiangSpVolumeGamma: 1.05,
-  xuejiangSpVolumeSmooth: 0.07,
-  xuejiangSpFaceHitStart: 170.7692,
-  xuejiangSpFacePeriod: 4.1026,
-  xuejiangSpFaceRounds: 4,
-  xuejiangSpFaceLeadShow: 3.5897,
-  xuejiangSpFaceLeadRoll: 2.8205,
-  xuejiangSpFaceTextShow: '(⊙o⊙)',
-  xuejiangSpFaceTextRoll: '(⊙ω⊙)',
-  xuejiangSpFaceTextHit: 'Ｏ(≧▽≦)Ｏ',
-  baoyingSpWowHeight: 0.043,
-  baoyingSpWowOffsetX: 0.02,
-  baoyingSpWowOffsetY: 0.02,
-  baoyingSpTitleHeight: 0.056,
-  baoyingSpTitleOffsetX: 0.03,
-  baoyingSpTitleOffsetY: 0,
-  baoyingSpScoreOffsetX: 0,
-  baoyingSpScoreOffsetY: 0.01,
-  baoyingSpScoreHeight: 0.05,
-  baoyingSpScoreGap: 0.003,
-  baoyingSpScoreSqueeze: 1.1,
-  baoyingSpComboOffsetX: 0,
-  baoyingSpComboOffsetY: 0.01,
-  baoyingSpComboHeight: 0.055,
-  baoyingSpComboGap: 0,
-  baoyingSpComboSqueeze: 1.1,
-  baoyingSpComboLabelHeight: 0.055,
-  baoyingSpComboLabelOffsetX: 0,
-  baoyingSpComboLabelOffset: 0.01,
-  baoyingSpDiffHeight: 0.05,
-  baoyingSpDiffGapSpLv: 0.1,
-  baoyingSpDiffGapLvQuestion: 0,
-  baoyingSpDiffSqueeze: 1.2,
-  baoyingSpDiffOffsetX: -0.05,
-  baoyingSpDiffOffsetY: 0.029,
-  baoyingSpDigitsRtl: true,
-  baoyingSpHitFxScale: 0.5,
-  baoyingSpHitFxRotate: false,
-  baoyingSpParticleCount: 0,
-  jingluanSpChanHeight: 0.99,
-  jingluanSpChanOffsetY: -0.1,
-  jingluanSpChanFadeIn: 0,
-  jingluanSpChanFadeOut: 0,
-  jingluanSpGuangHeight: 1.0,
-  jingluanSpGuangOffsetY: 0,
-  jingluanSpGuangFadeIn: 0,
-  jingluanSpGuangFadeOut: 0,
-  jingluanSpMopemopeHeight: 1.0,
-  jingluanSpMopemopeOffsetY: 0,
-  jingluanSpMopemopeFadeIn: 0,
-  jingluanSpMopemopeFadeOut: 0,
-  jingluanSpDim: 0.18,
-  mopemopeSpColorA: [0.4118, 0.298, 0.1412],
-  mopemopeSpColorB: [0.3412, 0.2314, 0.0588],
-  messageSp: false,
-  messageTimeline: true,
-  messageTimeOffset: 0,
-  messageBgHideTime: 109,
-  messagePassKaleido: true,
-  messagePassVignette: true,
-  messagePassGlitch: true,
-  messagePassBand: true,
-  messagePassLens: true,
-  messagePassEsc: true,
-  messagePassBloom: true,
-  messagePassParticles: true,
-  messageVignetteSmoothness: 0.5,
-  messageVignetteRadius: 0.3,
-  messageVignetteDarkness: 1.0,
-  messageVignetteNoise: 0.3,
-  messageVignetteLine: 0.03,
-  messageVignetteStrength: 1,
-  messageLensSize: 125,
-  messageLensConvergence: -8,
-  messageLensEdge: 0.05,
-  messageLensAspect: 1.12,
-  messageGlitchRange: 0,
-  messageGlitchStrength: 1,
-  messageBandWidth: 0,
-  messageBandSmoothness: 0,
-  messageBandBrightness: 1,
-  messageBandVertical: false,
-  messageKaleidoMix: 0,
-  messageKaleidoStrength: 1,
-  messageKaleidoContrast: 1,
-  messageKaleidoSaturation: 1,
-  messageKaleidoHue: 0,
-  messageKaleidoCenter: 0.6,
-  messageKaleidoSmoothness: 0.6,
-  messageExposure: 1,
-  messageSaturation: 0.75,
-  messageContrast: 1,
-  messageBloomBrightness: 0,
-  messageBloomStrength: 1,
-  messageBloomIntensity: 1.61,
-  messageBloomThreshold: 0.059,
-  messageBloomRadius: 1,
-  messageParticleStart: 114.538,
-  messageParticleLifetime: 6,
-  messageParticleCount: 90,
-  messageParticleSize: 0.06,
-  messageParticleSpeed: 0.12,
-  messageParticleHideY: 1,
-  messageParticleHideSmoothness: 0.1,
-  messageParticleGlow: true,
-  messageParticleOpacity: 1,
-  qzkagoSpStart: 77.07,
-  qzkagoSpWhiteIn: 65 / 60,
-  qzkagoSpWhiteOut: 30 / 60,
-  clockParadoxSpScale: 1,
-  clockParadoxSpOffsetX: 0,
-  clockParadoxSpOffsetY: 0,
-  clockParadoxSpFlash1On: 108.020,
-  clockParadoxSpFlash1Fade: 108.453,
-  clockParadoxSpFlash2On: 109.720,
-  clockParadoxSpFlash2Fade: 110.170,
-  clockParadoxSpFlash3On: 111.42,
-  clockParadoxSpFlash3Fade: 111.870,
-  clockParadoxSpFlash4On: 142.287,
-  clockParadoxSpFlash4Fade: 145.077,
-  renderBg: true,
-  renderBgDim: true,
-  solidBg: null,
-  backgroundDim: 0.1,
-  // 谱面侧渲染参数：默认值与 RenderView 原来的 CHART_ROW_DEFAULTS 一致（导入谱面不再覆盖它们）
-  forceAspectRatio: true,
-  foldAnimation: true,
-  aspectRatio: 16 / 9,
-  noteUniformScale: false,
-  holdPartialCover: false,
-  negativeLengthHold: false,
-  holdParticleIntervalRatio: 1,
-  lineLength: 6,
-  scoreTotal: 1000000,
-  previewStart: 0,
-  previewEnd: 0,
-  offset: 0,
-  renderBlockArea: true,
-  simplifiedBlockArea: false,
-  blockAreaHover: true,
-  blockAreaHoverRadius: 0.5,
-  simplifiedBlockAreaText: false,
-  blockAreaReuse: false,
-  blockAreaLava: false,
-  waterScreen: false,
-  waterOpacity: 0.5,
-  waterFlowSpeed: 0.15,
-  waterCellScale: 16.,
-  waterHp: 1.,
-  waterDrownDelay: 1.,
-  waterDamage: 1.,
-  waterDamageInterval: 1.,
-  waterDeathTime: 0.5,
-  waterDeathParticles: 8.,
-  waterSfxVolume: 0.5,
-  waterSfxMax: 500.,
-  lavaFall: false,
-  lavaOpacity: 0.85,
-  lavaFlowSpeed: 0.12,
-  lavaBlobSize: 0.12,
-  lavaLength: 0.35,
-  lavaHp: 1.,
-  lavaBurnDelay: 1.,
-  lavaDamage: 1.,
-  lavaDamageInterval: 1.,
-  lavaDeathTime: 0.5,
-  lavaDeathParticles: 8.,
-  lavaSfxVolume: 0.5,
-  lavaSfxMax: 500.,
-  blockAreaForcePosition: false,
-  blockAreaForceHeight: 0.2,
-  blockAreaForceWidth: 1.9,
-  blockAreaForceShow: false,
-  blockAreaForceTime: 3.0,
-  blockAreaForceDelay: 0.3,
-  blockAreaForceInvert: false,
-  blockAreaForceKeepNoise: false,
-  blockAreaColor: [0xe6 / 255, 0x1a / 255, 0x1a / 255],
-  blockAreaNormalColor: [0xe6 / 255, 0x1a / 255, 0x1a / 255],
-  simplifiedBlockAreaTextColor: [0xff / 255, 0x60 / 255, 0x94 / 255],
-  simplifiedBlockAreaTextPaleColor: [1, 1, 1],
-  blockAreaAlpha: 0.25,
-  blockAreaDrawOnTop: false,
-  blockAreaIgnoreSkin: false,
-  blockAreaReveal: false,
-  blockAreaRevealCutouts: true,
-  blockAreaRevealOutline: true,
-  blockAreaRevealAlpha: 0.5,
-  blockAreaSwapActivation: false,
-  blockAreaDensity: 2.5,
-  blockAreaSpark: true,
-  blockAreaNoiseBlotch: true,
-  blockAreaDisplaceStrength: 0.15,
-  blockAreaPixelScale: 6.0,
-  blockAreaDisplaceSpeed: 1.5,
-  blockAreaNoiseRadius: 0.48,
-  blockAreaNoiseSmoothness: 1.0,
-  blockAreaEdgeNoise: 1.0,
-  directBlockHollow: false,
-  blockAreaDistort: true,
-  // 判定范围：默认关闭（与 src-tauri/src/render.rs 的 RenderConfig::default() 和 config.toml 一致）
-  renderJudgeRange: false,
-  judgeRangeWidth: 1.9,
-  // Flick / Drag 的半宽 = 该值 × (屏幕高度 / 10)，与 Tap / Hold 同一单位（略宽于 1.9）
-  judgeRangeWidthFlick: 2.1,
-  judgeRangeLength: 5.0,
-  // 判定范围：显现时间 1.0s、淡入结束时间 0.3s（界面上的「过渡时间」= 显现时间 − 淡入结束时间 = 0.7）
-  judgeRangeTime: 1.0,
-  judgeRangeFadeTime: 0.3,
-  judgeRangeAlpha: 0.1,
-  judgeRangeColor: [1, 1, 1],
-  // 判定范围被噪域遮蔽：默认开（官方行为）
-  judgeRangeNoiseOcclusion: true,
-  preserveFramebuffer: false,
-  renderExtra: true,
-  pureConfigChart: false,
-  pureConfigChartLineY: 0.1,
-  pureConfigChartSpeed: 2.8,
-  pureConfigChartSideLines: true,
-  pureConfigChartSideX: 0.05,
-  pureConfigChartAngle: 45,
-  pureConfigChartNoise: true,
-  pureConfigChartNoiseHeight: 0.1,
-  pureConfigChartNoiseWidth: 1.1,
-  pureConfigChartNoiseTime: 0.13,
-  pureConfigChartNoiseDelay: 0,
-  // 定轨谱面：默认关闭
-  fixedLaneChart: false,
-  fixedLaneGap: 0.14,
-  fixedLaneSpeed: 2.8,
-  fixedLaneLineY: 0.1,
-  fixedLaneInterval: 0.2,
-  fixedLaneHoldLength: true,
-  fixedLaneThird: false,
-  // 旋转式谱面：默认关闭
-  rotaryChart: false,
-  rotaryChartSpeed: 150,
-  rotaryChartRadius: 0.35,
-  rotaryChartOverlap: true,
-  rotaryChartOffset: 0.06,
-  rotaryChartArc: true,
-  sweepChart: false,
-  sweepChartSpeed: 0.55,
-  sweepChartSafe: 0.28,
-  sweepChartWindow: 0.4,
-  sweepChartFade: 0.5,
-  sweepChartEarlyAlpha: 1.0,
-  chartModReplace: false,
-  chartModReplaceTap: 'tap',
-  chartModReplaceDrag: 'drag',
-  chartModReplaceHold: 'hold',
-  chartModReplaceFlick: 'flick',
-  chartModRandom: false,
-  chartModRandomSpeed: false,
-  chartModRandomSpeedMin: 0.2,
-  chartModRandomSpeedMax: 2.0,
-  chartModFixedSpeed: false,
-  chartModFixedSpeedValue: 2.8,
-  chartModSpreadHold: false,
-  chartModSpreadHoldNoteType: 'hold',
-  chartModSpreadHoldInterval: 4.0,
-  chartModExtendHold: false,
-  chartModExtendHoldBlank: 1.0,
-  chartModCopy: false,
-  chartModCopyTimes: 2,
-  chartModCopyOffset: 0,
-  chartModRandomPos: false,
-  chartModRandomPosRange: 0.84,
-  chartModArrange: false,
-  chartModArrangeGap: 0.169,
-  chartModArrangeLineY: 0.1,
-  chartModArrangeSpeed: 2.8,
-  chartModOrder: [],
-  chartModHide: false,
-  playSplitView: false,
-  bgBlurriness: 80,
-
-  maxParticles: 5000,
-  playStartTime: 0.0,
-  playEndTime: null,
-
-  fade: 0.0,
-  alphaTint: false,
+  ...(defaults as unknown as RenderConfig),
+  // Rust 侧 `Option` 颜色在 `None` 时整个键会被跳过（TOML 写不了 `null`），这里补回 `null`。
+  solidBg: (defaults as { solidBg?: [number, number, number] | null }).solidBg ?? null,
 };
 
 /**

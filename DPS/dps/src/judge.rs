@@ -613,11 +613,12 @@ impl Judge {
         )
     }
 
-    fn touch_transform(flip_x: bool, flip_y: bool, mirror: Option<f32>, scale: f32, angle: f32, low_resolution_mode: bool) -> impl Fn(&mut Touch) {
+    fn touch_transform(flip_x: bool, flip_y: bool, mirror: Option<f32>, scale: f32, angle: f32, render_scale: f32) -> impl Fn(&mut Touch) {
         let vp = get_viewport();
         move |touch| {
-            let p = if low_resolution_mode {
-                vec2(touch.position.x / 2., touch.position.y / 2.)
+            // `render_scale` < 1（低分辨率模式或「渲染分辨率倍率」）时，触点也要按同一比例折回去。
+            let p = if render_scale != 1. {
+                touch.position / render_scale
             } else {
                 touch.position
             };
@@ -643,10 +644,10 @@ impl Judge {
         }
     }
 
-    pub fn get_touches(scale: f32, low_resolution_mode: bool) -> Vec<Touch> {
+    pub fn get_touches(scale: f32, render_scale: f32) -> Vec<Touch> {
         TOUCHES.with(|it| {
             let guard = it.borrow();
-            let tr = Self::touch_transform(false, false, None, scale, 0., low_resolution_mode);
+            let tr = Self::touch_transform(false, false, None, scale, 0., render_scale);
             guard
                 .0
                 .iter()
@@ -744,7 +745,7 @@ impl Judge {
                 res.mirror_angle(),
                 res.config.chart_ratio,
                 angle,
-                res.config.low_resolution_mode,
+                res.config.render_scale_factor(),
             );
             touches
                 .into_iter()
@@ -1291,7 +1292,7 @@ impl Judge {
                     let base = note
                         .hit_fx_color
                         .now_opt()
-                        .unwrap_or_else(|| Note::hit_fx_color(res, true));
+                        .unwrap_or_else(|| Note::hit_fx_color(res, true, &note.kind));
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
                         None => base,
@@ -1303,7 +1304,7 @@ impl Judge {
                     let base = note
                         .hit_fx_color
                         .now_opt()
-                        .unwrap_or_else(|| Note::hit_fx_color(res, false));
+                        .unwrap_or_else(|| Note::hit_fx_color(res, false, &note.kind));
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
                         None => base,
@@ -1376,14 +1377,12 @@ impl Judge {
 
     fn auto_play_update(&mut self, res: &mut Resource, chart: &mut Chart) {
         let t = res.time - res.config.judge_offset;
-        let perfect_fx = Note::hit_fx_color(res, true);
-        let good_fx = Note::hit_fx_color(res, false);
-        let (judge_type, judge_type_hold, judge_time, fx_color) = if res.config.all_bad {
-            (Judgement::Bad, Judgement::Good, LIMIT_BAD, Color::new(0., 0., 0., 0.))
+        let (judge_type, judge_type_hold, judge_time) = if res.config.all_bad {
+            (Judgement::Bad, Judgement::Good, LIMIT_BAD)
         } else if res.config.all_good {
-            (Judgement::Good, Judgement::Good, LIMIT_GOOD, good_fx)
+            (Judgement::Good, Judgement::Good, LIMIT_GOOD)
         } else {
-            (Judgement::Perfect, Judgement::Perfect, 0., perfect_fx)
+            (Judgement::Perfect, Judgement::Perfect, 0.)
         };
         //let spd = res.config.speed;
         let mut judgements = Vec::new();
@@ -1471,7 +1470,8 @@ impl Judge {
                 NoteKind::Click => {
                     let base = match note.hit_fx_color.now_opt() {
                         Some(color) => color,
-                        None => fx_color,
+                        None if res.config.all_bad => Color::new(0., 0., 0., 0.),
+                        None => Note::hit_fx_color(res, !res.config.all_good, &note.kind),
                     };
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
@@ -1500,7 +1500,8 @@ impl Judge {
                 _ => {
                     let base = match note.hit_fx_color.now_opt() {
                         Some(color) => color,
-                        None => fx_color,
+                        None if res.config.all_bad => Color::new(0., 0., 0., 0.),
+                        None => Note::hit_fx_color(res, !res.config.all_good, &note.kind),
                     };
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),

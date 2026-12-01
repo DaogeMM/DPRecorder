@@ -608,6 +608,7 @@ impl Chart {
         if res.config.block_area_reveal {
             res.force_position_quads.borrow_mut().clear();
             res.note_noise_quads.borrow_mut().clear();
+            res.line_noise_quads.borrow_mut().clear();
             return;
         }
         // 「定轨谱面」「旋转式谱面」「扫线式谱面」与「陈列按键」都不画噪域：谱面被拍平到轨道、盘到
@@ -622,6 +623,7 @@ impl Chart {
         {
             res.force_position_quads.borrow_mut().clear();
             res.note_noise_quads.borrow_mut().clear();
+            res.line_noise_quads.borrow_mut().clear();
             return;
         }
         // 「强制定位」：**不理谱面自带的 `blockAreaList`**（谱面一条噪域都没有也照样生效），
@@ -655,10 +657,10 @@ impl Chart {
             super::block_area::render_native_block_areas(res, &[], &[], &[], time, flip_x, simplified, reuse, &self.blocked_touches);
             return;
         }
-        // 「噪域按键」自己也要能出画面：谱面一条噪域都没有、噪域总开关也关着时，这一趟仍要跑
-        //（方块列表全空，`render_all` 只画按键推出来的那些矩形）。
-        let noise_note = res.config.noise_note;
-        if !noise_note
+        // 「噪域按键」「噪域判定线」自己也要能出画面：谱面一条噪域都没有、噪域总开关也关着时，
+        // 这一趟仍要跑（方块列表全空，`render_all` 只画按键 / 判定线推出来的那些矩形）。
+        let noise_quads = res.config.noise_note || res.config.noise_line;
+        if !noise_quads
             && (res.config.pure_config_chart
                 || (!res.config.render_block_area && !res.config.simplified_block_area)
                 || (!force && self.block_areas.is_empty() && self.next_block_areas.is_empty()))

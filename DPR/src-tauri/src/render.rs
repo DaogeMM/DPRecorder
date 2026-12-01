@@ -104,6 +104,8 @@ impl Drop for TempPath {
 #[serde(rename_all = "camelCase", default)]
 pub struct RenderConfig {
     pub resolution: (u32, u32),
+    /// 渲染分辨率倍率：按比例降采样（0.25~1.0），1 = 原样；与「低分辨率模式」互斥时以 0.5 为准。
+    pub render_scale: f32,
     pub ending_length: f64,
     pub render_loading: bool,
     pub hires: bool,
@@ -172,6 +174,12 @@ pub struct RenderConfig {
     pub challenge_color: ChallengeModeColor,
     pub challenge_rank: u32,
     pub note_scale: f32,
+    /// 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见。
+    pub note_alpha: f32,
+    /// 长按条本体不透明度：只压暗条身，头尾端帽保持原样；曲线 / 扫线 / 旋转式长条整条一起变。
+    pub hold_body_alpha: f32,
+    /// 长按条宽度倍率：整条（条身、头尾与噪域方块）一起加宽。1 = 原样。
+    pub hold_width_scale: f32,
     //pub offset: f32,
     pub particle: bool,
     pub particle_square: bool,
@@ -181,6 +189,18 @@ pub struct RenderConfig {
     pub hit_fx_random_flip_chance: f32,
     /// 打击特效跟随按键旋转：开启时打击特效贴图跟着按键的判定线旋转角一起转
     pub hit_fx_follow_rotation: bool,
+    /// 打击特效大小倍率：叠在资源包与「Rr」的值之上。1 = 原样。
+    pub hit_fx_scale: f32,
+    /// 打击特效不透明度：乘在打击特效颜色的 alpha 上。1 = 原样，0 = 完全看不见。
+    pub hit_fx_alpha: f32,
+    /// 打击特效颜色 · TAP（`#RRGGBB`，留空 = 跟随资源包 / 「打击特效染色」）
+    pub hit_fx_color_tap: String,
+    /// 打击特效颜色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」）
+    pub hit_fx_color_drag: String,
+    /// 打击特效颜色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」）
+    pub hit_fx_color_hold: String,
+    /// 打击特效颜色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」）
+    pub hit_fx_color_flick: String,
     /// 「正弦轨迹」：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 `A · sin(ω t + φ)`
     pub note_bounce: bool,
     /// 「正弦轨迹」的 A：幅度，世界单位，1.0 = 屏幕半高
@@ -241,6 +261,13 @@ pub struct RenderConfig {
     pub render_note: bool,
     /// 「噪域按键」：按键本体改用噪域材质渲染（把每个按键的矩形交给噪域那一趟）。
     pub noise_note: bool,
+    /// 「噪域按键」的染色：把按键那块噪域方块按按键类型上色（Tap 蓝 / Drag 黄 / Flick 红 /
+    /// Hold 灰蓝），再乘上这颗按键自己的颜色。
+    pub noise_note_tint: bool,
+    /// 「噪域判定线」：判定线本体改用噪域材质渲染（把每条判定线的矩形交给噪域那一趟）。
+    pub noise_line: bool,
+    /// 「噪域判定线」的染色：把判定线那块噪域方块染成这条判定线自己的颜色。
+    pub noise_line_tint: bool,
     pub render_double_hint: bool,
     /// 待判按键：把最近一个将要判定的按键染成 `pending_note_color` 再画一遍，画在噪域之上。
     pub render_pending_note: bool,
@@ -528,7 +555,8 @@ pub struct RenderConfig {
     pub force_aspect_ratio: bool,
     /// 「折叠式入场」：按键的入场动画改成折叠式
     pub fold_animation: bool,
-    /// 「画面宽高比」：宽 ÷ 高（默认 16:9 ≈ 1.7777778）
+    /// 「画面宽高比」：宽 ÷ 高（默认 16:9 ≈ 1.7777778）。
+    /// `to_config()` 把它包成引擎的 `aspect_ratio: Some(..)`（覆盖谱面信息里的比例；`None` = 用谱面自己的）
     pub aspect_ratio: f32,
     /// 「音符统一缩放」
     pub note_uniform_scale: bool,
@@ -540,13 +568,18 @@ pub struct RenderConfig {
     pub hold_particle_interval_ratio: f32,
     /// 「判定线长度」（默认 6）
     pub line_length: f32,
+    /// 「判定线粗细倍率」：线段判定线的粗细倍数（1 = 原样）
+    pub line_thickness_scale: f32,
+    /// 「判定线不透明度」：判定线整体的 alpha 倍率（1 = 皮肤原样，0 = 不画）
+    pub line_alpha: f32,
     /// 「总分」（默认 1000000）
     pub score_total: u32,
     /// 「预览开始时间」（秒，默认 0）
     pub preview_start: f64,
     /// 「预览结束时间」（秒，默认 0 = 到谱面结尾）
     pub preview_end: f64,
-    /// 「谱面偏移」（**秒**，界面上按毫秒编辑，默认 0）；渲染时与谱面文件自身的偏移相加
+    /// 「谱面偏移」（**秒**，界面上按毫秒编辑，默认 0）；渲染时与谱面文件自身的偏移相加。
+    /// 只走谱面信息（`ChartInfo.offset`）通道，`to_config()` 不写进引擎配置 —— 否则引擎会把两边相加
     pub offset: f64,
 
     pub render_block_area: bool,
@@ -656,11 +689,49 @@ pub struct RenderConfig {
     pub block_area_spark: bool,
     pub block_area_noise_blotch: bool,
     pub block_area_displace_strength: f32,
+    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（默认 1.0 = 官方行为）
+    pub block_area_color_radius: f32,
+    /// 「背景混入」：填充里露出底下画面的比例（默认 0.667 = 官方行为，0 = 纯填充色）
+    pub block_area_fill_strength: f32,
     pub block_area_pixel_scale: f32,
     pub block_area_displace_speed: f32,
     pub block_area_noise_radius: f32,
     pub block_area_noise_smoothness: f32,
     pub block_area_edge_noise: f32,
+    /// 「边界不透明度」：噪域外圈描边的 alpha（默认 0.8 = 官方）
+    pub block_area_edge_opacity: f32,
+    /// 「边界颜色」：噪域描边的颜色；`None` = 官方描边色（跟着「噪域颜色」的色相走）
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
+    pub block_area_edge_color: Option<[f32; 3]>,
+    /// 「辉光强度」：描边外侧那圈辉光的强度（默认 0.8 = 官方）
+    pub block_area_glow_intensity: f32,
+    /// 「辉光颜色」：辉光的颜色；`None` = 官方辉光色
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
+    pub block_area_glow_color: Option<[f32; 3]>,
+    /// 「流光速度」：噪域表面那道光扫过的速度（默认 37.9 = 官方，0 = 关掉）
+    pub block_area_shine_speed: f32,
+    /// 「流光亮度」：流光叠在噪域上的亮度（默认 0.12 = 官方）
+    pub block_area_shine_brightness: f32,
+    /// 「未激活不透明度」：还没到生效时间的噪域块的 alpha（默认 0.4 = 官方）
+    pub block_area_disabled_opacity: f32,
+    /// 「取色模糊」：场景快照的模糊半径（单位快照纹素，默认 0 = 官方单点取色）
+    pub block_area_color_blur: f32,
+    /// 「噪点演化速度」：噪声图案本身的变化速度（默认 0.03 = 官方，0 = 静止）
+    pub block_area_noise_evo_speed: f32,
+    /// 「火花颜色」：火花点阵的颜色；`None` = 官方火花色
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
+    pub block_area_spark_color: Option<[f32; 3]>,
+    /// 「火花强度」：火花点阵的密度 / 亮度（默认 5.69 = 官方）
+    pub block_area_spark_opacity: f32,
+    /// 「火花抖动」：火花点阵沿噪声位移的幅度（默认 0.2 = 官方）
+    pub block_area_spark_hue_shift: f32,
+    /// 「火花位移」：火花采样噪声的缩放（默认 2.39 = 官方）
+    pub block_area_spark_displace: f32,
+    /// 「噪域色调」：噪域自身的染色；`None` = 官方红
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
+    pub block_area_noise_tint: Option<[f32; 3]>,
+    /// 「明暗对比」：填充里噪声阴影的浓度（默认 0.411 = 官方，0 = 纯色填充）
+    pub block_area_displace_blend: f32,
     pub direct_block_hollow: bool,
     /// 「噪域扭曲」：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度
     pub block_area_distort: bool,
@@ -839,371 +910,68 @@ impl RenderConfig {
         self.chart_mod_order.clear();
     }
 
+    /// `RenderConfig` 与引擎 `Config` 同名字段直接对拷，只有这几处键名不同。
+    const CONFIG_ALIASES: [(&str, &str); 6] = [
+        ("renderLoading", "enterAnimation"),
+        ("baoyingSp", "baoyingSpMode"),
+        ("jingluanSp", "jingluanSpMode"),
+        ("mopemopeSp", "mopemopeSpMode"),
+        ("messageSp", "messageSpMode"),
+        ("xuejiangSp", "xuejiangSpMode"),
+    ];
+
+    /// 只走**谱面信息**（`ChartInfo`）通道、不写进引擎配置的键。
+    ///
+    /// `offset` 在 dps 里是 `ChartInfo.offset`：`RenderView` / `BatchView` 的 `buildParams()` 会把它
+    /// 从配置覆盖进 `info`（见 `src/config/chartSide.ts`），而引擎的播放时间戳算的是
+    /// `chart.offset + info.offset + config.offset` —— 这里再写一份就会**叠加两次**。
+    const CONFIG_INFO_ONLY: [&str; 1] = ["offset"];
+
     pub fn to_config(&self) -> Config {
-        Config {
-            aggressive_chart: self.aggressive_chart,
-            aggressive_note: self.aggressive_note,
-            aggressive_particle: self.aggressive_particle,
-            challenge_color: self.challenge_color.clone(),
-            challenge_rank: self.challenge_rank,
-            enter_animation: self.render_loading,
-            fxaa: self.fxaa,
-            note_scale: self.note_scale,
-            //offset: self.offset,
-            particle: self.particle,
-            particle_square: self.particle_square,
-            hit_fx_random_flip: self.hit_fx_random_flip,
-            hit_fx_random_flip_chance: self.hit_fx_random_flip_chance,
-            hit_fx_follow_rotation: self.hit_fx_follow_rotation,
-            note_bounce: self.note_bounce,
-            note_bounce_amplitude: self.note_bounce_amplitude,
-            note_bounce_omega: self.note_bounce_omega,
-            note_bounce_phase: self.note_bounce_phase,
-            note_bounce_absolute: self.note_bounce_absolute,
-            player_name: self.player_name.clone(),
-            player_rks: self.player_rks,
-            sample_count: self.sample_count,
-            res_pack_path: self.res_pack_path.clone(),
-            speed: self.speed,
-            volume_music: self.volume_music,
-            volume_sfx: self.volume_sfx,
-            chart_debug_line: self.chart_debug_line,
-            chart_debug_line_fields: self.chart_debug_line_fields.clone(),
-            chart_debug_note: self.chart_debug_note,
-            chart_debug_note_fields: self.chart_debug_note_fields.clone(),
-            chart_debug_ui: self.chart_debug_ui,
-            chart_debug_ui_anchor_x: self.chart_debug_ui_anchor_x,
-            chart_debug_ui_anchor_y: self.chart_debug_ui_anchor_y,
-            chart_debug_ui_size: self.chart_debug_ui_size,
-            chart_debug_ui_alpha: self.chart_debug_ui_alpha,
-            chart_debug_ui_note_count: self.chart_debug_ui_note_count,
-            chart_debug_ui_tap: self.chart_debug_ui_tap,
-            chart_debug_ui_hold: self.chart_debug_ui_hold,
-            chart_debug_ui_flick: self.chart_debug_ui_flick,
-            chart_debug_ui_drag: self.chart_debug_ui_drag,
-            chart_debug_ui_bpm: self.chart_debug_ui_bpm,
-            chart_debug_ui_bpm_color: self.chart_debug_ui_bpm_color,
-            chart_debug_ui_bpm_text_offset: self.chart_debug_ui_bpm_text_offset,
-            chart_debug_ui_bpm_text_size: self.chart_debug_ui_bpm_text_size,
-            chart_ratio: self.chart_ratio,
-            effect_chart_input: self.effect_chart_input,
-            all_good: self.all_good,
-            all_bad: self.all_bad,
-            touch_sim: self.touch_sim,
-            touch_sim_width: self.touch_sim_width,
-            watermark: self.watermark.clone(),
-            notecolor: self.notecolor.clone(),
-            rr_hit_fx_color: self.rr_hit_fx_color.clone(),
-            rr_hit_fx_scale: self.rr_hit_fx_scale,
-            rr_hit_fx_speed: self.rr_hit_fx_speed,
-            hitcolor: self.hitcolor.clone(),
-            linecolor: self.linecolor.clone(),
-            roman: self.roman,
-            chinese: self.chinese,
-            combo: self.combo.clone(),
-            lvl: self.lvl,
-            diff: self.diff.clone(),
-            difficulty: self.difficulty.clone(),
-            judge_offset: self.judge_offset,
-
-            render_line: self.render_line,
-            render_line_extra: self.render_line_extra,
-            hide_notes_on_negative_line_alpha: self.hide_notes_on_negative_line_alpha,
-            render_note: self.render_note,
-            noise_note: self.noise_note,
-            render_double_hint: self.render_double_hint,
-            render_pending_note: self.render_pending_note,
-            pending_note_color: self.pending_note_color,
-            render_ui_pause: self.render_ui_pause,
-            render_ui_name: self.render_ui_name,
-            render_ui_level: self.render_ui_level,
-            render_ui_difficulty: self.render_ui_difficulty,
-            render_ui_score: self.render_ui_score,
-            render_ui_combo: self.render_ui_combo,
-            render_ui_bar: self.render_ui_bar,
-            render_ui_milthm: self.render_ui_milthm,
-            flip_chart: self.flip_chart,
-            flip_ui: self.flip_ui,
-            mirror_angle: self.mirror_angle,
-            baoying_sp_mode: self.baoying_sp,
-            baoying_sp_wow_height: self.baoying_sp_wow_height,
-            baoying_sp_wow_offset_x: self.baoying_sp_wow_offset_x,
-            baoying_sp_wow_offset_y: self.baoying_sp_wow_offset_y,
-            baoying_sp_title_height: self.baoying_sp_title_height,
-            baoying_sp_title_offset_x: self.baoying_sp_title_offset_x,
-            baoying_sp_title_offset_y: self.baoying_sp_title_offset_y,
-            baoying_sp_score_offset_x: self.baoying_sp_score_offset_x,
-            baoying_sp_score_offset_y: self.baoying_sp_score_offset_y,
-            baoying_sp_score_height: self.baoying_sp_score_height,
-            baoying_sp_score_gap: self.baoying_sp_score_gap,
-            baoying_sp_score_squeeze: self.baoying_sp_score_squeeze,
-            baoying_sp_combo_offset_x: self.baoying_sp_combo_offset_x,
-            baoying_sp_combo_offset_y: self.baoying_sp_combo_offset_y,
-            baoying_sp_combo_height: self.baoying_sp_combo_height,
-            baoying_sp_combo_gap: self.baoying_sp_combo_gap,
-            baoying_sp_combo_squeeze: self.baoying_sp_combo_squeeze,
-            baoying_sp_combo_label_height: self.baoying_sp_combo_label_height,
-            baoying_sp_combo_label_offset_x: self.baoying_sp_combo_label_offset_x,
-            baoying_sp_combo_label_offset: self.baoying_sp_combo_label_offset,
-            baoying_sp_diff_height: self.baoying_sp_diff_height,
-            baoying_sp_diff_gap_sp_lv: self.baoying_sp_diff_gap_sp_lv,
-            baoying_sp_diff_gap_lv_question: self.baoying_sp_diff_gap_lv_question,
-            baoying_sp_diff_squeeze: self.baoying_sp_diff_squeeze,
-            baoying_sp_diff_offset_x: self.baoying_sp_diff_offset_x,
-            baoying_sp_diff_offset_y: self.baoying_sp_diff_offset_y,
-            baoying_sp_digits_rtl: self.baoying_sp_digits_rtl,
-            baoying_sp_hit_fx_scale: self.baoying_sp_hit_fx_scale,
-            baoying_sp_hit_fx_rotate: self.baoying_sp_hit_fx_rotate,
-            baoying_sp_particle_count: self.baoying_sp_particle_count,
-            jingluan_sp_mode: self.jingluan_sp,
-            jingluan_sp_chan_height: self.jingluan_sp_chan_height,
-            jingluan_sp_chan_offset_y: self.jingluan_sp_chan_offset_y,
-            jingluan_sp_chan_fade_in: self.jingluan_sp_chan_fade_in,
-            jingluan_sp_chan_fade_out: self.jingluan_sp_chan_fade_out,
-            jingluan_sp_guang_height: self.jingluan_sp_guang_height,
-            jingluan_sp_guang_offset_y: self.jingluan_sp_guang_offset_y,
-            jingluan_sp_guang_fade_in: self.jingluan_sp_guang_fade_in,
-            jingluan_sp_guang_fade_out: self.jingluan_sp_guang_fade_out,
-            jingluan_sp_mopemope_height: self.jingluan_sp_mopemope_height,
-            jingluan_sp_mopemope_offset_y: self.jingluan_sp_mopemope_offset_y,
-            jingluan_sp_mopemope_fade_in: self.jingluan_sp_mopemope_fade_in,
-            jingluan_sp_mopemope_fade_out: self.jingluan_sp_mopemope_fade_out,
-            jingluan_sp_dim: self.jingluan_sp_dim,
-            qzkago_sp: self.qzkago_sp,
-            qzkago_sp_start: self.qzkago_sp_start,
-            qzkago_sp_white_in: self.qzkago_sp_white_in,
-            qzkago_sp_white_out: self.qzkago_sp_white_out,
-            clock_paradox_sp: self.clock_paradox_sp,
-            clock_paradox_sp_scale: self.clock_paradox_sp_scale,
-            clock_paradox_sp_offset_x: self.clock_paradox_sp_offset_x,
-            clock_paradox_sp_offset_y: self.clock_paradox_sp_offset_y,
-            clock_paradox_sp_flash1_on: self.clock_paradox_sp_flash1_on,
-            clock_paradox_sp_flash2_on: self.clock_paradox_sp_flash2_on,
-            clock_paradox_sp_flash3_on: self.clock_paradox_sp_flash3_on,
-            clock_paradox_sp_flash4_on: self.clock_paradox_sp_flash4_on,
-            clock_paradox_sp_flash1_fade: self.clock_paradox_sp_flash1_fade,
-            clock_paradox_sp_flash2_fade: self.clock_paradox_sp_flash2_fade,
-            clock_paradox_sp_flash3_fade: self.clock_paradox_sp_flash3_fade,
-            clock_paradox_sp_flash4_fade: self.clock_paradox_sp_flash4_fade,
-            mopemope_sp_mode: self.mopemope_sp,
-            rr_sp: self.rr_sp,
-            mopemope_sp_color_a: self.mopemope_sp_color_a,
-            mopemope_sp_color_b: self.mopemope_sp_color_b,
-            message_sp_mode: self.message_sp,
-            message_timeline: self.message_timeline,
-            message_time_offset: self.message_time_offset,
-            message_bg_hide_time: self.message_bg_hide_time,
-            message_pass_kaleido: self.message_pass_kaleido,
-            message_pass_vignette: self.message_pass_vignette,
-            message_pass_glitch: self.message_pass_glitch,
-            message_pass_band: self.message_pass_band,
-            message_pass_lens: self.message_pass_lens,
-            message_pass_esc: self.message_pass_esc,
-            message_pass_bloom: self.message_pass_bloom,
-            message_pass_particles: self.message_pass_particles,
-            message_vignette_smoothness: self.message_vignette_smoothness,
-            message_vignette_radius: self.message_vignette_radius,
-            message_vignette_darkness: self.message_vignette_darkness,
-            message_vignette_noise: self.message_vignette_noise,
-            message_vignette_line: self.message_vignette_line,
-            message_vignette_strength: self.message_vignette_strength,
-            message_lens_size: self.message_lens_size,
-            message_lens_convergence: self.message_lens_convergence,
-            message_lens_edge: self.message_lens_edge,
-            message_lens_aspect: self.message_lens_aspect,
-            message_glitch_range: self.message_glitch_range,
-            message_glitch_strength: self.message_glitch_strength,
-            message_band_width: self.message_band_width,
-            message_band_smoothness: self.message_band_smoothness,
-            message_band_brightness: self.message_band_brightness,
-            message_band_vertical: self.message_band_vertical,
-            message_kaleido_mix: self.message_kaleido_mix,
-            message_kaleido_strength: self.message_kaleido_strength,
-            message_kaleido_contrast: self.message_kaleido_contrast,
-            message_kaleido_saturation: self.message_kaleido_saturation,
-            message_kaleido_hue: self.message_kaleido_hue,
-            message_kaleido_center: self.message_kaleido_center,
-            message_kaleido_smoothness: self.message_kaleido_smoothness,
-            message_exposure: self.message_exposure,
-            message_saturation: self.message_saturation,
-            message_contrast: self.message_contrast,
-            message_bloom_brightness: self.message_bloom_brightness,
-            message_bloom_strength: self.message_bloom_strength,
-            message_bloom_intensity: self.message_bloom_intensity,
-            message_bloom_threshold: self.message_bloom_threshold,
-            message_bloom_radius: self.message_bloom_radius,
-            message_particle_start: self.message_particle_start,
-            message_particle_lifetime: self.message_particle_lifetime,
-            message_particle_count: self.message_particle_count,
-            message_particle_size: self.message_particle_size,
-            message_particle_speed: self.message_particle_speed,
-            message_particle_hide_y: self.message_particle_hide_y,
-            message_particle_hide_smoothness: self.message_particle_hide_smoothness,
-            message_particle_glow: self.message_particle_glow,
-            message_particle_opacity: self.message_particle_opacity,
-            xuejiang_sp_mode: self.xuejiang_sp,
-            xuejiang_sp_fake_notes: self.xuejiang_sp_fake_notes,
-            xuejiang_sp_fake_bar_seconds: self.xuejiang_sp_fake_bar_seconds,
-            xuejiang_sp_burst_combo: self.xuejiang_sp_burst_combo,
-            xuejiang_sp_roll_scale: self.xuejiang_sp_roll_scale,
-            xuejiang_sp_diff_fake: self.xuejiang_sp_diff_fake.clone(),
-            xuejiang_sp_diff_real: self.xuejiang_sp_diff_real.clone(),
-            xuejiang_sp_volume_percentile: self.xuejiang_sp_volume_percentile,
-            xuejiang_sp_volume_gamma: self.xuejiang_sp_volume_gamma,
-            xuejiang_sp_volume_smooth: self.xuejiang_sp_volume_smooth,
-            xuejiang_sp_face_hit_start: self.xuejiang_sp_face_hit_start,
-            xuejiang_sp_face_period: self.xuejiang_sp_face_period,
-            xuejiang_sp_face_rounds: self.xuejiang_sp_face_rounds,
-            xuejiang_sp_face_lead_show: self.xuejiang_sp_face_lead_show,
-            xuejiang_sp_face_lead_roll: self.xuejiang_sp_face_lead_roll,
-            xuejiang_sp_face_text_show: self.xuejiang_sp_face_text_show.clone(),
-            xuejiang_sp_face_text_roll: self.xuejiang_sp_face_text_roll.clone(),
-            xuejiang_sp_face_text_hit: self.xuejiang_sp_face_text_hit.clone(),
-            render_bg: self.render_bg,
-            render_bg_dim: self.render_bg_dim,
-            solid_bg: self.solid_bg,
-            render_block_area: self.render_block_area,
-            simplified_block_area: self.simplified_block_area,
-            block_area_hover: self.block_area_hover,
-            block_area_hover_radius: self.block_area_hover_radius,
-            simplified_block_area_text: self.simplified_block_area_text,
-            block_area_reuse: self.block_area_reuse,
-            block_area_force_position: self.block_area_force_position,
-            block_area_force_height: self.block_area_force_height,
-            block_area_force_width: self.block_area_force_width,
-            block_area_force_show: self.block_area_force_show,
-            block_area_force_time: self.block_area_force_time,
-            block_area_force_delay: self.block_area_force_delay,
-            block_area_force_invert: self.block_area_force_invert,
-            block_area_force_keep_noise: self.block_area_force_keep_noise,
-            block_area_lava: self.block_area_lava,
-            water_screen: self.water_screen,
-            water_opacity: self.water_opacity,
-            water_flow_speed: self.water_flow_speed,
-            water_cell_scale: self.water_cell_scale,
-            water_hp: self.water_hp,
-            water_drown_delay: self.water_drown_delay,
-            water_damage: self.water_damage,
-            water_damage_interval: self.water_damage_interval,
-            water_death_time: self.water_death_time,
-            water_death_particles: self.water_death_particles,
-            water_sfx_volume: self.water_sfx_volume,
-            water_sfx_max: self.water_sfx_max,
-            lava_fall: self.lava_fall,
-            lava_opacity: self.lava_opacity,
-            lava_flow_speed: self.lava_flow_speed,
-            lava_blob_size: self.lava_blob_size,
-            lava_length: self.lava_length,
-            lava_hp: self.lava_hp,
-            lava_burn_delay: self.lava_burn_delay,
-            lava_damage: self.lava_damage,
-            lava_damage_interval: self.lava_damage_interval,
-            lava_death_time: self.lava_death_time,
-            lava_death_particles: self.lava_death_particles,
-            lava_sfx_volume: self.lava_sfx_volume,
-            lava_sfx_max: self.lava_sfx_max,
-            block_area_color: self.block_area_color,
-            block_area_normal_color: self.block_area_normal_color,
-            simplified_block_area_text_color: self.simplified_block_area_text_color,
-            simplified_block_area_text_pale_color: self.simplified_block_area_text_pale_color,
-            block_area_alpha: self.block_area_alpha,
-            block_area_reveal: self.block_area_reveal,
-            block_area_reveal_cutouts: self.block_area_reveal_cutouts,
-            block_area_reveal_outline: self.block_area_reveal_outline,
-            block_area_reveal_alpha: self.block_area_reveal_alpha,
-            block_area_swap_activation: self.block_area_swap_activation,
-            block_area_draw_on_top: self.block_area_draw_on_top,
-            block_area_ignore_skin: self.block_area_ignore_skin,
-            block_area_density: self.block_area_density,
-            block_area_spark: self.block_area_spark,
-            block_area_noise_blotch: self.block_area_noise_blotch,
-            block_area_displace_strength: self.block_area_displace_strength,
-            block_area_pixel_scale: self.block_area_pixel_scale,
-        block_area_displace_speed: self.block_area_displace_speed,
-        block_area_noise_radius: self.block_area_noise_radius,
-        block_area_noise_smoothness: self.block_area_noise_smoothness,
-        block_area_edge_noise: self.block_area_edge_noise,
-            direct_block_hollow: self.direct_block_hollow,
-            block_area_distort: self.block_area_distort,
-            render_judge_range: self.render_judge_range,
-            judge_range_width: self.judge_range_width,
-            judge_range_width_flick: self.judge_range_width_flick,
-            judge_range_length: self.judge_range_length,
-            judge_range_time: self.judge_range_time,
-            judge_range_fade_time: self.judge_range_fade_time,
-            judge_range_alpha: self.judge_range_alpha,
-            judge_range_color: self.judge_range_color,
-            judge_range_noise_occlusion: self.judge_range_noise_occlusion,
-            preserve_framebuffer: self.preserve_framebuffer,
-            render_extra: self.render_extra,
-            pure_config_chart: self.pure_config_chart,
-            pure_config_chart_line_y: self.pure_config_chart_line_y,
-            pure_config_chart_speed: self.pure_config_chart_speed,
-            pure_config_chart_side_lines: self.pure_config_chart_side_lines,
-            pure_config_chart_side_x: self.pure_config_chart_side_x,
-            pure_config_chart_angle: self.pure_config_chart_angle,
-            pure_config_chart_noise: self.pure_config_chart_noise,
-            pure_config_chart_noise_height: self.pure_config_chart_noise_height,
-            pure_config_chart_noise_width: self.pure_config_chart_noise_width,
-            pure_config_chart_noise_time: self.pure_config_chart_noise_time,
-            pure_config_chart_noise_delay: self.pure_config_chart_noise_delay,
-            fixed_lane_chart: self.fixed_lane_chart,
-            fixed_lane_gap: self.fixed_lane_gap,
-            fixed_lane_speed: self.fixed_lane_speed,
-            fixed_lane_line_y: self.fixed_lane_line_y,
-            fixed_lane_interval: self.fixed_lane_interval,
-            fixed_lane_hold_length: self.fixed_lane_hold_length,
-            fixed_lane_third: self.fixed_lane_third,
-            rotary_chart: self.rotary_chart,
-            rotary_chart_speed: self.rotary_chart_speed,
-            rotary_chart_radius: self.rotary_chart_radius,
-            rotary_chart_overlap: self.rotary_chart_overlap,
-            rotary_chart_offset: self.rotary_chart_offset,
-            rotary_chart_arc: self.rotary_chart_arc,
-            sweep_chart: self.sweep_chart,
-            sweep_chart_speed: self.sweep_chart_speed,
-            sweep_chart_safe: self.sweep_chart_safe,
-            sweep_chart_window: self.sweep_chart_window,
-            sweep_chart_fade: self.sweep_chart_fade,
-            sweep_chart_early_alpha: self.sweep_chart_early_alpha,
-            chart_mod_replace: self.chart_mod_replace,
-            chart_mod_replace_tap: self.chart_mod_replace_tap.clone(),
-            chart_mod_replace_drag: self.chart_mod_replace_drag.clone(),
-            chart_mod_replace_hold: self.chart_mod_replace_hold.clone(),
-            chart_mod_replace_flick: self.chart_mod_replace_flick.clone(),
-            chart_mod_random: self.chart_mod_random,
-            chart_mod_random_speed: self.chart_mod_random_speed,
-            chart_mod_random_speed_min: self.chart_mod_random_speed_min,
-            chart_mod_random_speed_max: self.chart_mod_random_speed_max,
-            chart_mod_fixed_speed: self.chart_mod_fixed_speed,
-            chart_mod_fixed_speed_value: self.chart_mod_fixed_speed_value,
-            chart_mod_spread_hold: self.chart_mod_spread_hold,
-            chart_mod_spread_hold_note_type: self.chart_mod_spread_hold_note_type.clone(),
-            chart_mod_spread_hold_interval: self.chart_mod_spread_hold_interval,
-            chart_mod_extend_hold: self.chart_mod_extend_hold,
-            chart_mod_extend_hold_blank: self.chart_mod_extend_hold_blank,
-            chart_mod_copy: self.chart_mod_copy,
-            chart_mod_copy_times: self.chart_mod_copy_times,
-            chart_mod_copy_offset: self.chart_mod_copy_offset,
-            chart_mod_random_pos: self.chart_mod_random_pos,
-            chart_mod_random_pos_range: self.chart_mod_random_pos_range,
-            chart_mod_arrange: self.chart_mod_arrange,
-            chart_mod_arrange_gap: self.chart_mod_arrange_gap,
-            chart_mod_arrange_line_y: self.chart_mod_arrange_line_y,
-            chart_mod_arrange_speed: self.chart_mod_arrange_speed,
-            chart_mod_order: self.chart_mod_order.clone(),
-            chart_mod_hide: self.chart_mod_hide,
-            bg_blurriness: self.bg_blurriness,
-
-            max_particles: self.max_particles,
-            play_start_time: self.play_start_time,
-            play_end_time: self.play_end_time,
-
-            fade: self.fade,
-            alpha_tint: self.alpha_tint,
-            ..Default::default()
+        let mut value = serde_json::to_value(self).expect("渲染配置序列化");
+        let map = value.as_object_mut().expect("渲染配置是对象");
+        for (from, to) in Self::CONFIG_ALIASES {
+            if let Some(it) = map.remove(from) {
+                map.insert(to.to_string(), it);
+            }
         }
+        for key in Self::CONFIG_INFO_ONLY {
+            map.remove(key);
+        }
+        // 颜色在 `RenderConfig` 里序列化成 `#RRGGBB`，引擎要的是 `[r, g, b]`；直接取内存里的
+        // 三分量，别绕十六进制（8 位量化会把默认值的小数改掉）
+        for (key, rgb) in [
+            ("pendingNoteColor", self.pending_note_color),
+            ("mopemopeSpColorA", self.mopemope_sp_color_a),
+            ("mopemopeSpColorB", self.mopemope_sp_color_b),
+            ("blockAreaColor", self.block_area_color),
+            ("blockAreaNormalColor", self.block_area_normal_color),
+            ("simplifiedBlockAreaTextColor", self.simplified_block_area_text_color),
+            (
+                "simplifiedBlockAreaTextPaleColor",
+                self.simplified_block_area_text_pale_color,
+            ),
+            ("judgeRangeColor", self.judge_range_color),
+        ] {
+            map.insert(key.to_string(), serde_json::to_value(rgb).expect("颜色序列化"));
+        }
+        map.insert(
+            "solidBg".to_string(),
+            serde_json::to_value(self.solid_bg).expect("颜色序列化"),
+        );
+        // 这四个是可空的噪域颜色：`None` 要原样传成 `null`（引擎拿它当「没设过」）
+        for (key, rgb) in [
+            ("blockAreaEdgeColor", self.block_area_edge_color),
+            ("blockAreaGlowColor", self.block_area_glow_color),
+            ("blockAreaSparkColor", self.block_area_spark_color),
+            ("blockAreaNoiseTint", self.block_area_noise_tint),
+        ] {
+            map.insert(key.to_string(), serde_json::to_value(rgb).expect("颜色序列化"));
+        }
+        // 同名字段类型一致；引擎侧的 `#[serde(default)]` 负责补上它独有的键
+        serde_json::from_value(value).expect("渲染配置转引擎配置")
     }
+
 }
 
 impl Default for RenderConfig {
@@ -1213,6 +981,7 @@ impl Default for RenderConfig {
         let base = dps::config::Config::default();
         Self {
             resolution: (1920, 1080),
+            render_scale: 1.0,
             ending_length: 0.0,
             render_loading: false,
             hires: false,
@@ -1233,11 +1002,20 @@ impl Default for RenderConfig {
             challenge_rank: 52,
             fxaa: false,
             note_scale: 1.0,
+            note_alpha: 1.0,
+            hold_body_alpha: 1.0,
+            hold_width_scale: 1.0,
             particle: true,
             particle_square: true,
             hit_fx_random_flip: false,
             hit_fx_random_flip_chance: 0.5,
             hit_fx_follow_rotation: false,
+            hit_fx_scale: 1.0,
+            hit_fx_alpha: 1.0,
+            hit_fx_color_tap: "".to_string(),
+            hit_fx_color_drag: "".to_string(),
+            hit_fx_color_hold: "".to_string(),
+            hit_fx_color_flick: "".to_string(),
             note_bounce: false,
             note_bounce_amplitude: 0.05,
             note_bounce_omega: 12.566,
@@ -1306,6 +1084,9 @@ impl Default for RenderConfig {
             hide_notes_on_negative_line_alpha: true,
             render_note: true,
             noise_note: false,
+            noise_note_tint: false,
+            noise_line: false,
+            noise_line_tint: false,
             render_double_hint: true,
             render_pending_note: false,
             pending_note_color: [1., 0.18, 0.18],
@@ -1470,6 +1251,8 @@ impl Default for RenderConfig {
             negative_length_hold: false,
             hold_particle_interval_ratio: 1.,
             line_length: 6.,
+            line_thickness_scale: 1.,
+            line_alpha: 1.,
             score_total: 1_000_000,
             preview_start: 0.,
             preview_end: 0.,
@@ -1530,11 +1313,28 @@ impl Default for RenderConfig {
             block_area_spark: true,
             block_area_noise_blotch: true,
             block_area_displace_strength: 0.15,
+            block_area_color_radius: 1.0,
+            block_area_fill_strength: 0.667,
             block_area_pixel_scale: 6.0,
             block_area_displace_speed: 1.5,
             block_area_noise_radius: 0.48,
             block_area_noise_smoothness: 1.0,
             block_area_edge_noise: 1.0,
+            block_area_edge_opacity: 0.8,
+            block_area_edge_color: Some([1., 0.33018857, 0.33018857]),
+            block_area_glow_intensity: 0.8,
+            block_area_glow_color: Some([1., 0.17924517, 0.17924517]),
+            block_area_shine_speed: 37.9,
+            block_area_shine_brightness: 0.12,
+            block_area_disabled_opacity: 0.4,
+            block_area_color_blur: 0.0,
+            block_area_noise_evo_speed: 0.03,
+            block_area_spark_color: Some([1., 0.28490567, 0.28490567]),
+            block_area_spark_opacity: 5.69,
+            block_area_spark_hue_shift: 0.2,
+            block_area_spark_displace: 2.39,
+            block_area_noise_tint: Some([1., 0., 0.]),
+            block_area_displace_blend: 0.411,
             direct_block_hollow: false,
             block_area_distort: true,
             // 判定范围：默认关闭（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
@@ -4297,10 +4097,180 @@ hitFxScale = 1.0
             Some(toml::Value::String(text)) if text.starts_with('#')
         ));
         for value in values.values().flat_map(|table| table.values()) {
+            // 颜色、文字键是字符串，只校验浮点
+            let toml::Value::Float(it) = value else { continue };
             assert!(
-                matches!(value, toml::Value::Float(it) if (*it * 1000.).round() / 1000. == *it),
+                (*it * 1000.).round() / 1000. == *it,
                 "浮点没收到三位小数：{value}"
             );
         }
+    }
+
+    /// `to_config()` 里手写了几百行映射，漏一个键就是「界面能改、渲染不认」而且不报错。
+    ///
+    /// 这里把每个键换成一个不同的值再映射一遍：引擎侧同名的键跟着变，才算真的透传。
+    /// 只比同名键 —— 分辨率、编码器这些渲染专有键引擎里本来就没有。
+    #[test]
+    fn to_config_passes_every_key() {
+        let base_config = RenderConfig::default();
+        let base_engine = serde_json::to_value(base_config.to_config()).expect("引擎配置序列化");
+        let base_self = serde_json::to_value(&base_config).expect("渲染配置序列化");
+        let base_self = base_self.as_object().expect("渲染配置是对象");
+        // `offset` 只走谱面信息（`ChartInfo.offset`）：`RenderView` 的 `buildParams()` 会把它覆盖进 `info`，
+        // 引擎再加 `config.offset` 就叠两次（见 `CONFIG_INFO_ONLY` 的注释），所以这里只留它一个。
+        const NOT_WIRED: &[&str] = &["offset"];
+        let mut dead = Vec::new();
+        let mut untested = Vec::new();
+        for (key, value) in base_self {
+            let Some(engine_base) = base_engine.get(key.as_str()) else { continue };
+            let mut tested = false;
+            let mut passed = false;
+            for bumped in perturb(value) {
+                let mut raw = serde_json::Value::Object(base_self.clone());
+                raw[key.as_str()] = bumped;
+                let Ok(rc) = serde_json::from_value::<RenderConfig>(raw) else { continue };
+                tested = true;
+                let engine = serde_json::to_value(rc.to_config()).expect("引擎配置序列化");
+                if engine.get(key.as_str()) != Some(engine_base) {
+                    passed = true;
+                    break;
+                }
+            }
+            if !passed {
+                if tested {
+                    dead.push(key.clone());
+                } else {
+                    untested.push(key.clone());
+                }
+            }
+        }
+        dead.retain(|key| !NOT_WIRED.contains(&key.as_str()));
+        assert!(dead.is_empty(), "这些键没有传进 dps::config::Config：{dead:?}");
+        // 枚举词、色号这类「随便改就反序列化失败」的键不该占多数，否则这条测试就形同虚设
+        assert!(
+            untested.len() * 4 < base_self.len(),
+            "太多键没法验证（{} / {}）：{untested:?}",
+            untested.len(),
+            base_self.len()
+        );
+    }
+
+    /// 给一个 JSON 值找几个「不同且大概率合法」的取值；反序列化失败的由调用方跳过。
+    fn perturb(value: &serde_json::Value) -> Vec<serde_json::Value> {        use serde_json::Value;
+        match value {
+            Value::Bool(it) => vec![Value::Bool(!it)],
+            Value::Number(it) => {
+                let mut out = Vec::new();
+                if let Some(n) = it.as_i64() {
+                    out.push(Value::from(n + 7));
+                    out.push(Value::from(n / 2));
+                }
+                if it.as_f64().is_some() {
+                    out.push(Value::from(it.as_f64().unwrap() * 0.5 + 0.125));
+                    out.push(Value::from(it.as_f64().unwrap() + 0.75));
+                }
+                out
+            }
+            Value::String(it) => vec![Value::String(format!("{it}x")), Value::String(String::new())],
+            Value::Array(items) => {
+                let mut out = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    for bumped in perturb(item) {
+                        let mut next = items.clone();
+                        next[index] = bumped;
+                        out.push(Value::Array(next));
+                    }
+                }
+                out
+            }
+            Value::Null => vec![Value::String("x".into())],
+            Value::Object(_) => Vec::new(),
+        }
+    }
+
+    /// `config.toml` 是 CLI 的默认值表：缺键会自动回退到 `Default`，但写旧/写错的值不会自己修。
+    #[test]
+    fn cli_config_toml_matches_default() {
+        let parsed: RenderConfig =
+            toml::from_str(include_str!("../config.toml")).expect("config.toml 解析失败");
+        let parsed = serde_json::to_value(&parsed).expect("序列化");
+        let default = serde_json::to_value(RenderConfig::default()).expect("序列化");
+        let mut diff = Vec::new();
+        // CLI 渲染有意与界面默认不同：压掉加载画面、默认开激进谱面
+        const CLI_ONLY: &[&str] = &["aggressiveChart", "renderLoading"];
+        for (key, value) in parsed.as_object().expect("对象") {
+            if let Some(want) = default.get(key) {
+                if want != value && !CLI_ONLY.contains(&key.as_str()) {
+                    diff.push(format!("{key}: 文件里是 {value}，Default 是 {want}"));
+                }
+            }
+        }
+        assert!(
+            diff.is_empty(),
+            "config.toml 与 RenderConfig::default() 不一致：\n{}",
+            diff.join("\n")
+        );
+    }
+
+    /// 引擎 `Config` 新增字段而 `RenderConfig` 没有对应键时，界面上永远改不到它。
+    /// 引擎内部用、不打算露给用户的键写进白名单。
+    #[test]
+    fn engine_keys_are_all_reachable() {
+        const ALLOWED: &[&str] = &[
+            // 播放器 / 交互：DPR 不模拟这些
+            "audioBufferSize",
+            "autoplay",
+            "doubleClickToPause",
+            "enterAnimation",
+            "fullscreenMode",
+            "interactive",
+            "lowResolutionMode",
+            "mods",
+            "mpAddress",
+            "mpEnabled",
+            "offlineMode",
+            "rotationMode",
+            "showAcc",
+            "touchDebug",
+            "volumeBgm",
+            // 演出：由 assets/chart-animation.toml 经 chart_animation_values 注入
+            "baoyingSpMode",
+            "jingluanSpMode",
+            "messageSpMode",
+            "mopemopeSpMode",
+            "xuejiangSpMode",
+            // 判定偏移：DPR 用界面自己的 judge_offset
+            "adjust_time_new",
+        ];
+        let engine = serde_json::to_value(dps::config::Config::default()).expect("引擎配置序列化");
+        let dpr = serde_json::to_value(RenderConfig::default()).expect("渲染配置序列化");
+        let engine = engine.as_object().expect("对象");
+        let dpr = dpr.as_object().expect("对象");
+        let missing: Vec<&str> = engine
+            .keys()
+            .map(String::as_str)
+            .filter(|key| !dpr.contains_key(*key) && !ALLOWED.contains(key))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "这些引擎参数没有对应的渲染配置：{missing:?}"
+        );
+    }
+
+    /// 前端只存一份默认值：`DPR/src/config/defaults.json`，由这里从 `Default` 生成。
+    /// 改了默认值后跑 `DPR_WRITE_DEFAULTS=1 cargo test -p dpr defaults_json_matches_rust_default` 重写。
+    #[test]
+    fn defaults_json_matches_rust_default() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/config/defaults.json");
+        let current = serde_json::to_string_pretty(&RenderConfig::default()).expect("序列化") + "\n";
+        if std::env::var("DPR_WRITE_DEFAULTS").is_ok() {
+            std::fs::write(path, current).expect("写 defaults.json");
+            return;
+        }
+        let saved = std::fs::read_to_string(path).expect("读 defaults.json");
+        assert_eq!(
+            saved, current,
+            "defaults.json 与 RenderConfig::default() 不一致，跑 DPR_WRITE_DEFAULTS=1 cargo test 重新生成"
+        );
     }
 }

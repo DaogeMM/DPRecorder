@@ -1294,7 +1294,7 @@ impl GameScene {
             && !tm.paused()
             && self.pause_rewind.time.is_none()
             && matches!(self.state, State::Playing)
-            && Judge::get_touches(res.config.chart_ratio, res.config.low_resolution_mode).iter().any(|touch| {
+            && Judge::get_touches(res.config.chart_ratio, res.config.render_scale_factor()).iter().any(|touch| {
                 touch.phase == TouchPhase::Started && {
                     let p = touch.position;
                     let p = Point::new(p.x * screen_aspect, p.y * screen_aspect);
@@ -1744,7 +1744,7 @@ impl GameScene {
                     (Point::new(ix1 + UI_ICON_W_RETRY / 2., UI_ROW_Y), 0),
                     (Point::new(ix2 + UI_ICON_W_RESUME / 2., UI_ROW_Y), 1),
                 ];
-                for touch in Judge::get_touches(1.0, res.config.low_resolution_mode) {
+                for touch in Judge::get_touches(1.0, res.config.render_scale_factor()) {
                     if touch.phase != TouchPhase::Started {
                         continue;
                     }
@@ -1858,7 +1858,7 @@ impl GameScene {
                             UI_SPEED_TRACK_W + UI_SPEED_KNOB_R * 2.,
                             UI_SPEED_KNOB_R * 2.,
                         ));
-                        self.exercise_press = Judge::get_touches(1.0, self.res.config.low_resolution_mode)
+                        self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                             .iter()
                             .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                             .map(|it| (2, it.id));
@@ -1891,7 +1891,7 @@ impl GameScene {
                 );
                 if self.exercise_press.is_none() {
                     let r = ui.rect_to_global(Rect::new(st - grab, -eh, grab * 2., eh * 2.));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.low_resolution_mode)
+                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (-1, it.id));
@@ -1907,7 +1907,7 @@ impl GameScene {
                 );
                 if self.exercise_press.is_none() {
                     let r = ui.rect_to_global(Rect::new(en - grab, -eh, grab * 2., eh * 2.));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.low_resolution_mode)
+                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (1, it.id));
@@ -1916,7 +1916,7 @@ impl GameScene {
                 ui.fill_rect(Rect::new(cur - 0.004, -eh, 0.008, eh * 2.), Color::new(1., 1., 1., 1.));
                 if self.exercise_press.is_none() {
                     let r = ui.rect_to_global(Rect::new(cur - grab, -eh, grab * 2., eh * 2.));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.low_resolution_mode)
+                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (0, it.id));
@@ -1924,7 +1924,7 @@ impl GameScene {
                 // 整条进度条都能按：点哪跳哪（两端手柄已经先一步拦走拖范围的手势）。
                 if self.exercise_press.is_none() {
                     let r = ui.rect_to_global(Rect::new(-hw, -eh, hw * 2., eh * 2.));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.low_resolution_mode)
+                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (0, it.id));
@@ -1933,7 +1933,7 @@ impl GameScene {
                     self.exercise_press = None;
                 }
                 if let Some((ctrl, id)) = &self.exercise_press {
-                    if let Some(touch) = Judge::get_touches(1.0, self.res.config.low_resolution_mode).iter().rfind(|it| it.id == *id) {
+                    if let Some(touch) = Judge::get_touches(1.0, self.res.config.render_scale_factor()).iter().rfind(|it| it.id == *id) {
                         // ⚠️ 进度条整体被 `ui.dx(UI_PANEL_CX)` 平移过，而 `touch.position` 是屏幕坐标
                         // （`overlay_ui` 空间），这里必须先减掉平移量，否则算出来的时间会直接顶到值域
                         // 两端，看起来就像「进度条拉不动」。
@@ -2533,10 +2533,14 @@ impl Scene for GameScene {
         let msaa = res.config.sample_count > 1 && !trail;
 
         // camera setup
-        let ui_viewport = if res.config.low_resolution_mode {
-            (ui.viewport.0 / 2, ui.viewport.1 / 2, ui.viewport.2 / 2, ui.viewport.3 / 2)
-        } else {
-            ui.viewport
+        let ui_viewport = {
+            let render_scale = res.config.render_scale_factor();
+            if render_scale < 1. {
+                let scale = |v: i32| (v as f32 * render_scale).round() as i32;
+                (scale(ui.viewport.0), scale(ui.viewport.1), scale(ui.viewport.2), scale(ui.viewport.3))
+            } else {
+                ui.viewport
+            }
         };
         let vp = res.camera.viewport.unwrap_or(ui_viewport);
         // 拖影：准备一张离屏累积缓冲（按窗口那一块建，与 `chart_target` 同尺寸）。
@@ -2817,7 +2821,7 @@ impl Scene for GameScene {
                 self.tweak_offset(ui, Self::interactive(&self.res, &self.state), tm);
             }
             if self.res.config.touch_debug {
-                for touch in Judge::get_touches(1.0, self.res.config.low_resolution_mode) {
+                for touch in Judge::get_touches(1.0, self.res.config.render_scale_factor()) {
                     ui.fill_circle(touch.position.x, touch.position.y, 0.04, Color { a: 0.4, ..RED });
                 }
             }
@@ -2929,7 +2933,7 @@ impl Scene for GameScene {
                 || !self.res.no_effect
                 || self.res.has_noise_skin
                 || msaa
-                || self.res.config.low_resolution_mode)
+                || self.res.config.render_scale_factor() < 1.)
         {
             if let Some(target) = copy_target {
                 self.gl.flush();

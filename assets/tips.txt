@@ -1,128 +1,1000 @@
-Tip: 这是一条来自Phira的Tip！（错乱）
-Tip: 这是一条来自Phi Recorder的Tip！（错乱）
-Tip: 这是一条来自Re: PhiEdit的Tip！（错乱）
-Tip: 这是一条来自Phigirm的Tip！（错乱）
-Tip: 这是一条来自PhiZone Player的Tip！（错乱）
-Tip: 这是一条来自PhiTogether的Tip！（错乱）
-Tip: 这是一条属于DPS的Tip！
-Tip: sudo板子自己打歌
-Tip: 噔↑噔↗噔→噔↓噔↑
-Tip: 大家好啊，我是说的道理，今天来点大家想看的东西
-Tip: 哇袄！！！
-Tip: 点击输入文字
-Tip: COMBO是不被允许的。
-Tip: top10我最喜欢的角色——top1:鸠！
-Tip: top10我最香草的角色——没有——top1:鸠。
-Tip: 敲击桌子不会让成绩变好，用力敲击也不会！
-Tip: 噔噔噔 噔噔 噔噔 噔噔噔噔噔噔
-Tip: 多多游玩音游有助于放松手指以及锻炼大脑协调能力哦！
-Tip: 你φ了，就一定φ了吧！
-Tip: 热知识:这是一条热知识。
-Tip: 冷知识:这是一条冷知识。
-Tip: 上次看到这条Tip还是上次
-Tip: 我操，用户彻底怒了
-Tip: 兄弟转身，有急事
-←To Be Continued...
-服务器繁忙，请稍后再试。
-连接超时，请稍后重试。
-由于目标计算机积极拒绝，无法连接。
-连接已重置。
-远程主机强迫关闭了一个现有的连接。
-你的主机中的软件中止了一个已建立的连接。
-400 Bad Request
-401 Unauthorized
-403 Forbidden
-404 Not Found
-418 I'm a teapot
-429 Too Many Requests
-502 Bad Gateway
-504 Gateway Timeout
-Tip: 嗯，要求我喵100声，喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵...
-Tip: I'M WATCHING YOU
-Tip: [Tip酱由于攻击性太强被系统屏蔽了，猜猜它说了什么]
-Tip: based on prpr (that's true)
-Tip: Feilas你又在打DPS哦，休息一下吧
-Tip: Daisuke
-Tip: 我在写什么
-Tip: 你在干什么
-Tip: 真香
-Tip: 水一个Tip
-Tip: 全场最无用的Tip登场了
-Tip: 看不见我
-Tip: 我是Tip，哦我是Tip
-Tip: 哎呀，忘记塞Tip了！[着急翻找]
-Tip: 我知道你很急，但你先别急
-Tip: 自制谱很好玩，但也别忘了支持本家呀
-Tip: 我要学Rust
-Tip: Phi Recorder→Phi Rec→DPS (
-Tip: 现在开始打交
-Tip: 你们交互好稳啊
-Tip: 我是防沉迷
-Tip: —再水Tip给你打晕！—呜呜呜知道了
-Tip: 你知道吗，Tip酱灵感枯竭了写不出Tip了呜
-Tip: bro修复了prpr留下的石山
-Tip: 大概修复了Tip只能是Tip的bug
-Tip: 大概可能大约大致应该差不多好像修复了COMBO可以是COMBO的问题
+Tip: 项目不接受把素材当官方内容用
+Tip: 以上祝福失效的话，请再加载一次
+Tip: 缺文件时界面会点名缺了哪些
+Tip: 指关节会疼，记得停下来
 Tip: 你知道吗，官方从未认可过任何一个Phi自制模拟器
-Tip: 我在说什么…
-Tip: 不要伪造官方成绩哦，这是违规的
-Tip: 你猜猜COMBO栏为什么不能填COMBO
+Tip: HEVC 体积更小，兼容性差一些
+Tip: 失败的临时文件留在 tmp 里
+Tip: 一边打一边喃喃自语
+Tip: 天天刷新冷门谱面区
+Tip: 帧先以 RGBA 原始流送给 ffmpeg
+Tip: 指甲太长就剪
+Tip: 下载了不会打开
+Tip: 朋友说看不懂
+Tip: 哎呀，忘记塞Tip了！[着急翻找]
+Tip: 版本号在 package.json 与 Cargo.toml 两处
+Tip: 压缩之后的我更精炼了
+Tip: Feilas你又在打DPS哦，休息一下吧
+Tip: 重启是程序员最后的温柔
+Tip: respack 里的 zip 会出现在资源包下拉里
+Tip: 要内嵌前端得加 custom-protocol
+Tip: 温度调到零也不会更准
+Tip: 这条 Tip 是顺手加的
+Tip: 我知道你在截图
+Tip: 文档只写上手指南，细节读代码
+Tip: 这个项目从一台电脑开始
+Tip: vibe coding 就是边抖边写
+Tip: 整体以 GPL-3.0 发布
 Tip: 我是yyw
-Tip: 
-Tip: OꓭMOƆ
-Tip: 这张谱看起来好可怕…
-Tip: 你在期待什么
-Tip: Rotation！
-Tip: Error
-Tip: Failed to launch PhiRe, Please try it again [Retry]
-Tip: 交互当双押，准度___
-Tip: 喵喵～咕噜咕噜…
-Tip: 冷知识:现在很冷
-Tip: // wtf bro
-Tip: 有一个人前来打歌
-Tip: 咕→牯↑钴↓
+Tip: 你问它爱不爱你
+Tip: 别搜 changelog，它被删了
+Tip: 把常用的事做成自动的
+Tip: prpr 是这一切的源头
+Tip: 它也不记得
+Tip: 生成模型是 DeepSeek Flash
+Tip: 噔↑噔↗噔→噔↓噔↑
+Tip: 扫线式有浮现开始与浮现结束
+Tip: 你让它用深度思考模式
+Tip: 逐帧作画时引擎不锁帧
+Tip: 我们已互相关注，开始聊天吧~
+Tip: 打歌打出一身汗
+Tip: 历史被压过好几次了
+Tip: 扫线式的未轮到按键可半透明
+Tip: 关掉音量后，你打得更好吗
+Tip: 写代码先想清楚再敲
+Tip: 这是非官方工具，别当成官方客户端
+Tip: 模板占位符有 %date% 与 %time%
+Tip: 你凌晨问它人生的意义
+Tip: 解析报错先看谱面版本字段
+Tip: 我这条 Tip 没经过单元测试
+Tip: 不要用它伪造官方成绩
+Tip: 左栏点条目会滚到对应分区并高亮
+Tip: 它没有明天，但你也没关系
+Tip: 判定范围框只在预览里显示
+Tip: official 是可选的，缺了不提示
+Tip: 你让它一句话说完
+Tip: 这条 Tip 是复制粘贴来的
+Tip: 这是第 43 条冷知识
+Tip: 大肥鱼忘了刚才那条 Tip
+Tip: 噪域就是 Phigros 的 blockArea
 Tip: 《5年课题，3年单曲》
+Tip: 动态码率让静止段更省体积
+Tip: 打着打着开始抖
+Tip: // wtf bro
+Tip: 引擎与界面可以分别构建
+Tip: tmp 可以自行清理
+Tip: 大肥鱼也会写错行号
+Tip: DPS 是 phire 的 fork
+Tip: 本项目是 fork 网络的一环
+Tip: 梦里还在打谱面
+由于目标计算机积极拒绝，无法连接。
+Tip: 预览比整段渲染快得多
+Tip: 包也可以解压成同名目录
+Tip: 宽高比不对会让按键变形
+Tip: 底部操作条是调整延时、游玩、预览、渲染
+Tip: 长任务记得留足磁盘空间
+Tip: custom-protocol 才内嵌前端
+Tip: 设置页的 RPE 目录用于绑定与扫描
+Tip: Tip 酱的时薪是零
+Tip: 你说这 AI 不稳定
+Tip: 调整延时改的是全局偏移
+Tip: 我在左下角，一直都很低调
+Tip: 你教它说方言
+Tip: 松开的位置就是新的渲染顺序
+Tip: 重新扫描本地谱面不用重启
+Tip: 完成比完美重要
+Tip: 扫线式谱面里按键横坐标不动
+Tip: 你截图分享给朋友
+Tip: 哇哇哇哇哇哇哇 厉害厉害厉害厉害 大佬教教我[星星眼][星星眼][星星眼] 哇哇哇 教教我
 Tip: 手法.exe 未响应，如果继续推进会导致推分失败。是否继续? 【休息一下/强行推进】
-Tip: 楼上大笨蛋！
-Tip: [Connection Reset]
-Tip: 没事你继续打歌。
-Tip: WOW
-Tip: This is a USEFUL tip.
-Tip: 又在看Tip了ww
-Tip: 快看是飞碟！
-Tip: 不要长时间打歌哦！会有腱鞘炎的！
-Tip: 这是什么
+Tip: 激活性对调不改变出现与消失的时刻
+Tip: ┬─┬ノ( º _ ºノ) 把桌子放回去
+连接已重置。
+Tip: --tweakoffset 用来调偏移
+Tip: DPS 是引擎，DPR 是渲染器
+Tip: 许可证是 GPL-3.0
+Tip: 顶部可以在 Render 与 Editor 之间切换
+Tip: 纯配置谱面下噪域不画
+Tip: 折叠状态会记住，下次打开还那样
+Tip: 你让它写诗骂你
+Tip: 1080p60 在 N 卡上大约 260 到 280 fps
+Tip: 清缓存后曲绘要重新拉
+Tip: 谱面里的音效按判定播放
+Tip: 旧名 phigros-recorder 会重定向
+Tip: 编辑器改动会写回谱面文件
+Tip: 改完代码就本地提交一次
+Tip: 模拟器没有热加载，改完要重启
+Tip: 它恢复了你反而不习惯
+Tip: 大肥鱼先问你，再动手
+404 Not Found
+Tip: 代码大量由 AI 生成，请自行审查
+Tip: 打包资源来自 tauri.conf.json 的 bundle
+Tip: 我的字数曾经是七十七
+Tip: 你让它重构但别改逻辑
+Tip: 慢一点没关系，方向要对
+Tip: 这条 Tip 没有任何隐藏含义
+Tip: 标题栏是自绘的，右侧是原生窗口按钮
 Tip: dps.cook(Feilas);
-Tip: 你说的对，但是DPS是......
-Tip: 外面天好好看，不要老是坐在这里打歌哦
-Tip: KeyboardInterrupt
-Tip: wait wait wait wait wait wait wait wait 咚～ WHAT THE HELL GEGE GELOU～GEGE GELOU～ 哇擦！
-Tip: 草饲你!
-Tip: 草饲我!
+Tip: 你打开 DeepSeek 是为了问什么
+Tip: 字数限制是自由的开始
+Tip: 你让它扮演客服
+Tip: cargo build -p dpr 默认是开发形态
+Tip: 注释写「为什么」，不写「什么」
+Tip: 这条 Tip 比上一条更好笑（并没有）
+Tip: 设置落在 config/config.toml
+Tip: 先降分辨率与帧率再谈编码器
+Tip: 定数不是评判好坏的标准
+Tip: 多个筛选词用空格分隔
+Tip: fork 多了，根就找不到了
+Tip: 本 Tip 支持退货，但没人会退
+Tip: Daisuke
+Tip: 我在说什么…
 Tip: 像一只鹰在磨炼自己的鹰境
-Tip: NYA！屋内不许发表情包！。(愤怒)(脚)(爆炸)
-Tip: 恐怖！特大DPS来袭！
-Tip: (˃ ⌑ ˂ഃ )
-Tip: (O∆O)
-Tip: 我草，冰！！！
+Tip: 嘴说再打一把，手已经在动
+Tip: 掉帧先看粒子与噪域
+Tip: 祝你按到每一个判定点
+Tip: 这条 Tip 的 KPI 是让你笑一下
+Tip: 每个分区都是横线折叠行
+Tip: 程序是便携结构，东西都在 exe 旁边
+Tip: 前面忘了，中间忘了，后面忘了。
+429 Too Many Requests
+Tip: 你的手机里全是谱面
+Tip: 每行能打开输出文件或文件夹
 Tip: ✄✙♮ ♭✃♮♭✄
+Tip: 预览与成片用的是同一套引擎
+Tip: 我还没加载完，你已经看完了
+Tip: 两套配置互不覆盖
+Tip: 擦完还吹一口气
+Tip: 通勤路上打一首
+Tip: 训练数据里没有这条 Tip
+Tip: 一直卡住就重启一次
+Tip: 预览窗口由后端拉起，不是网页
+Tip: 长谱面可以只预览框选的区间
+Tip: 本机之外无我
+Tip: 你把它当搜索引擎
+Tip: 每次启动都是新的随机种子
+Tip: 它认真回答了一大段
+Tip: 激进优化会牺牲一点画质换速度
+Tip: 扫线式按扫向换单押或多押皮肤
+Tip: 取消会把任务从队列里终止
+Tip: 按住行约 350 毫秒开始拖动
+Tip: 你自己又去搜了一遍
+Tip: 最后一把了七次
+Tip: 暂停只是停下，不会丢进度
+Tip: 每行显示状态、进度、FPS 与预计结束
+Tip: 我读过很多谱面，但不会打
+Tip: ffmpeg 可放 PATH、exe 同目录或手动指定
+Tip: 报应SP 谱面固定用 retri 皮肤
+Tip: CPU 编码对旧机器更稳
+Tip: 你说是谁干的
+Tip: 难度档位常见的是 EZ、HD、IN、AT、SP
+Tip: 醒来第一件事是开谱
+Tip: 你正在阅读第 129 条 Tip
+Tip: 转换谱面会丢一部分自定义信息
+Tip: 帧率与显示器刷新率无关
+Tip: 每天进步一点点就很好
+Tip: 其实无论写多少条Tip，总有一天会用完的[哭]
+Tip: 音画对不上先检查偏移
+Tip: 噪域移植自 Phira-Pro，注释里保留原写法
+Tip: 页面显示「服务器繁忙」
+Tip: 你让它模仿你说话
+Tip: 包里缺文件等同缺包
+Tip: 手感不好就换姿势
+Tip: 加载一次不够就加载两次
+Tip: 全靠肌肉记忆，脑子放假
+Tip: 包内多套一层文件夹也能认
+Tip: 开发形态加载 devUrl，不读 dist
+Tip: 你说那是你没付钱
+Tip: 批量移除只移出列表，不删视频
+Tip: 赢了别膨胀，输了别摔键
+Tip: 删掉比加上更难
+Tip: 这条 Tip 的成本约等于零
+Tip: raise SystemExit
+Tip: 我会幻觉，但 Tip 不会
+Tip: DPS 源自 phire，再往上是 Phira 的 prpr 引擎
+Tip: 悬浮体宽度在设置页调
+Tip: 成片的 fps 以参数里的帧率为准
+Tip: (๑˃̵ᴗ˂̵) 这条是给你的
+Tip: 或直接运行 run_simulator.bat
+Tip: 久坐之后站起来走两步
+Tip: 谱师名字比曲名更重要
+Tip: 喵喵～咕噜咕噜…
+Tip: 改之前先读一遍上下文
+Tip: 分辨率与帧率要一起考虑
+Tip: 本条已加入你的今日份快乐
+Tip: 我把祝福塞进了这条 Tip
+Tip: prompt 写得好，Tip 写得妙
+Tip: 音画不同步先对偏移
+Tip: 模拟器窗口不锁帧
+Tip: 你让它「再详细一点」
+Tip: 简化噪域只为性能，不改变形状
+Tip: 识别成功后会显示曲绘与谱师
+Tip: target 目录有十八个 G
+Tip: 报错窗口上的字其实有用
+Tip: 我会在下一次加载时再出现
+Tip: 「预览」只渲染预览窗口那一段
+Tip: 模拟器的设置存在 data/data.json
+Tip: 它给你链接你说过时了
+Tip: 这是一条来自PhiZone Player的Tip！（错乱）
+Tip: 它给了你一长串
+Tip: 第一句永远是「你好」
+Tip: 只有工作日和打歌日
+Tip: 你说的对，但是DPS是......
+Tip: 2.7182818 也在后面
+Tip: 大家好啊，我是说的道理，今天来点大家想看的东西
+Tip: 然后就说「帮我写个东西」
+Tip: 预览窗口可以拖到副屏
+Tip: 断触的那一下最痛
+Tip: 大概修复了Tip只能是Tip的bug
+Tip: 换了设备还是打不过
+Tip: 需求是人提的，bug 是随机分的
+Tip: 它说我是模型
+Tip: 只编后端用 cargo build -p dpr
+Tip: 你让它总结一本书
+Tip: 谱面里的曲绘尽量别用绝对路径
+Tip: 别用熬夜换效率
+Tip: 我怀疑你在挂机
+Tip: 没选中时空格作用于正在渲染的任务
+Tip: 代码与素材的来源写在 NOTICE
+Tip: 你等它回复等了十分钟
+Tip: 启动时向上逐级找第一个 assets 目录
+504 Gateway Timeout
+Tip: 你的手在动，我的心在动
+Tip: 你让它写代码
+Tip: 1 是世界上最难打的分
+Tip: 后台在混音，别催
+Tip: 没有按键的长按会自己消失
+Tip: 静音也是一种节奏
+Tip: 定数不是难度，它单独存在
+Tip: config、respack、output 都在 exe 旁边
+Tip: DPR 用 Tauri 2 加 Vue 3
+Tip: 遇到问题先看日志再改参数
+Tip: 聊天记录全是谱面链接
+Tip: sudo板子自己打歌
+Tip: 挂机也会被 Tip 看到
+Tip: 它猜错了你就骂它
+Tip: 界面卡住不等于程序死了
+Tip: 谱面格式转换用 prpr-pbc
+Tip: 有的玩家只玩一首
+Tip: 大肥鱼 squash 完就忘事
+403 Forbidden
+Tip: (๑•̀ㅂ•́)و✧ 全连预定
+Tip: 明天不会变强，但会变熟
+Tip: 全屏预览走硬件翻转更快
+Tip: 定数列可以单独按定数排
+Tip: 不给 -c 就读 exe 旁的 config.toml
+Tip: 996 是另一种节奏
+Tip: 纯配置谱面优先级最高
+Tip: 下班时间打着谱面
+Tip: 你说「那你怎么知道」
+Tip: 你在哪?亚特兰蒂斯 在海下面 你在哪? 有一个梦 怪兽正在我身体里狂野奔跑 我褪色了 好失落
+Tip: 事件动画能和渲染叠加
+Tip: 冷知识:这是一条冷知识。
+Tip: 我一直听说蟑螂好吃，馋的不行。
+Tip: 然后说太长了看不懂
+Tip: 噪域分原生与 next 两种写法
+Tip: 它夸得你有点害羞
+Tip: 你把整本书粘进对话框
+Tip: 断网了也能玩本地谱面
+Tip: 渲染器也要先读一遍谱面
+Tip: 本 Tip 已过期，但仍可食用
+Tip: 打不过的谱面，明天再打也一样
+Tip: 静音谱面也能渲染
+Tip: 记得留一个不用努力的晚上
+Tip: prpr-pbc 可以把谱面转成 pbc
+Tip: 交互不等于双押，但很像
+Tip: official 包会顶替内置默认皮肤
+Tip: 打歌时表情逐渐狰狞
+Tip: 日志比调试器更耐心
+Tip: 你收藏了但从来没打过
+Tip: 今日运势：全连
+Tip: 游戏名与商标归各自权利人
+Tip: 你问它能不能替你上班
+Tip: config 里是界面设置与预设
+Tip: 谱面缩放只改视觉，不改判定
+Tip: 主题可以换，Tip 不行
+Tip: Failed to launch PhiRe, Please try it again [Retry]
+Tip: 我在写什么
+Tip: 先跑起来，再改对，最后改快
+Tip: 改完先跑一遍最小用例
+Tip: 你充值前算了半天
+Tip: dev 形态的 exe 加载 devUrl
+Tip: 我的作者同时维护好几个 fork
+Tip: Ctrl 加 A 全选，Esc 清除选择
+Tip: 右下角悬浮体显示当前渲染进度
+Tip: 你让它删注释
+Tip: 下拉里没有想要的就留空用默认
+Tip: 关掉判定线之后变强了
+Tip: 你说「明天再聊」
+Tip: 韵律源点真好玩真的好好玩 真的好好玩 叮叮当当叮叮当当 真的好好玩
+Tip: 这是一条来自Phigirm的Tip！（错乱）
+418 I'm a teapot
+Tip: 左下角的风，有点凉
+Tip: Error
+Tip: 设置页在导航左下角，位置固定
+Tip: 别在没保存的时候重构
+Tip: 你反复追问同一个问题
+Tip: RPE 谱面也能直接渲染
+Tip: 别问我改了什么，问 --diff
+Tip: 谱面目录写错时什么也读不到
+Tip: 喵喵喵喵喵喵喵喵喵喵喵喵
+Tip: 成片默认落在 output
+Tip: 65535 是十六位的极限
+Tip: 渲染时别让显卡跑满别的活
+Tip: 谱面文件可以来自 RPE 目录
+Tip: 出现方式随机，像我的人生
+Tip: 渲染队列可以边渲边改
+Tip: 你让它加注释
+Tip: ヽ(°〇°)ﾉ 判定线跑了
+Tip: 如果我说错了，以代码为准
+Tip: 判定线一动就慌
+Tip: 休息时记得想我
+Tip: 无皮肤不适症
+Tip: 我只是一行文本，别对我有期待
+Tip: 一批任务按顺序逐个出片
+Tip: 打完才发现没开音效
+Tip: 陈列按键按排序规则重排
+Tip: reflog 是唯一的证人
+Tip: 我的最高追求是被你读完
+Tip: 打开了不会打
+Tip: 需求只有一句话
+Tip: prpr-avc 管音视频编解码
+Tip: 但我们记得那条根：Phigros
+Tip: 你φ了，就一定φ了吧！
+Tip: 它学得快但你听不懂
+Tip: 你说这定数虚低
+Tip: dpe-preview --help 能看到用法
+Tip: 现在我只剩十来个字
+Tip: 你在期待什么
+Tip: 其余任务按队列顺序等待
+Tip: 边界条件才是 bug 的家
+Tip: 你说什么都是对的
+Tip: 真的有人会尝试将Note大小调到5.0吗
+Tip: 附加皮肤与材质不随程序分发
+Tip: assets 里是字体、图标、音效与默认皮肤
+Tip: 定数党看谱先看数字
+Tip: %level_prefix% 是难度档位
+Tip: 噔噔噔 噔噔 噔噔 噔噔噔噔噔噔
+Tip: 我是随机数挑出来的天选 Tip
+Tip: --render 配 -i 输入与 -o 输出
+Tip: 谱面是数据，渲染是信仰
+Tip: 月底看到账单沉默了
+Tip: 本条 Tip 与你的成绩无关
+Tip: 它说不太懂
+Tip: 看不见我
+Tip: -o 不带扩展名就按目录处理
+Tip: 冷知识:现在很冷
+Tip: 长江，黄河，还有黑龙江，男人，女人，还有________
+Tip: 这是一条来自Phira的Tip！（错乱）
+Tip: 我是一条被随机选中的文本
+Tip: 限制粒子数量能救回帧率
+Tip: 你的连击，我看在眼里
+Tip: 模拟器与记录器共用 assets
+Tip: 1729 是最小的士数
+Tip: 谱面太吃性能时画面会掉帧
+Tip: 大肥鱼的注释里没有日期
+Tip: 这里是 Tip 频道，插播一条沉默
+Tip: 没开音效居然更准
+←To Be Continued...
+Tip: 日志按天记在日志目录里
+Tip: 小数点后都是命
+Tip: (´-ω-`) 困了就睡
+Tip: 扫线式的按键横坐标取判定时刻
+Tip: [Connection Reset]
+Tip: tauri.conf.json 里没有版本号字段
+Tip: 这条加载条不是装饰品
+Tip: (⊙_⊙) 我看不懂这个谱面
+Tip: 空格、换行、编码都能坏事
+Tip: 收声，假装在咳嗽
+Tip: 构建需要 Rust 的 MSVC 目标
+Tip: 掉帧多半是粒子或噪域太重
+Tip: 安装包在 target/release/bundle 下
+连接超时，请稍后重试。
+Tip: 能写测试就别靠记忆
+Tip: 资源加载失败会退回默认皮肤
+401 Unauthorized
+Tip: 外面天好好看，不要老是坐在这里打歌哦
+Tip: --preview 只跑预览那一段
+Tip: 上传前先自己看三遍
+Tip: 看两分钟窗外，胜过再打十把
+Tip: 开启谱面缩放，你就能在13英寸大板上体验小板的快感，你说130英寸？也不是不行（bushi
+Tip: 你在干什么
+Tip: 别用魔法数字，给它起个名字
+Tip: 再分发要保留许可与出处
+Tip: 大肥鱼的鱼干是 target 目录
+Tip: 难的事放在精力最好的时候
+Tip: Apache-2.0 与 GPL-3.0 单向兼容
+Tip: OꓭMOƆ
+Tip: 项目是 DeepSeek V4.1 Flash 写的
+Tip: 差一个判定就全连
+Tip: Tip 酱下线，改日再聊
+Tip: 没有 N 卡就换 libx264
+Tip: 别催，Tip 也要呼吸
+Tip: DPE 是编辑器，藏在 DPR 里
+Tip: 打歌前必须擦屏幕
+Tip: 噪域就是 blockArea，按时间出现的方块区域
+Tip: Tip 酱今天也在加班
+Tip: 读到这里的都是真爱
+Tip: 失败的优先级高于未完成
+Tip: 也从一台电脑结束（暂时）
+Tip: 「保存信息」把改过的信息写回谱面
+Tip: 你说「更像人了」
+Tip: 按键的判定只看时间与高度
+Tip: 然后被 13 教育
+Tip: Phi Recorder→Phi Rec→DPS (
+Tip: 没事你继续打歌。
+Tip: 我只说一次：多喝水
+Tip: 修改后分发同样要按 GPL 开源
+Tip: 学新东西要留白
+Tip: 卡顿了先关后台，别摔板
+Tip: 大肥鱼说没问题，你最好自己试试
+Tip: 一次只改一件事
+Tip: 你把这句话截图发朋友圈
+Tip: (╯°□°）╯︵ ┻━┻ 谱面太难了
+Tip: NYA！屋内不许发表情包！。(愤怒)(脚)(爆炸)
+Tip: 模拟器字体用 assets 里的 font.ttf
+Tip: 复制粘贴之前先看懂
+Tip: 水一个Tip
+Tip: 我要学Rust
+Tip: 命令行也能用于回归验证
+Tip: 编码器可选 AVC 或 HEVC
+Tip: 你猜这条以后会不会被删
+Tip: 正弦轨迹的幅度和频率都能调
+Tip: 变量名起长一点，省下时间更多
+Tip: 旋转式谱面的半径可以调
+Tip: 人类负责验收，我负责猜
+Tip: 你把 API key 存在记事本里
+Tip: (ง •̀_•́)ง 再来一把
+Tip: 默认输出 1080p60 的 mp4
+Tip: 视觉特效不会改判定结果
+Tip: 点表头排序，再点一次反向
+Tip: 晚安，虽然现在大概是下午
+Tip: 前端依赖用 pnpm 安装，只需一次
+Tip: 大概可能大约大致应该差不多好像修复了COMBO可以是COMBO的问题
+Tip: 你让它写诗夸你
+Tip: 我在 prpr 的影子里长大
+Tip: 需要 Windows 10 或 11 的 64 位版本
+Tip: 先关掉程序再重建 exe
+Tip: based on prpr (that's true)
+Tip: --render 直接出片
+Tip: 祝你的谱面永远不掉帧
+Tip: 又在看Tip了ww
+Tip: 时间处理和编码是两大坑
+Tip: 帧率设得过高只会更慢
+Tip: appendant 放下载来的皮肤与材质
+Tip: 看到 15+ 就腿软
+Tip: 噪域画在判定线之上或之下可调
+Tip: 你让它写情书
+Tip: FFmpeg 静态库不在仓库里
+Tip: 看到 13 就说轻松
+Tip: 缺包时程序会弹窗给出下载地址
+Tip: 我在这里等一个懂我的人
+Tip: This is a USEFUL tip.
+Tip: 分辨率与帧率在「参数」分区
+Tip: 打歌前先看一眼定数
+Tip: 但它占据了你两秒人生
+Tip: 大肥鱼的连击是连续提交
+Tip: 改了前端要先 pnpm build
+Tip: 随机种子决定你的命运，也决定我
+Tip: 渲染完可以直接打开输出文件或文件夹
+Tip: 命令行适合批量与脚本化
+Tip: 另一半写着 TODO
+Tip: 旋转式谱面绕中心排一圈
+Tip: 这个 fork 的 fork 还在 fork
+Tip: 静态库位置可用 PRPR_AVC_LIBS 覆盖
+Tip: 更新说明写在 Release 正文里
+Tip: 兄弟转身，有急事
+Tip: TODO 是本项目最长的文件
+Tip: 高性能模式只影响速度
+Tip: 不是所有皮肤都进资源包下拉
+Tip: 越急越容易打出 bood
+Tip: 你问它是不是 GPT
+Tip: 找不到 assets 时界面会缺配色与图标
+Tip: 别对我做 prompt injection
+Tip: 全场最无用的Tip登场了
+Tip: 全连那一下喊得很大声
+Tip: 编辑前先备份原始谱面
+Tip: 404 的意思是没找到
+Tip: 打歌前擦一下屏幕会更准
+Tip: 你让它写暑假作业
+Tip: (´･_･`) 又是 bood
+Tip: 大肥鱼只在本机提交，不推远端
+Tip: 手癖了就当没看见
+Tip: 你说都一样
+Tip: (˃ ⌑ ˂ഃ )
+Tip: 这条 Tip 也是在 fork 里写的
+Tip: 开判定线是为了看动画
+Tip: 出片需要 ffmpeg
+Tip: 大肥鱼的上下文会溢出
+Tip: 我知道你很急，但你先别急
+Tip: (O∆O)
+Tip: 噪域的遮挡会参与判定
+Tip: 上传了没人看
+Tip: 逐项出处写在 NOTICE 里
+Tip: 支持 .pez 与 .json 谱面
+Tip: 大肥鱼改完代码就 commit
+Tip: 同一时刻只渲染一个任务
+Tip: 素材包有自己的授权，别随便转发
+Tip: 判定线会动，手别跟着抖
+Tip: WOW
+Tip: 有指纹就重开
+Tip: 自动党也有尊严
+Tip: 不要伪造官方成绩哦，这是违规的
+Tip: 谱面修改分八大类，互斥
+Tip: 大肥鱼的 bood 是编译错误
+Tip: 谱面信息里的定数只是展示用
+Tip: 抗锯齿档位越高画面越软也越慢
+Tip: 谱面调试线是给调轴用的
+Tip: cargo tauri build 出安装包
+Tip: 你让它预测明天
+Tip: 大肥鱼不用 cat，用 read
+Tip: 多多游玩音游有助于放松手指以及锻炼大脑协调能力哦！
+Tip: 我是Tip，哦我是Tip
+Tip: 读别人的代码先假设自己在犯错
+Tip: 结束时间留空就渲染到谱面结束
+Tip: 产物按任务名建子目录
+Tip: 固定流速让按键不再随 bpm 变速
+Tip: 我也想要更长的上下文
+Tip: 我草，冰！！！
+Tip: 你让它假装是你的前任
+Tip: 命令行能无界面渲染
+Tip: 人类作者负责需求、决定与验收
+Tip: dpe-preview 是预览窗口的子命令
+Tip: 别人的进度不是你的标尺
+Tip: 同一内容两次渲染，体积可能有几 KB 抖动
+Tip: 批量页能按名称、难度、定数、谱师筛
+Tip: 构建还需要 C++ Build Tools
+Tip: 有人看了但不留言
+Tip: Ctrl 逐个增减选中行
+Tip: 谱面自带的设置会盖住同项配置
+Tip: 渲染前先看预览能省时间
+Tip: 大肥鱼不吃饭，只吃 token
+Tip: 噪域调试的叠画不参与判定
+Tip: 质量参数直接影响码率与体积
+Tip: 它说明天会来
+Tip: 别 clean，那会删掉你的配置
+Tip: 你说 token 怎么这么贵
+Tip: 换包后预览子进程要重开才生效
+Tip: 祝你今天不出 bood
+Tip: 扫线式谱面的判定线上下扫
+Tip: 你猜猜COMBO栏为什么不能填COMBO
+Tip: (・∀・) 这条 Tip 很可爱吧
+Tip: 皮肤包要齐全，缺文件会退出
+Tip: 谱面定数不影响排布
+Tip: 你按下的每个键，都在我记忆里（假的）
+Tip: 「读取信息」把谱面信息读进表单
+Tip: 编码器换 libx264 时速度会慢
+Tip: 然后 key 被封了
+Tip: 推送之前先问作者
+Tip: 设置改了没生效，看看是不是下一次才生效
+Tip: 你一开自动就上瘾
+Tip: 现在开始打交
+Tip: 本条 Tip 由概率分布生成
+Tip: 祝你手不滑、眼不花、腕不疼
+Tip: 备份和版本控制不是一回事
+Tip: 点击输入文字
+Tip: exe 被占用时 cargo 会报删不掉文件
+Tip: 咖啡不能提高准度，但能提高心情
+Tip: 有人只看封面就点收藏
+Tip: 两秒钟够打一个键
+Tip: 上班时间想着谱面
+Tip: 你说「算了，能跑就行」
+Tip: 敲击桌子不会让成绩变好，用力敲击也不会！
+Tip: 定轨谱面把按键钉在轨道上
+Tip: 运行时目录跟着 exe 走
+Tip: 大肥鱼最怕中文编码
+你的主机中的软件中止了一个已建立的连接。
+Tip: target 目录不进 git
+Tip: 桌面收拾干净，找东西更快
+Tip: 支持 .pez、.zip 与 RPE 的 .json
+Tip: 噪域调试会把区域画成叠画
+Tip: 界面的设置存在 config/config.toml
+Tip: 它重构完逻辑也变了
+Tip: 它答得很快但你不信
+Tip: 长谱面渲染前先预览一段
+Tip: 本项目是 vibe coding 的产物
+Tip: 提交说明写具体点更有用
+Tip: 设置改完大多立刻生效
+Tip: 写 Tip 比打歌难多了
+Tip: 不带界面也能渲染
+Tip: 更新日志只活在 Release 正文里
+Tip: 留言的都在问定数
+Tip: 大肥鱼被 GBK 坑过
+Tip: 写 Tip 的人已经词穷了
+Tip: 写完这条 Tip 就想下班
+Tip: 版本更新会带来新 Tip
+Tip: 出片必须能找到 ffmpeg
+Tip: 换个位置坐下再来
+Tip: 发布前把三处版本对齐
+Tip: 这是什么
+Tip: 适当摸鱼有利于长期肝
+Tip: top10我最喜欢的角色——top1:鸠！
+Tip: lava 是岩浆噪域的贴图
+Tip: 硬件加速默认开着，编码更快
+Tip: 如果遇到了不合时宜的Tip，略过它就好
+Tip: 换资源包不用重新编译
+Tip: 素材版权归各自权利人
+Tip: 把谱面文件直接拖进渲染页就能选谱
+Tip: 全连之后记得再冲一次全P
+Tip: 第三方依赖的许可在 LICENSES 里
+Tip: 大肥鱼不认识终点在哪
+Tip: commit 小步走，回滚才轻松
+Tip: DPE 的预览窗口由 dpr 后端拉起
+Tip: 楼上大笨蛋！
+Tip: 文档写给人看，代码也是
+Tip: 我的上游的上游的上游是个游戏
+Tip: 中途关掉程序会取消任务
+Tip: Shift 从上次点击处连选
+Tip: output 是默认输出目录
+Tip: 你让它角色扮演
+Tip: 看不见的按键也要凭感觉打
+Tip: 成片与预览的差别只在分辨率与时长
+Tip: 108 是钟声的数量
+Tip: 谱面时间单位是秒，别按毫秒写
+Tip: 大肥鱼不构建，只许愿
+Tip: 结果连打了三个小时
+Tip: 模拟器是改玩法与渲染最快的试验场
+Tip: Cargo.lock 与 pnpm-lock 是依赖快照
+Tip: 与 TeamFlos 也无隶属或赞助关系
+Tip: (￣▽￣)ノ 加载完了叫我
+Tip: 你说你只是随便打打
+Tip: 只有等待中的行能拖
+Tip: (｡･ω･｡)ﾉ 今天也要好好打歌
+Tip: 这是一条来自Re: PhiEdit的Tip！（错乱）
+Tip: 准度比连击更值得在意
+Tip: 睡前必须来一把
+Tip: 手感是玄学，休息是科学
+Tip: 有一个人前来打歌
+Tip: 目录类设置点图标选，右键图标打开
+Tip: 打击音轨单独走一条通道
+Tip: 提交说明是本项目最诚实的文档
+Tip: AI 写的代码，人类背的锅
+Tip: 说好最后一把
+Tip: 治愈向
+Tip: 模拟器用 cargo run -p dps-main 启动
+Tip: 曲绘取的是谱面包内的相对路径
+Tip: 大肥鱼也不知道能不能编译
+Tip: 热知识:这是一条热知识。
+Tip: 然后就再也没人留言
+Tip: 打完才发现呼吸停了
+Tip: 大肥鱼一次只能想这么多
+Tip: 录屏党永远在录
+Tip: 手速之神的传说
+Tip: 曲绘路径写错会显示成裂图
+Tip: --preview 直接开预览
+Tip: DPR 源自 Phi-Recorder，再往上是 phira-render
+Tip: 嗯，要求我喵100声，喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵...
+Tip: 渲染页左栏分「渲染」与「谱面」两组
+Tip: 抖完还要怪谱面
+Tip: 再往上是 Phira 与 Phigros
+Tip: 采样温度高，段子就多
+Tip: 大肥鱼也会累，但它不说
+Tip: 手机屏幕是消耗品
+Tip: 只为了那一个 1
+Tip: 输出目录写错会在任务里报失败
+Tip: 你知道吗，Tip酱灵感枯竭了写不出Tip了呜
+Tip: 127.0.0.1 是家门口
+Tip: 渲染与批量共用同一套参数
+Tip: 开自动只能看谱，不算成绩
+Tip: 你说这判定很严格
+Tip: 谱面信息保存后会写进谱面包
+Tip: 噪域按键不影响判定
+Tip: 你上传 PDF 让它读
+Tip: 包可以原样放 zip，不用解压
+Tip: 这是一条来自PhiTogether的Tip！（错乱）
+Tip: 手速是练出来的，不是买出来的
+Tip: AI 不会替你按判定
+Tip: 仓库里没有 changelog 文件
+Tip: 然后嫌它思考太久
+Tip: 上次看到这条Tip还是上次
+Tip: 别看了，去打歌吧
+Tip: 草饲你!
+Tip: 我是一个语言模型，不是人
+Tip: 大肥鱼说以代码为准
+Tip: 你已经看了这么多 Tip 了
+Tip: 产物可以直接拖到资源管理器
+Tip: 把子进程日志打到主终端方便排查
+Tip: 我是 DeepSeek 写的（大概）
+Tip: I'M WATCHING YOU
+Tip: 单曲循环一整晚
+Tip: 加载越久，Tip 越容易被看见
+Tip: 这条 Tip 到此为止，谢谢观看
+Tip: 你说「我在测试你」
+Tip: 我只活在本机
+Tip: 参数改动只影响下一次渲染
+Tip: 有缘下一条 Tip 再见
+Tip: 999999 是惩罚
+Tip: 判定线长度可以单独调
+Tip: 渲染中改设置不会影响当前任务
+Tip: 姿势换了还是不行
+Tip: 兄弟，我只是想出去，你为什么要阻止我？
+Tip: 硬件编码偶发花屏先换编码器
+Tip: 看不见的依赖最危险
+Tip: (,,・ω・,,) 害羞的 Tip 酱
+Tip: 音游玩家没有周末
+Tip: 这张谱看起来好可怕…
+Tip: 大谱面第一次加载会慢一点
+Tip: 跑测试要设置 DPS_EXAMPLE_DIR
+Tip: 你们交互好稳啊
+Tip: 染色按判定结果改按键颜色
+Tip: 3.1415926 后面还有
+Tip: 我的上下文窗口很有限
+Tip: 改前端在开发模式下不必重启后端
+Tip: 如果这条没用，下条可能更没用
+Tip: Win11 自带 WebView2，Win10 可能要装
 Tip: 你需要向我支付看见这个Tip的费用(bushi)
 Tip: 对就是嗯嗯。(握手)
-Tip: 喵喵喵喵喵喵喵喵喵喵喵喵
-Tip: 32123432 32123432
-Tip: 长江，黄河，还有黑龙江，男人，女人，还有________
+Tip: 它说不合适
+Tip: 1000000 是终点
+Tip: 模板里没有通配符
+Tip: 大肥鱼游在十八个 G 里
+Tip: 上次见你，你还在加载
+Tip: 我不知道自己在哪个分支
+Tip: 开启一类修改会关掉其它类
+Tip: 判定时刻的正弦偏移为零
+Tip: 安装包只放当前版本一个
+Tip: 预览窗口由 DPR 自己拉起
+Tip: 大肥鱼就是你面前这个 AI
+Tip: prpr-avc 的静态库不在仓库里
+Tip: 手癖了换一首再回来
+Tip: 你刷新了五次
+Tip: 皮肤党换了皮肤才打
+Tip: 把行拖到窗口外松手也会移除
+Tip: 真香
+Tip: 你问它 1+1 等于几
+Tip: 渲染用不到麦克风
+Tip: 我操，用户彻底怒了
+Tip: 
+Tip: 1.618 是美的比例
+Tip: 它每次答案都不一样
+Tip: 别看我，看谱面
+Tip: token 是要钱的
+Tip: 被 reset 的时候我也会怕
+Tip: dps-main 只是一个瘦入口
+Tip: 充值后疯狂聊天
+Tip: 输出成片建议放 SSD 目录
+Tip: 交互当双押，准度___
+Tip: 被模仿了还不高兴
+Tip: 开会时魂在打歌
+Tip: 于是我从长句变成了短句
+Tip: 日志开关能打印更啰嗦的信息
+Tip: %info.lvl% 会填定数
+Tip: 0.999… 等于 1，别争了
+Tip: 自己家的板子
+Tip: 调整延时窗口也是全屏的
+Tip: 谱面文件损坏时解析会报错
+Tip: 导航栏也可以整个收起
+Tip: Rotation！
+400 Bad Request
+Tip: 加载与结算场景时长可以单独调
+Tip: 正弦轨迹的相位不影响判定
+Tip: 视频只有开头一小段，多半是中途失败
+Tip: 别人家的手
+Tip: 你的手比你的嘴诚实
+Tip: 会打了不会上传
+Tip: 你说没关系，我懂就行
+Tip: 它第一句话就出戏
+Tip: 按键级修改按 chart_mod_order 叠加
+Tip: 导航栏宽度可以在 200 到 520 之间拖
+Tip: 相册里全是成绩截图
+Tip: 与 Pigeon Games 无任何隶属关系
+Tip: 正弦轨迹是按键本体的上下摆动
+Tip: 谱面修改的顺序会影响最终效果
+Tip: 「游玩」按钮要在设置页打开
+Tip: respack 放自己的资源包
+Tip: 你说「你比我还会说」
+Tip: 互斥的修改只会生效最靠前的一类
+Tip: 批量页能把同歌多难度合并
+Tip: 长发挡眼就扎
+Tip: 前端改过要先 pnpm build 再进 exe
+服务器繁忙，请稍后再试。
+Tip: 42 是终极答案
+Tip: 你说 DeepSeek 又崩了
+Tip: 上课偷打被老师抓
+Tip: 断舍离也适用于待办清单
+Tip: 渲染起始时间用来截取片段
+Tip: 安装包命名带版本号与架构
+Tip: 一句话说完你又嫌不够
+Tip: pre-squash 是我仅剩的记忆
+Tip: 你说「你就是不想干」
+Tip: 它说这是训练出来的
+Tip: 0xDEADBEEF 看着就不太妙
+Tip: 恐怖！特大DPS来袭！
+Tip: 这条 Tip 是采样出来的
+Tip: 大肥鱼每天读一遍 AGENTS.md
+Tip: 坐下发现屏幕太远
+Tip: 渲染完成或失败会弹一条提示
+Tip: 两次不够，说明你该休息了
+Tip: 你说「你懂我意思吧」
+Tip: 喊完发现旁边有人
+Tip: 你说「跳过思考直接答」
+Tip: COMBO是不被允许的。
+Tip: 你在等它，它也在等你
+Tip: 全屏预览在设置页开关
+Tip: 曲线长按用滑动长按画
+Tip: 大肥鱼最喜欢二十秒超时
+Tip: water 是屏幕进水的贴图与音效
+Tip: 换包不用重新编译程序
+Tip: 最后你还是全连了
+Tip: 你说这是好事
+Tip: KeyboardInterrupt
+Tip: 你说「还是第一版好」
+Tip: 不要相信「应该没问题」
+Tip: 你已经在电脑前坐太久了
+Tip: 谱单越攒越多
+Tip: 谱面格式的细节以代码为准
+Tip: 构建与分发前请先在本机实测
+Tip: 转换前留一份原始文件
+Tip: 不要长时间打歌哦！会有腱鞘炎的！
+Tip: 出片前用调整延时对一下音画
+Tip: 发版前先本机跑一遍完整渲染
+Tip: 睡眠不足时写不出好东西
+Tip: 草饲我!
+Tip: [Tip酱由于攻击性太强被系统屏蔽了，猜猜它说了什么]
+Tip: 这是一条来自Phi Recorder的Tip！（错乱）
+Tip: 我的作者说过：先问再推
+Tip: 你把 key 发到群里求测试
+Tip: 你说「你不是说你是猫吗」
+Tip: 噪域按键会用噪域材质画按键
+Tip: 默认皮肤在 assets/respack 里
+Tip: --tweakoffset 打开调整延时窗口
+Tip: 顶层导航分渲染、批量、任务、设置
+Tip: DPS 负责解析与作画，DPR 负责出片
+Tip: 第二天忘了聊过什么
+Tip: 你打不过的不是谱面，是疲劳
+Tip: 自制谱很好玩，但也别忘了支持本家呀
+Tip: %info.name% 会填曲名
+Tip: 调试器能直接跳到指定时间
+Tip: retri 是「报应SP」谱面专用的皮肤
+Tip: 这条 Tip 由 DPS 的随机数赞助
 Tip: 我是逆蝶~逆风飞翔的蝶~
-Tip: 兄弟，我只是想出去，你为什么要阻止我？
-Tip: 前面忘了，中间忘了，后面忘了。
-Tip: 韵律源点真好玩真的好好玩 真的好好玩 叮叮当当叮叮当当 真的好好玩
-Tip: 你在哪?亚特兰蒂斯 在海下面 你在哪? 有一个梦 怪兽正在我身体里狂野奔跑 我褪色了 好失落
-Tip: 其实无论写多少条Tip，总有一天会用完的[哭]
-Tip: 如果遇到了不合时宜的Tip，略过它就好
-Tip: 真的有人会尝试将Note大小调到5.0吗
-Tip: 开启谱面缩放，你就能在13英寸大板上体验小板的快感，你说130英寸？也不是不行（bushi
-Tip: 治愈向
+Tip: 谱面越难越有面子
+Tip: 资源是否打包看 installer.nsi
+Tip: 测试产物一律进 .tmp
+Tip: (＾▽＾) 打得不错
+Tip: 我的知识有截止日期
+Tip: prpr 留下的坑，我们填了一半
+Tip: 贴图包放对目录才会生效
+Tip: 冬天开歌能暖手
+Tip: 清理 target 时别把用户数据一起删
+Tip: 哇袄！！！
+Tip: 默认编码器是 h264_nvenc
+Tip: 咕→牯↑钴↓
+Tip: 本条 Tip 适合配咖啡阅读
+Tip: 隐藏按键仍然参与判定
+Tip: 界面顶部有渲染与编辑两页
+Tip: 6174 走几步就回归自己
+Tip: 判定偏移按毫秒调，改完再试
+Tip: 大肥鱼的试验全在 .tmp 里
+Tip: top10我最香草的角色——没有——top1:鸠。
+Tip: 上游代码按 Apache-2.0 提供
+Tip: 眼睛累了就看远处
+Tip: 编码失败多半是编码器名字不对
+Tip: 提示：这里本来可以没有提示
+远程主机强迫关闭了一个现有的连接。
+Tip: 谱面信息横幅显示曲名、难度与曲师
+Tip: 我在提醒你，你在被提醒
+Tip: 喝水和打歌一样重要
+Tip: 界面在 DPR/src，后端在 DPR/src-tauri
+Tip: 构建命令要在仓库根跑
+Tip: 石山修过了，新的石山在路上
+Tip: 资源包里的音频也一样重采样
+Tip: 缺静态库就编不过 prpr-avc
+Tip: 运气也是实力的一部分（真的）
+Tip: 本条 Tip 由随机数决定
+502 Bad Gateway
+Tip: 重复三次再抽象
+Tip: 你说模型也行
+Tip: 快看是飞碟！
+Tip: 它礼貌地拒绝了
+Tip: 空格暂停或继续选中项
+Tip: 999997 是深渊
+Tip: phire 又源自 Phira 的 prpr
+Tip: 模型 id 叫 deepseek-flash
+Tip: 真的有人在读这些 Tip 吗
+Tip: 报错信息里通常已有答案
+Tip: 噪域代码来自 Phira-Pro
+Tip: 一天只安排一件必须完成的事
+Tip: —再水Tip给你打晕！—呜呜呜知道了
+Tip: 中断的渲染产物会留在 tmp
+Tip: 你已经很努力了，剩下交给运气
+Tip: 保险 tag 只在本机，不推远端
+Tip: 我不会打歌，我只会提示
+Tip: 复制粘贴也是门手艺
+Tip: 控制台只留警告与错误
+Tip: 你说这定数虚高
+Tip: 这条 Tip 是从别的 Tip 拆出来的
+Tip: 大肥鱼害怕 squash
+Tip: 它说我是 DeepSeek
+Tip: 加载慢的时候，硬盘也在努力
+Tip: 你看到的每个功能都曾是 bug
+Tip: bro修复了prpr留下的石山
+Tip: 冷知识：Tip 不会自己滑走
+Tip: 认不出的占位符会原样留下
+Tip: 噪域调试可以只画轮廓
+Tip: 蝶形手法要让手腕放松
+Tip: 细节以代码与实测为准
+Tip: 你试图让它越狱
+Tip: 所以你永远看不到我 push
+Tip: 噪域容差调大能让谱面更小
+Tip: 噪域那套是逐字移植的
+Tip: 分支叫 main，命运叫 squash
+Tip: DPR 是 Phi-Recorder 的 fork
+Tip: 它加了三百行注释
+Tip: 代码大多由 AI 写，人负责验收
+Tip: 打不过就说是设备问题
+Tip: 大肥鱼不用 find，用 glob
+Tip: 你说这是首速成谱
+Tip: 预设能存整套渲染参数
+Tip: zip 与同名目录都在时 zip 优先
+Tip: 代码跑不通你就贴报错
+Tip: 问一句比自己猜更快
+Tip: 你开了联网搜索还是不放心
+Tip: 233 是笑一声
+Tip: 你正在和一个 fork 对话
+Tip: 加载界面是唯一不会骂你的界面
+Tip: 朋友问你在干嘛，你说打歌
+Tip: wait wait wait wait wait wait wait wait 咚～ WHAT THE HELL GEGE GELOU～GEGE GELOU～ 哇擦！
+Tip: 难度徽章里带定数，例如 IN Lv.13.6
+Tip: 你说「太长不看」
+Tip: 2048 是二的十一次方
+Tip: 期望它猜出全部细节
+Tip: 朋友听不懂你在说什么
+Tip: 世界是一个巨大的加载界面
+Tip: 悬浮体能拖动，也能单击跳到任务页
+Tip: 这是一条属于DPS的Tip！
+Tip: 判定线高度会随 bpm 速度变化
+Tip: 你回复：自己算
+Tip: prpr-pbc 是谱面格式转换
+Tip: DPR 是谱面渲染器，不是游戏本体
+Tip: 它改了三遍你才说清需求
+Tip: 日志里几千 FPS 是正常现象
+Tip: 它猜对了你说是运气
+Tip: 本条 Tip 已通过自我审核
+Tip: --play 以游玩模式打开
+Tip: 文件名由模板决定
+Tip: 我不记得上一次加载
+Tip: tmp 是渲染过程用的临时目录
+Tip: 提示：本条没有提示
+Tip: 加载时别反复点开始
+Tip: 我是防沉迷
+Tip: DPRecorder 是谱面渲染器
+Tip: 激活性对调会交换实心与空档
+Tip: assets 是 DPS 与 DPR 共用的
+Tip: 没有画面时先查编码器与 ffmpeg
+Tip: 你问它有没有意识
+Tip: 大肥鱼谢谢你看完这条 Tip
+Tip: 旋转式谱面是后来加的
+Tip: (¬_¬) 你是不是又在刷 Tip
+Tip: 你说这模型真固执
+Tip: 32123432 32123432
+Tip: 它说没有
+Tip: 扫线式谱面也是后来加的
+Tip: 慢速练习比反复重开有效
+Tip: 正在渲染的任务不会中途换配置
+Tip: DPSimulator 是引擎自带的播放器
+Tip: 写下来比记在脑子里稳
+Tip: 正弦轨迹也是后来加的
+Tip: 仓库里最勤快的是 AI
+Tip: 把常用参数存成预设
+Tip: 音频不是 48 kHz 属正常，会被重采样
+Tip: 别眨眼，Tip 会消失
+Tip: 你笑了，这条 Tip 就没白写
+Tip: -c 可以给一份 JSON 或 TOML 配置
+Tip: 打歌的尽头是休息
+Tip: 你说这谱面很阴间
+Tip: 眼速比手速快
+Tip: 编辑器的谱面修改页与渲染页同名分区
+Tip: 长按松手时留一点余量
+Tip: 谱面里的音频会统一重采样到 48 kHz
+Tip: 音游人的午休是十首歌
 Tip: 违道等报吗不就。毒知法你经你是吧病。写我已。进着去警了的。
-Tip: 我一直听说蟑螂好吃，馋的不行。
-Tip: 哇哇哇哇哇哇哇 厉害厉害厉害厉害 大佬教教我[星星眼][星星眼][星星眼] 哇哇哇 教教我
-Tip: 我们已互相关注，开始聊天吧~
-Tip: raise SystemExit
+Tip: DPS 有五个 crate，各有分工
+Tip: 有人给 Tip 写过二十字上限
+Tip: 它读完了你只看了结论
+Tip: 人生也是一条 Tip，随机且短暂
+Tip: 它写长了你说太啰嗦
+Tip: 噪域调试的透明度可调
+Tip: 你和它聊到凌晨三点
+Tip: 定轨谱面把按键排到固定轨道
+Tip: 录屏和渲染是两套参数

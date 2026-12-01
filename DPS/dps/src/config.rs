@@ -172,6 +172,9 @@ pub struct Config {
     pub res_pack_path: Option<String>,
     pub sample_count: u32,
     pub low_resolution_mode: bool,
+    /// 渲染分辨率倍率（0.25~1.0，1 = 按窗口原尺寸渲染）：小于 1 时谱面画进一张更小的缓冲
+    /// 再放大到窗口，省性能 / 出颗粒感；与「低分辨率模式」互斥时以低分辨率模式（×0.5）为准
+    pub render_scale: f32,
     pub show_acc: bool,
     pub speed: f32,
     pub touch_debug: bool,
@@ -180,6 +183,13 @@ pub struct Config {
     pub volume_bgm: f32,
     pub watermark: String,
     pub notecolor: String,
+    /// 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见。
+    pub note_alpha: f32,
+    /// 长按条本体不透明度：只压暗条身，头尾端帽仍按「按键透明度」画。曲线 / 扫线 / 旋转式的
+    /// 条身与端帽是同一笔画出来的，那几条路径整条一起变
+    pub hold_body_alpha: f32,
+    /// 长按条宽度倍率（1 = 皮肤原样）：条身与头尾端帽的横向尺寸一起放大 / 缩小
+    pub hold_width_scale: f32,
     /// 「Rr」演出：由输入谱面文件名强制开启，不暴露成配置项；排版的这几项调试只在这一模式下生效。
     pub rr_sp: bool,
     /// 「Rr」演出 · 打击特效调试：颜色覆盖（`#RRGGBB`）。留空则用全局的 `hitcolor`，再没有就用资源包里的 AP 色。
@@ -189,6 +199,18 @@ pub struct Config {
     /// 「Rr」演出 · 打击特效调试：动画速度倍率，1.0 为资源包自带的时长，2.0 则整段动画快一倍。
     pub rr_hit_fx_speed: f32,
     pub hitcolor: String,
+    /// 打击特效大小倍率（1 = 资源包原值）：乘在资源包自带的 `hitFxScale` 上
+    pub hit_fx_scale: f32,
+    /// 打击特效不透明度（1 = 原样，0 = 完全看不见）
+    pub hit_fx_alpha: f32,
+    /// 打击特效颜色 · TAP（`#RRGGBB`，留空则沿用「打击特效染色」/ 资源包 AP 色）
+    pub hit_fx_color_tap: String,
+    /// 打击特效颜色 · Drag（留空则沿用「打击特效染色」/ 资源包 AP 色）
+    pub hit_fx_color_drag: String,
+    /// 打击特效颜色 · Hold（头、尾与持续粒子同色）
+    pub hit_fx_color_hold: String,
+    /// 打击特效颜色 · Flick
+    pub hit_fx_color_flick: String,
     pub linecolor: String,
     pub roman: bool,
     pub chinese: bool,
@@ -205,6 +227,12 @@ pub struct Config {
 
     pub render_line: bool,
     pub render_line_extra: bool,
+    /// 「判定线粗细倍率」：线段判定线（`render_line` 的普通判定线）的粗细乘上这个值。
+    /// 1.0 = 皮肤原样，0.5 = 一半粗，2.0 = 两倍粗；贴图 / gif / 文字 / 画笔判定线不受影响。
+    pub line_thickness_scale: f32,
+    /// 「判定线不透明度」：判定线整体的 alpha 倍率（1 = 皮肤原样，0 = 整条不画）。
+    /// 只乘在判定线自己的 alpha 上，按键、判定范围与其它元素不受影响
+    pub line_alpha: f32,
     pub hide_notes_on_negative_line_alpha: bool,
     pub render_note: bool,
     /// 「噪域按键」：按键不再画皮肤贴图，而是把每个按键的矩形交给噪域那一层，用噪域材质画出来。
@@ -214,6 +242,23 @@ pub struct Config {
     /// 当成真方块并进噪域那一趟 —— 所以噪域材质、颜色、密度、扭曲全都跟着噪域配置走。
     /// 曲线长条 / 旋转式弧线仍按原样画：它们的条身不是一块矩形，塞不进噪域方块。
     pub noise_note: bool,
+    /// 「噪域按键」的染色：把按键那块噪域方块按**按键类型**上色 —— 取皮肤里那类按键贴图的
+    /// 代表色（Tap 蓝 / Drag 黄 / Flick 红 / Hold 灰蓝），再乘上这颗按键本来要画的颜色：
+    /// 没单独指定颜色时就是类型色，谱面或「按键染色」给了颜色时再跟着那个颜色偏。
+    ///
+    /// 只在 `noise_note` 打开时有效；关掉时噪域方块保持噪域原本的颜色。
+    pub noise_note_tint: bool,
+    /// 「噪域判定线」：判定线本体不再画直线，而是把每条判定线的矩形交给噪域那一层。
+    ///
+    /// 与「噪域按键」同一条通路：`JudgeLine::render` 把矩形推进 `Resource::line_noise_quads`，
+    /// `block_area::native::render_all` 再把它们当成真方块并进噪域那一趟 —— 所以噪域材质、
+    /// 颜色、密度、扭曲全都跟着噪域配置走。只对普通（线段）判定线生效：贴图 / gif / 文字 /
+    /// 画笔判定线不是一块矩形，仍按原样画。
+    pub noise_line: bool,
+    /// 「噪域判定线」的染色：把判定线那块噪域方块染成**这条判定线自己的颜色**。
+    ///
+    /// 只在 `noise_line` 打开时有效；关掉时噪域方块保持噪域原本的颜色。
+    pub noise_line_tint: bool,
     pub render_double_hint: bool,
     /// 「待判按键」：把**最近一个将要判定**的按键染成 `pending_note_color` 再画一遍。
     ///
@@ -727,6 +772,19 @@ pub struct Config {
     /// 「扭曲强度」：噪声把采样坐标推开的幅度（`_DisplaceStrength`，官方 0.15）。
     /// 0 = 完全不扭曲，越大噪域里那层插画被揉得越厉害
     pub block_area_displace_strength: f32,
+    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（`_ColorRadius`，默认 1.0 = 官方行为）。
+    ///
+    /// 噪域填的其实是「被噪声推开一段距离处的场景」：偏移 = 扭曲强度 × 本值 × 噪声位移向量，
+    /// 所以本值放大的是同一套噪声位移，不改变它的形状。0 = 只取原位颜色
+    ///（噪域与它盖住的那块画面同色），越大混进来的周围颜色越远。只在「噪域扭曲」开着时有意义。
+    pub block_area_color_radius: f32,
+    /// 「背景混入」：填充里露出底下画面的比例（`_FillStrength`，官方 0.667）。
+    ///
+    /// 噪域填充是「方块自己的颜色」与「该处的屏幕快照」混出来的：本值就是快照的权重。
+    /// 1 = 填充几乎全是背后的画面（只剩调色与火花），0 = 纯填充色 —— 噪域不再粘上背景的颜色，
+    /// 火花点阵也一并消失（它是跟着快照一起混进填充的那一层）。「岩浆噪域」开着时强制为 0。
+    /// 注意它不影响「取色半径」：那个只决定快照取哪个像素，本值决定这个像素的颜色占多少。
+    pub block_area_fill_strength: f32,
     /// 「颗粒大小」：场景快照的像素颗粒尺度（`_BackgroundPixelScale`，官方 6.0，代码里夹了下限 1.0）。
     /// 越大颗粒越粗，1 = 不像素化
     pub block_area_pixel_scale: f32,
@@ -741,6 +799,49 @@ pub struct Config {
     /// 把采样坐标推开，幅度是 `0.1 × 本值`（0.1 是上游硬编码），这个位移就是边缘锯齿的
     /// 唯一来源 —— 置 0 边缘会变成干净的直边矩形。默认 1.0（= 官方观感）
     pub block_area_edge_noise: f32,
+    /// 「边界不透明度」：噪域外圈那道描边的 alpha（`_EdgeOpacity`，官方 0.8）。
+    /// 置 0 只去掉描边，辉光与填充不受影响
+    pub block_area_edge_opacity: f32,
+    /// 「边界颜色」：噪域外圈描边的颜色。默认就是官方描边色；填的仍是官方色时
+    /// 跟着 `block_area_normal_color` 的色相旋转，换成别的颜色就固定用它
+    pub block_area_edge_color: Option<[f32; 3]>,
+    /// 「辉光强度」：描边外侧那圈辉光的强度（`_GlowIntensity`，官方 0.8），0 = 无辉光
+    pub block_area_glow_intensity: f32,
+    /// 「辉光颜色」：辉光的颜色。默认就是官方辉光色（同样跟着 `block_area_normal_color`
+    /// 的色相旋转）；换成别的颜色就固定用它
+    pub block_area_glow_color: Option<[f32; 3]>,
+    /// 「流光速度」：噪域表面那道光扫过的速度（`_ShineSpeed`，官方 37.9）。0 = 关掉流光
+    pub block_area_shine_speed: f32,
+    /// 「流光亮度」：流光叠在噪域上的亮度（`_ShineBrightness`，官方 0.12）
+    pub block_area_shine_brightness: f32,
+    /// 「未激活不透明度」：还没到生效时间的噪域块的 alpha（`uDisabledFillOpacity`，
+    /// 官方 0.4）。铺满全屏的谱面里调低它能让灰块退到背景里
+    pub block_area_disabled_opacity: f32,
+    /// 「取色模糊」：场景快照的模糊半径（`_ColorBlur`，单位是快照纹素，官方 0 = 不模糊）。
+    ///
+    /// 快照本来是每个像素单点取色，所以背景混入一开就能看出一块块像素；本值 > 0 时改成
+    /// 中心 + 上下左右 5 点平均（`1` 约等于 3×3 的观感），再大只是把采样点推得更开。
+    /// 只在「背景混入」大于 0 时有意义
+    pub block_area_color_blur: f32,
+    /// 「噪点演化速度」：噪域噪声图案本身的变化速度（`_NoiseEvoSpeed`，官方 0.03）。
+    /// 0 = 噪点完全静止，出片时画面不再自己抖动
+    pub block_area_noise_evo_speed: f32,
+    /// 「火花颜色」：火花点阵的颜色。默认就是官方火花色
+    pub block_area_spark_color: Option<[f32; 3]>,
+    /// 「火花强度」：火花点阵的密度 / 亮度（`_SparkMapOpacity`，官方 5.69）。
+    /// 「噪域火花」关掉时这一项不生效
+    pub block_area_spark_opacity: f32,
+    /// 「火花色相抖动」：火花点阵色相的随机偏移幅度（`_SparkHueShiftAmount`，官方 0.2）。
+    /// 0 = 每颗火花同色，1 以上变化更乱
+    pub block_area_spark_hue_shift: f32,
+    /// 「火花位移」：火花点阵取样点的偏移幅度（`_SparkDisplaceIntensity`，官方 2.39）。
+    /// 越大火花越散、越碎
+    pub block_area_spark_displace: f32,
+    /// 「噪域色调」：噪域亮部那层着色（`_NoiseTint`）。默认就是官方色
+    pub block_area_noise_tint: Option<[f32; 3]>,
+    /// 「填充明暗对比」：噪点把填充压暗的幅度（`_DisplaceBlendIntensity`，官方 0.411）。
+    /// 越大噪点越明显、填充越「脏」，0 = 填充是平的
+    pub block_area_displace_blend: f32,
     /// 「直接镂空」：简化噪域里不显示挖孔噪域（减算块），而是直接把它盖住的那片区域
     /// 还原成下面的画面，并照常生成合并最外框（默认关闭）
     pub direct_block_hollow: bool,
@@ -1012,6 +1113,7 @@ impl Default for Config {
             res_pack_path: None,
             sample_count: 1,
             low_resolution_mode: false,
+            render_scale: 1.0,
             show_acc: false,
             speed: 1.0,
             touch_debug: false,
@@ -1020,11 +1122,20 @@ impl Default for Config {
             volume_bgm: 1.0,
             watermark: "".to_string(),
             notecolor: "".to_string(),
+            note_alpha: 1.0,
+            hold_body_alpha: 1.0,
+            hold_width_scale: 1.0,
             rr_sp: false,
             rr_hit_fx_color: a.rr.hit_fx_color.clone(),
             rr_hit_fx_scale: a.rr.hit_fx_scale,
             rr_hit_fx_speed: a.rr.hit_fx_speed,
             hitcolor: "".to_string(),
+            hit_fx_scale: 1.0,
+            hit_fx_alpha: 1.0,
+            hit_fx_color_tap: "".to_string(),
+            hit_fx_color_drag: "".to_string(),
+            hit_fx_color_hold: "".to_string(),
+            hit_fx_color_flick: "".to_string(),
             linecolor: "".to_string(),
             roman: false,
             chinese: false,
@@ -1040,9 +1151,14 @@ impl Default for Config {
 
             render_line: true,
             render_line_extra: true,
+            line_thickness_scale: 1.0,
+    line_alpha: 1.0,
             hide_notes_on_negative_line_alpha: true,
             render_note: true,
             noise_note: false,
+            noise_note_tint: false,
+            noise_line: false,
+            noise_line_tint: false,
             render_double_hint: true,
             render_pending_note: false,
             pending_note_color: [1., 0.18, 0.18],
@@ -1249,11 +1365,28 @@ impl Default for Config {
             block_area_spark: true,
             block_area_noise_blotch: true,
             block_area_displace_strength: 0.15,
+            block_area_color_radius: 1.0,
+            block_area_fill_strength: 0.667,
             block_area_pixel_scale: 6.0,
     block_area_displace_speed: 1.5,
     block_area_noise_radius: 0.48,
     block_area_noise_smoothness: 1.0,
     block_area_edge_noise: 1.0,
+            block_area_edge_opacity: 0.8,
+            block_area_edge_color: Some([1., 0.33018857, 0.33018857]),
+            block_area_glow_intensity: 0.8,
+            block_area_glow_color: Some([1., 0.17924517, 0.17924517]),
+            block_area_shine_speed: 37.9,
+            block_area_shine_brightness: 0.12,
+            block_area_disabled_opacity: 0.4,
+            block_area_color_blur: 0.0,
+            block_area_noise_evo_speed: 0.03,
+            block_area_spark_color: Some([1., 0.28490567, 0.28490567]),
+            block_area_spark_opacity: 5.69,
+            block_area_spark_hue_shift: 0.2,
+            block_area_spark_displace: 2.39,
+            block_area_noise_tint: Some([1., 0., 0.]),
+            block_area_displace_blend: 0.411,
             direct_block_hollow: false,
             block_area_distort: true,
             render_judge_range: false,
@@ -1374,5 +1507,15 @@ impl Config {
     #[inline]
     pub fn touch_sim_half(&self) -> Option<f64> {
         (self.touch_sim && self.touch_sim_width > 0.).then(|| self.touch_sim_width as f64)
+    }
+
+    /// 渲染分辨率倍率：低分辨率模式固定 0.5，否则取 `render_scale`（0.25~1.0，1 = 原样）。
+    #[inline]
+    pub fn render_scale_factor(&self) -> f32 {
+        if self.low_resolution_mode {
+            0.5
+        } else {
+            self.render_scale.clamp(0.25, 1.0)
+        }
     }
 }

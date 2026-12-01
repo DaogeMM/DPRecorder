@@ -851,15 +851,23 @@ fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Col
     );
 }
 
+/// 「长按条本体透明度」：只压暗条身，头尾端帽保持原样。
+fn hold_body_color(color: Color, alpha: f32) -> Color {
+    Color::new(color.r, color.g, color.b, color.a * alpha.clamp(0., 1.))
+}
+
 /// 「噪域按键」：把按键本体那块矩形（音符局部坐标）过一遍模型栈，交给噪域那一层当方块画。
 ///
 /// 局部坐标与 `draw_tex` 那套一致（横向 ±`half_w`、纵向 `bottom..top`），
 /// `world_to_screen` 用的是当前模型栈，所以位置 / 旋转 / 判定线变换 / 正弦轨迹的跳动
-/// 全都和按键本体严格一致。`alpha` 跟着按键自己的淡入淡出走（死亡动画、判定后变暗）。
-fn push_note_noise_quad(res: &Resource, half_w: f32, bottom: f32, top: f32, alpha: f32) {
+/// 全都和按键本体严格一致。`color` 就是这颗按键本来要画的颜色（含淡入淡出的 alpha）：
+/// 染色开关打开时噪域方块用它乘上 `note_kind_tint`（类型色），于是每颗按键那块噪域
+/// 与按键同色；关掉时这一项被丢掉，方块保持噪域原本的颜色。
+fn push_note_noise_quad(res: &Resource, half_w: f32, bottom: f32, top: f32, color: Color, kind: &NoteKind) {
     if !(half_w > 0.) || !(top >= bottom) {
         return;
     }
+    let tint = note_kind_tint(kind);
     let p = [
         Point::new(-half_w, bottom),
         Point::new(half_w, bottom),
@@ -867,9 +875,25 @@ fn push_note_noise_quad(res: &Resource, half_w: f32, bottom: f32, top: f32, alph
         Point::new(-half_w, top),
     ];
     let p = p.map(|it| res.world_to_screen(it));
-    res.note_noise_quads
-        .borrow_mut()
-        .push(([[p[0].x, p[0].y], [p[1].x, p[1].y], [p[2].x, p[2].y], [p[3].x, p[3].y]], alpha.clamp(0., 1.)));
+    res.note_noise_quads.borrow_mut().push((
+        [[p[0].x, p[0].y], [p[1].x, p[1].y], [p[2].x, p[2].y], [p[3].x, p[3].y]],
+        color.a.clamp(0., 1.),
+        [tint[0] * color.r, tint[1] * color.g, tint[2] * color.b],
+    ));
+}
+
+/// 各类按键贴图的代表色，给「噪域按键」染色当底色用。
+///
+/// 按键贴图本身是带颜色的（默认皮肤 Tap 浅蓝 / Drag 浅黄 / Flick 粉红 / Hold 蓝），
+/// 而先画的 `Color` 默认是白色 —— 只跟 `Color` 走的话噪域方块会变成白色噪域。
+/// 这里取各类贴图的主色当作按键颜色，再乘上 `Color`，与「贴图 × Color」的渲染语义一致。
+fn note_kind_tint(kind: &NoteKind) -> [f32; 3] {
+    match kind {
+        NoteKind::Click => [10. / 255., 195. / 255., 1.], // TAP #0AC3FF
+        NoteKind::Drag => [240. / 255., 237. / 255., 105. / 255.], // DRAG #F0ED69
+        NoteKind::Flick => [254. / 255., 67. / 255., 101. / 255.], // FLICK #FE4365
+        NoteKind::Hold { .. } => [168. / 255., 194. / 255., 199. / 255.], // HOLD #A8C2C7
+    }
 }
 
 /// 判定范围：以音符中心为中心的半透明矩形。
@@ -1008,18 +1032,26 @@ fn draw_force_position_hole(res: &Resource, y: f32, tint: bool, noise: bool) {
 }
 
 impl Note {
-    /// 打击特效的颜色：「Rr」演出的调试覆盖优先，其次是全局「打击特效颜色」（只管 Perfect），
-    /// 都没有才用资源包里 `colorPerfectFx` / `colorGoodFx` 的颜色。
-    pub(crate) fn hit_fx_color(res: &crate::core::resource::Resource, perfect: bool) -> Color {
+    /// 打击特效的颜色：「Rr」演出覆盖优先，其次是统一覆盖的「打击特效染色」，
+    /// 再是按键类型各自的颜色，都没有才用资源包里 `colorPerfectFx` / `colorGoodFx` 的颜色。
+    pub(crate) fn hit_fx_color(res: &crate::core::resource::Resource, perfect: bool, kind: &NoteKind) -> Color {
         let fallback = if perfect { res.res_pack.info.fx_perfect() } else { res.res_pack.info.fx_good() };
-        let hex = if res.config.rr_sp && !res.config.rr_hit_fx_color.is_empty() {
-            &res.config.rr_hit_fx_color
-        } else if perfect {
-            &res.config.hitcolor
-        } else {
-            return fallback;
+        if res.config.rr_sp && !res.config.rr_hit_fx_color.is_empty() {
+            return Self::hex_to_color(&res.config.rr_hit_fx_color, fallback);
+        }
+        let kind_hex = match kind {
+            NoteKind::Click => &res.config.hit_fx_color_tap,
+            NoteKind::Drag => &res.config.hit_fx_color_drag,
+            NoteKind::Flick => &res.config.hit_fx_color_flick,
+            NoteKind::Hold { .. } => &res.config.hit_fx_color_hold,
         };
-        Self::hex_to_color(hex, fallback)
+        if !res.config.hitcolor.is_empty() {
+            return Self::hex_to_color(&res.config.hitcolor, fallback);
+        }
+        if !kind_hex.is_empty() {
+            return Self::hex_to_color(kind_hex, fallback);
+        }
+        fallback
     }
 
     fn hex_to_color(hex: &str, fallback: Color) -> Color {
@@ -1095,7 +1127,7 @@ impl Note {
                 Some(if let Some(color) = self.hit_fx_color.now_opt() {
                     color
                 } else {
-                    Self::hit_fx_color(res, perfect && !res.config.all_good && !res.config.all_bad)
+                    Self::hit_fx_color(res, perfect && !res.config.all_good && !res.config.all_bad, &self.kind)
                 })
             } else {
                 None
@@ -1450,6 +1482,10 @@ impl Note {
         let alpha = self.object.now_alpha().max(0.);
         color.a = parse_alpha(color.a * alpha, 1.0, 0.2, res.config.chart_debug_note > 0.);
 
+        // 「按键透明度」：乘在淡入淡出之后的 alpha 上，所以 0 = 整颗按键（含长按条、贴图、文字）
+        // 都看不见，1 = 原样；扫线提前显现、不可见时间那些再往下继续乘。
+        color.a *= res.config.note_alpha.clamp(0., 1.);
+
         // 「扫线式谱面」：可见范围里提前露出来的、属于**另一趟**（另一个扫向）的按键先按配置的不透明度
         // 变淡 —— 它们是下一趟才轮到判定的，判定线掉头扫回来之后才恢复正常。同一趟的按键不受影响。
         if res.config.sweep_chart {
@@ -1688,7 +1724,7 @@ impl Note {
                 // 只是同一个按键换个颜色再画一遍，推两次会让同一块叠成两层，所以跳过。
                 if res.config.noise_note && !tint {
                     let hf = tex.height() * scale / tex.width();
-                    push_note_noise_quad(res, scale, -hf, hf, color.a);
+                    push_note_noise_quad(res, scale, -hf, hf, color, &self.kind);
                     return;
                 }
                 draw_center(res, tex, order, scale, color);
@@ -1709,6 +1745,8 @@ impl Note {
                 if self.fake && res.time >= end_time {
                     return;
                 };
+                // 「长按条宽度」：整条（条身、头尾与噪域方块）一起加宽。
+                let scale = scale * res.config.hold_width_scale.max(0.);
                 // 「屏幕进水」：溺水死亡的长条仍然画长条本体的红色死亡动画（整条变红 + 倾斜 +
                 // 淡出），只是不再被判定后的 0.5 倍透明度压暗（见下面 `Judged` 的守卫）。
                 res.with_model(self.now_transform_bounce(res, ctrl_obj, 0., 0., true, false), |res| {
@@ -1777,7 +1815,16 @@ impl Note {
                             } else {
                                 consumed_len(&points, &times, res.time)
                             };
-                            draw_sweep_hold(res, style, order, scale, color, &points, start, show_head);
+                            draw_sweep_hold(
+                                res,
+                                style,
+                                order,
+                                scale,
+                                hold_body_color(color, res.config.hold_body_alpha),
+                                &points,
+                                start,
+                                show_head,
+                            );
                         }
                         return;
                     }
@@ -1800,7 +1847,7 @@ impl Note {
                             style,
                             order,
                             scale,
-                            color,
+                            hold_body_color(color, res.config.hold_body_alpha),
                             self.object.translation.now(),
                             self.object.rotation.now(),
                             sweep,
@@ -1837,7 +1884,7 @@ impl Note {
                             style,
                             order,
                             scale,
-                            color,
+                            hold_body_color(color, res.config.hold_body_alpha),
                             &points,
                             if head_y < 0. { 0. } else { f32::NEG_INFINITY },
                             (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold,
@@ -1862,11 +1909,12 @@ impl Note {
                     if res.config.noise_note {
                         // 「负长度长条」`body_h` 会是负的（整条朝反方向铺），取 min/max 才不会漏画。
                         let (y0, y1) = (body_y.min(body_y + body_h), body_y.max(body_y + body_h));
-                        push_note_noise_quad(res, scale, y0, y1, color.a);
+                        push_note_noise_quad(res, scale, y0, y1, color, &self.kind);
                         return;
                     }
                     // body：溺水死亡的动画期间叠 4 遍 —— 条身贴图本身带半透明（单画一遍时红色
                     // 看着发灰、像半透明），叠 4 遍后不透明度约 97%，是一条实心的红条；活着时只画一遍。
+                    let body_color = hold_body_color(color, res.config.hold_body_alpha);
                     for _ in 0..(if self.danger_death().0 > 0. { 4 } else { 1 }) {
                         draw_tex(
                             res,
@@ -1878,7 +1926,7 @@ impl Note {
                             order,
                             -scale,
                             body_y,
-                            color,
+                            body_color,
                             DrawTextureParams {
                                 source: Some({
                                     if res.res_pack.info.hold_repeat {

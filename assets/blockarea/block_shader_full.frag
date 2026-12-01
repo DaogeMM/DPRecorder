@@ -18,6 +18,8 @@ uniform int uColored;
 uniform float uReadyExtra;
 // 本仓库新增（官方原件没有）：「噪域扭曲」里 snapshot 的降采样尺度（官方写死 6.0）。
 uniform mediump float _SnapshotPixelScale;
+// 本仓库新增：「取色模糊」的半径（单位是快照纹素，0 = 官方单点取色）。
+uniform mediump float _ColorBlur;
 uniform mediump sampler2D uActiveColors;
 uniform mediump sampler2D uDisabledColors;
 vec3 blockPalette(vec3 nativeColor, vec3 rgb);
@@ -64,6 +66,8 @@ uniform 	mediump vec4 _EdgeColor;
 uniform 	mediump float _EdgeOpacity;
 uniform 	mediump vec4 _FillColor;
 uniform 	mediump float _FillStrength;
+// 本仓库新增（「火花层」）：背景混入调低时单独叠回去的火花权重，0 = 不加（官方）。
+uniform 	mediump float _SparkLayer;
 uniform 	mediump float _FillOpacity;
 uniform 	mediump vec4 _GlowColor;
 uniform 	mediump float _GlowIntensity;
@@ -74,6 +78,7 @@ uniform 	mediump float _SparkDisplaceIntensity;
 uniform 	mediump float _DisplaceBlendIntensity;
 uniform 	mediump float _DisplaceSpeed;
 uniform 	mediump float _DisplaceStrength;
+uniform 	mediump float _ColorRadius;
 uniform 	mediump vec4 _DisplaceDirection;
 uniform 	int _TouchPosCount;
 uniform 	vec2 _TouchPos[10];
@@ -274,7 +279,8 @@ vec4 fullActive() {
         u_xlat33.xy = floor(u_xlat33.xy);
         u_xlat16.xy = u_xlat33.xy * u_xlat32.xx + u_xlat4.xx;
         u_xlat16.xy = u_xlat16.xy / _ScreenParams.xy;
-        u_xlat16.xy = u_xlat1.xy * vec2(vec2(_DisplaceStrength, _DisplaceStrength)) + u_xlat16.xy;
+        // 「取色半径」：把取色点再推开多远（倍数）。1 = 官方行为（等于扭曲强度），0 = 只取原位颜色。
+        u_xlat16.xy = u_xlat1.xy * vec2(vec2(_DisplaceStrength, _DisplaceStrength)) * vec2(vec2(_ColorRadius, _ColorRadius)) + u_xlat16.xy;
         u_xlat33.xy = u_xlat1.xy * vec2(vec2(_SparkDisplaceIntensity, _SparkDisplaceIntensity)) + sparkUV.xy;
         u_xlat16_33 = texture2D(uSparkTex, u_xlat33.xy).x;
         u_xlat4.xyz = vec3(u_xlat16_33) * blockPalette(_SparkTint.xyz, rgb);
@@ -383,6 +389,10 @@ vec4 fullActive() {
         }
         u_xlat16_5.xyz = u_xlat1.xyz + (-u_xlat16_3.xyz);
         u_xlat16_3.xyz = vec3(_FillStrength) * u_xlat16_5.xyz + u_xlat16_3.xyz;
+        // 「火花层」：合成里火花是跟场景快照混在一起的，背景混入调低后它也会跟着消失。
+        // 这里按被抽掉的权重把原始火花（火花噪声 × 火花色 × 火花不透明度）单独叠回去，
+        // 不经过场景的色相偏移；默认权重 0，也就是官方那条路径逐像素不变。
+        u_xlat16_3.xyz += blockPalette(_SparkTint.xyz, rgb) * vec3(u_xlat16_33) * vec3(_SparkMapOpacity * _SparkLayer);
         u_xlat16_5.xyz = vec3(u_xlat16_50) * blockPalette(_GlowColor.xyz, rgb);
         u_xlat16_5.xyz = blockPalette(_EdgeColor.xyz, rgb) * u_xlat16_2.xxx + u_xlat16_5.xyz;
         u_xlat16_3.xyz = u_xlat16_3.xyz * vec3(u_xlat16_0) + u_xlat16_5.xyz;
@@ -618,7 +628,19 @@ vec4 snapshotSample(vec2 uv) {
     // 调到更小的值就能拿到更细的场景快照。
     vec2 size = max(floor(_ScreenParams.xy / max(_SnapshotPixelScale, 1.0)), vec2(1.0));
     uv = (floor(clamp(uv, 0.0, 1.0) * size) + 0.5) / size;
-    return texture2D(uScene, uv);
+    vec4 center = texture2D(uScene, uv);
+    if (_ColorBlur <= 0.0) {
+        return center;
+    }
+    // 「取色模糊」：中心 + 上下左右 5 点平均（权重 2:1:1:1:1）。官方是单点取色，
+    // 背景混入一开就能看出像素块；半径按快照纹素算，1 约等于 3×3 的观感。
+    vec2 blurStep = vec2(_ColorBlur) / size;
+    vec4 sum = center * 2.0;
+    sum += texture2D(uScene, clamp(uv + vec2(blurStep.x, 0.0), 0.0, 1.0));
+    sum += texture2D(uScene, clamp(uv - vec2(blurStep.x, 0.0), 0.0, 1.0));
+    sum += texture2D(uScene, clamp(uv + vec2(0.0, blurStep.y), 0.0, 1.0));
+    sum += texture2D(uScene, clamp(uv - vec2(0.0, blurStep.y), 0.0, 1.0));
+    return sum * 0.16666667;
 }
 void main() {
     // uMasks RGBA=(active Compose, Edge, Glow, disabled Compose).

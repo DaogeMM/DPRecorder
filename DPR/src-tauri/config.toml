@@ -5,6 +5,7 @@
 # 注意: dev 运行时真正被读的是 exe 同目录那份 config.toml（target/debug/config.toml），改完这里记得同步。
 # Output 输出
 resolution = [1920, 1080]
+renderScale = 1.0          # 渲染分辨率倍率：0.25~1.0，1 = 原样
 fps = 60
 sampleCount = 8
 fxaa = false
@@ -62,10 +63,17 @@ chartDebugUiBpmTextOffset = 0.04
 chartDebugUiBpmTextSize = 0.4
 chartRatio = 1.0
 noteScale = 1.0
+noteAlpha = 1.0            # 按键不透明度：1 = 原样，0 = 看不到；长按条、贴图、文字一起变
+holdBodyAlpha = 1.0        # 长按条本体不透明度：只压暗条身，头尾端帽保持原样
+holdWidthScale = 1.0       # 长按条宽度倍率：整条一起加宽，1 = 原样
 
 renderLine = true
 renderLineExtra = true
 renderNote = true
+noiseNote = false          # 噪域按键：按键改用噪域材质渲染
+noiseNoteTint = false      # 噪域按键染色：按按键类型给噪域按键上色（Tap 蓝 / Drag 黄 / Flick 红 / Hold 灰蓝），再乘上按键自己的颜色
+noiseLine = false          # 噪域判定线：判定线改用噪域材质渲染，只对线段判定线生效
+noiseLineTint = false      # 噪域判定线染色：把判定线那块噪域方块染成这条判定线自己的颜色
 renderJudgeRange = false  # 判定范围：按键下方那条垂直于判定线的长条（默认关闭。已接好总开关：false 时完全不画）
 judgeRangeWidth = 1.9     # Tap / Hold 判定范围半宽 = 该值 × (屏幕高度 / 10)
 judgeRangeWidthFlick = 2.1  # Flick / Drag 判定范围半宽 = 该值 × (屏幕高度 / 10)，与 Tap / Hold 同一单位（默认略宽于 1.9）
@@ -104,6 +112,8 @@ holdPartialCover = false   # 长按部分遮挡
 negativeLengthHold = false # 长按反向遮挡（负长度长按）
 holdParticleIntervalRatio = 1.0  # 长按打击特效间隔倍率（默认 1）
 lineLength = 6.0           # 判定线长度（默认 6）
+lineThicknessScale = 1.0  # 判定线粗细倍率（1 = 皮肤原样）
+lineAlpha = 1.0           # 判定线不透明度（1 = 皮肤原样，0 = 整条不画）
 scoreTotal = 1000000       # 总分（默认 1000000）
 previewStart = 0.0         # 预览开始时间（秒，默认 0）
 previewEnd = 0.0           # 预览结束时间（秒，默认 0 = 到谱面结尾）
@@ -114,6 +124,12 @@ particleSquare = true
 hitFxRandomFlip = false        # 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右+上下，等价于转 180°）
 hitFxRandomFlipChance = 0.5    # 打击特效随机反转的概率 0~1：每颗打击特效粒子各自按它决定翻不翻
 hitFxFollowRotation = false    # 打击特效跟随按键旋转：开着时贴图跟着按键的判定线旋转角一起转
+hitFxScale = 1.0               # 打击特效大小倍率：叠在资源包与「Rr」的值之上，1 = 原样
+hitFxAlpha = 1.0               # 打击特效不透明度：1 = 原样，0 = 完全看不见
+hitFxColorTap = ""             # 打击特效颜色 · TAP（留空 = 跟随资源包 /「打击特效染色」）
+hitFxColorDrag = ""            # 打击特效颜色 · DRAG
+hitFxColorHold = ""            # 打击特效颜色 · HOLD
+hitFxColorFlick = ""           # 打击特效颜色 · FLICK
 noteBounce = false             # 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定）
 noteBounceAmplitude = 0.05     # 正弦轨迹的 A：世界单位，1 = 屏幕半高
 noteBounceOmega = 12.566       # 正弦轨迹的 ω：角频率（rad/s），12.566 ≈ 每秒 2 个周期
@@ -190,6 +206,10 @@ blockAreaSpark = true         # 噪域火花：完整噪域里那层随噪声流
 blockAreaNoiseBlotch = true
 # 扭曲强度：噪声把采样坐标推开的幅度（官方 0.15，0 = 完全不扭曲）
 blockAreaDisplaceStrength = 0.15
+# 取色半径：取色点偏移的倍数（1 = 官方，0 = 只取原位颜色）
+blockAreaColorRadius = 1.0
+# 背景混入：填充里露出底下画面的比例（官方 0.667，0 = 纯填充色）
+blockAreaFillStrength = 0.667
 # 颗粒大小：场景快照的像素颗粒尺度（官方 6.0，1 = 不像素化）
 blockAreaPixelScale = 6.0
 # 流动速度：噪声在噪域里流动的速度（官方 1.5，0 = 完全静止）
@@ -200,6 +220,33 @@ blockAreaNoiseRadius = 0.48
 blockAreaNoiseSmoothness = 1.0
 # 边缘破碎：噪域边缘那圈锯齿的强度（官方 1.0，0 = 干净的直边矩形）
 blockAreaEdgeNoise = 1.0
+# 边界不透明度：噪域外圈描边的透明度（官方 0.8，0 = 不画描边）
+blockAreaEdgeOpacity = 0.8
+# 边界颜色：官方描边色；填成官方色时仍跟着「噪域颜色」做色相旋转
+blockAreaEdgeColor = "#FF5454"
+# 辉光强度：描边外侧那圈辉光的强度（官方 0.8，0 = 无辉光）
+blockAreaGlowIntensity = 0.8
+# 辉光颜色：官方辉光色（同样跟着「噪域颜色」做色相旋转）
+blockAreaGlowColor = "#FF2E2E"
+# 流光速度：噪域表面那道光扫过的速度（官方 37.9，0 = 关掉流光）
+blockAreaShineSpeed = 37.9
+# 流光亮度：流光叠在噪域上的亮度（官方 0.12）
+blockAreaShineBrightness = 0.12
+# 未激活不透明度：还没到生效时间的噪域块的透明度（官方 0.4）
+blockAreaDisabledOpacity = 0.4
+# 取色模糊：场景快照的模糊半径（单位快照纹素，官方 0 = 单点取色）
+blockAreaColorBlur = 0.0
+# 噪点演化速度：噪声图案本身的变化速度（官方 0.03，0 = 噪点完全静止）
+blockAreaNoiseEvoSpeed = 0.03
+# 火花强度：火花点阵的密度 / 亮度（官方 5.69）
+blockAreaSparkOpacity = 5.69
+# 火花颜色：官方火花色
+blockAreaSparkColor = "#FF4949"
+blockAreaSparkHueShift = 0.2      # 火花抖动：火花点阵沿噪声位移的幅度（官方 0.2）
+blockAreaSparkDisplace = 2.39     # 火花位移：火花采样噪声的缩放（官方 2.39）
+# 噪域色调：官方 `_NoiseTint` 就是纯红
+blockAreaNoiseTint = "#FF0000"
+blockAreaDisplaceBlend = 0.411    # 明暗对比：填充里噪声阴影的浓度（官方 0.411，0 = 纯色填充）
 directBlockHollow = false     # 直接镂空：旧简化模式的遗留开关，原生路径下不再有作用
 blockAreaDistort = true       # 噪域扭曲：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度
 

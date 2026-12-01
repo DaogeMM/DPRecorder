@@ -606,7 +606,7 @@ impl Main {
             }
         }
         Judge::on_new_frame();
-        let mut touches = Judge::get_touches(1.0, false);
+        let mut touches = Judge::get_touches(1.0, 1.0);
         touches.iter_mut().for_each(f);
         #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
         let mut input_action = None;

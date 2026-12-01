@@ -615,6 +615,10 @@ impl ParticleEmitter {
         } else {
             (res_pack.info.hit_fx_scale, res_pack.info.hit_fx_duration)
         };
+        // 全局打击特效大小倍率，叠在资源包与 Rr 之上。
+        let fx_scale = fx_scale * config.hit_fx_scale.clamp(0., 10.);
+        // 全局打击特效大小倍率，叠在资源包与 Rr 之上。
+        let fx_scale = fx_scale * config.hit_fx_scale.clamp(0., 10.);
 
         // --------------------------
         // 基础发射器配置（单颗标记粒子）
@@ -852,11 +856,17 @@ pub struct Resource {
     /// `core::block_area::native::render_all` 消费后清空（`native\mask.rs` 的 `judge_cover`）。
     pub force_position_quads: RefCell<Vec<([[f32; 2]; 4], f32)>>,
     /// 「噪域按键」用的四边形集合：每个元素是**按键本体**变换到 chart 世界坐标后的四个角点
-    /// （覆盖度恒为 1.0，噪域那一趟照原样画成方块，不挖洞）。
+    /// （覆盖度恒为 1.0，噪域那一趟照原样画成方块，不挖洞），外加这颗按键**本来要画的颜色**。
     ///
     /// 由 `core::note::Note::render` 在开着 `noise_note` 时每帧推入（普通按键是贴图那块矩形、
     /// 长按是从头到尾的整条），`core::block_area::native::render_all` 消费后清空。
-    pub note_noise_quads: RefCell<Vec<([[f32; 2]; 4], f32)>>,
+    pub note_noise_quads: RefCell<Vec<([[f32; 2]; 4], f32, [f32; 3])>>,
+    /// 「噪域判定线」用的四边形集合：每个元素是**判定线本体**变换到 chart 世界坐标后的四个角点
+    /// （覆盖度恒为 1.0，噪域那一趟照原样画成方块，不挖洞），外加这条判定线**本来要画的颜色**。
+    ///
+    /// 由 `core::line::JudgeLine::render` 在开着 `noise_line` 时每帧推入，
+    /// `core::block_area::native::render_all` 消费后清空。
+    pub line_noise_quads: RefCell<Vec<([[f32; 2]; 4], f32, [f32; 3])>>,
     /// 「待判按键」：**还没判定、且判定时刻最早**的那个按键的判定时刻（没有则为 `f64::INFINITY`）。
     ///
     /// 由 `core::note::Note::render` 在开着 `render_pending_note` 时逐帧收敛（普通那一趟顺手
@@ -1090,6 +1100,7 @@ impl Resource {
             judge_range_mat: None,
             force_position_quads: RefCell::new(Vec::new()),
             note_noise_quads: RefCell::new(Vec::new()),
+            line_noise_quads: RefCell::new(Vec::new()),
             pending_note_time: std::cell::Cell::new(f64::INFINITY),
             pending_tint: std::cell::Cell::new(false),
             chart_debug_main_bpm: std::cell::Cell::new(f64::NAN),
@@ -1151,6 +1162,13 @@ impl Resource {
         if !self.config.particle {
             return;
         }
+        // 全局打击特效不透明度，乘在按键颜色自带的 alpha 上。
+        let color = Color::new(
+            color.r,
+            color.g,
+            color.b,
+            color.a * self.config.hit_fx_alpha.clamp(0., 1.),
+        );
         let pt = self.world_to_screen(Point::default());
 
         if self.config.aggressive_particle {
@@ -1226,17 +1244,21 @@ impl Resource {
             return false;
         }
         self.last_vp = vp;
-        let vp = if self.config.low_resolution_mode {
-            (vp.0 / 2, vp.1 / 2, vp.2 / 2, vp.3 / 2)
-        } else {
-            vp
+        let vp = {
+            let render_scale = self.config.render_scale_factor();
+            if render_scale < 1. {
+                let scale = |v: i32| (v as f32 * render_scale).round() as i32;
+                (scale(vp.0), scale(vp.1), scale(vp.2), scale(vp.3))
+            } else {
+                vp
+            }
         };
         // 拖影走的是单采样的 `keep_target`，多重采样那张既用不上也不该建
         // （建了只会白占一份整屏显存），所以拖影下一律不建 `chart_target`，
         // 之前建过的也一并释放。
         if self.keep_frame() {
             self.chart_target = None;
-        } else if self.has_noise_skin || !self.no_effect || self.config.sample_count != 1 || self.config.low_resolution_mode {
+        } else if self.has_noise_skin || !self.no_effect || self.config.sample_count != 1 || self.config.render_scale_factor() < 1. {
             self.chart_target = Some(MSRenderTarget::new((vp.2 as u32, vp.3 as u32), self.config.sample_count));
         } else {
             self.chart_target = None;

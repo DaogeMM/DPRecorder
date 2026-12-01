@@ -3,8 +3,8 @@
  *
  * 这里是「一个渲染参数到底怎么在界面值和配置值之间换算」的**唯一出处**。
  * ./useRenderConfig.ts 拿这张表生成界面状态、buildConfig()、applyConfig()；
- * 以后 ./ConfigField.vue 与 ./sections/* 也会拿它生成控件（标签/提示/校验/可用性到那时再挪进来，
- * 现在留在 ConfigView.vue 的模板里，避免同一个信息写两份、互相漂移）。
+ * 控件（./components/CfgSwitch.vue、CfgField.vue）拿这张表取标题、提示与可用性 —— 模板里只写
+ * `field="键名"`，键名对不上时才用 `label` / `tip` 覆盖（见 ./labels.ts）。
  *
  * 为什么要有这张表：以前新增一个参数要同时改
  *   model.ts 接口 / model.ts 默认值 / ConfigView 的 ref / buildConfig() / applyConfig() / 模板 六处，
@@ -40,6 +40,7 @@ const OUTPUT = {
     toUi: (value) => value.join('x'),
   },
   fps: { widget: 'combobox', integer: true },
+  renderScale: { widget: 'number' },
   sampleCount: {
     widget: 'derived',
     uiKey: 'sampleCount',
@@ -138,10 +139,14 @@ const AUDIO = {
   forceLimit: { widget: 'checkbox' },
   volumeMusic: { widget: 'slider' },
   volumeSfx: { widget: 'slider' },
-  musicLeftGain: { widget: 'number', uiValue: 'number' },
-  musicRightGain: { widget: 'number', uiValue: 'number' },
-  sfxLeftGain: { widget: 'number', uiValue: 'number' },
-  sfxRightGain: { widget: 'number', uiValue: 'number' },
+  musicLeftGain: {
+    tip: 'channel-gain-tip', widget: 'number', uiValue: 'number' },
+  musicRightGain: {
+    tip: 'channel-gain-tip', widget: 'number', uiValue: 'number' },
+  sfxLeftGain: {
+    tip: 'channel-gain-tip', widget: 'number', uiValue: 'number' },
+  sfxRightGain: {
+    tip: 'channel-gain-tip', widget: 'number', uiValue: 'number' },
   separateTracks: { widget: 'checkbox' },
   stereoHit: { widget: 'checkbox' },
   limitThreshold: { widget: 'slider' },
@@ -180,13 +185,18 @@ const RENDER_ITEM = {
   renderLine: { widget: 'checkbox' },
   renderNote: { widget: 'checkbox' },
   noiseNote: { widget: 'checkbox' },
-  renderDoubleHint: { widget: 'checkbox' },
+  noiseNoteTint: { widget: 'checkbox' },
+  noiseLine: { widget: 'checkbox' },
+  noiseLineTint: { widget: 'checkbox' },
+  renderDoubleHint: {
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
   renderPendingNote: { widget: 'checkbox' },
   pendingNoteColor: { widget: 'color' },
   renderUiPause: { widget: 'checkbox' },
   renderUiName: { widget: 'checkbox' },
   renderUiDifficulty: { widget: 'checkbox' },
-  renderUiLevel: { widget: 'checkbox' },
+  renderUiLevel: {
+    enabled: (ui) => ui.renderUiDifficulty, widget: 'checkbox' },
   renderUiScore: { widget: 'checkbox' },
   renderUiCombo: { widget: 'checkbox' },
   renderUiBar: { widget: 'checkbox' },
@@ -194,14 +204,31 @@ const RENDER_ITEM = {
   flipChart: { widget: 'checkbox' },
   flipUi: { widget: 'checkbox' },
   mirrorAngle: { widget: 'number', uiValue: 'number' },
-  renderBg: { widget: 'checkbox' },
-  particle: { widget: 'checkbox' },
-  particleSquare: { widget: 'checkbox' },
+  renderBg: {
+    label: 'render-background',
+    tip: 'render-background-tip', widget: 'checkbox' },
+  particle: {
+    label: 'render-particle',
+    tip: 'render-particle-tip', widget: 'checkbox' },
+  particleSquare: {
+    label: 'render-particle-square',
+    tip: 'render-particle-square-tip', widget: 'checkbox' },
   hitFxRandomFlip: { widget: 'checkbox' },
   hitFxRandomFlipChance: { widget: 'number' },
-  hitFxFollowRotation: { widget: 'checkbox' },
-  renderBlockArea: { widget: 'checkbox' },
-  blockAreaHover: { widget: 'checkbox' },
+  hitFxFollowRotation: {
+    enabled: (ui) => ui.particle, widget: 'checkbox' },
+  hitFxScale: {
+    enabled: (ui) => ui.particle, widget: 'number' },
+  hitFxAlpha: {
+    enabled: (ui) => ui.particle, widget: 'number' },
+  hitFxColorTap: { widget: 'textarea' },
+  hitFxColorDrag: { widget: 'textarea' },
+  hitFxColorHold: { widget: 'textarea' },
+  hitFxColorFlick: { widget: 'textarea' },
+  renderBlockArea: {
+    tip: 'render-block-area-tips', widget: 'checkbox' },
+  blockAreaHover: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
   blockAreaHoverRadius: { widget: 'number' },
 } satisfies Partial<FieldTable>;
 
@@ -217,6 +244,9 @@ const CHART = {
   chartRatio: { widget: 'number', uiValue: 'number' },
   effectChartInput: { widget: 'checkbox' },
   noteScale: { widget: 'number', uiValue: 'number' },
+  noteAlpha: { widget: 'number' },
+  holdBodyAlpha: { widget: 'number' },
+  holdWidthScale: { widget: 'number' },
   // 「正弦轨迹」：一行齿轮（开关 + A / ω / φ / 整体绝对值），控件写在 ConfigView 的 `sec-more-chart` 里
   noteBounce: { widget: 'checkbox' },
   noteBounceAmplitude: { widget: 'number' },
@@ -352,6 +382,7 @@ const CHART = {
   chartModReplace: { widget: 'checkbox' },
   // 按键替换是四组映射（TAP→? / DRAG→? / HOLD→? / FLICK→?），每组一个下拉框
   chartModReplaceTap: {
+    tip: 'chart-mod-replace-row-tip',
     widget: 'autocomplete',
     note: '界面是本地化键名，配置是 STD_NOTE_TYPES 里的英文词',
     toConfig: (ui, ctx) => STD_NOTE_TYPES[ctx.noteTypes.indexOf(ui.chartModReplaceTap)] ?? STD_NOTE_TYPES[0],
@@ -359,6 +390,7 @@ const CHART = {
       ctx.noteTypes[STD_NOTE_TYPES.indexOf(value as (typeof STD_NOTE_TYPES)[number])] ?? ctx.noteTypes[0] ?? value,
   },
   chartModReplaceDrag: {
+    tip: 'chart-mod-replace-row-tip',
     widget: 'autocomplete',
     note: '界面是本地化键名，配置是 STD_NOTE_TYPES 里的英文词',
     toConfig: (ui, ctx) => STD_NOTE_TYPES[ctx.noteTypes.indexOf(ui.chartModReplaceDrag)] ?? STD_NOTE_TYPES[1],
@@ -366,6 +398,7 @@ const CHART = {
       ctx.noteTypes[STD_NOTE_TYPES.indexOf(value as (typeof STD_NOTE_TYPES)[number])] ?? ctx.noteTypes[1] ?? value,
   },
   chartModReplaceHold: {
+    tip: 'chart-mod-replace-row-tip',
     widget: 'autocomplete',
     note: '界面是本地化键名，配置是 STD_NOTE_TYPES 里的英文词',
     toConfig: (ui, ctx) => STD_NOTE_TYPES[ctx.noteTypes.indexOf(ui.chartModReplaceHold)] ?? STD_NOTE_TYPES[2],
@@ -373,6 +406,7 @@ const CHART = {
       ctx.noteTypes[STD_NOTE_TYPES.indexOf(value as (typeof STD_NOTE_TYPES)[number])] ?? ctx.noteTypes[2] ?? value,
   },
   chartModReplaceFlick: {
+    tip: 'chart-mod-replace-row-tip',
     widget: 'autocomplete',
     note: '界面是本地化键名，配置是 STD_NOTE_TYPES 里的英文词',
     toConfig: (ui, ctx) => STD_NOTE_TYPES[ctx.noteTypes.indexOf(ui.chartModReplaceFlick)] ?? STD_NOTE_TYPES[3],
@@ -417,18 +451,33 @@ const CHART = {
   chartModHide: { widget: 'checkbox' },
   // 「游玩分屏」：只影响试玩入口（开两个窗口），面板开关放在「谱面修改」分区开头。
   playSplitView: { widget: 'checkbox' },
-  forceAspectRatio: { widget: 'checkbox' },
-  foldAnimation: { widget: 'checkbox' },
+  forceAspectRatio: {
+    label: 'info.force-aspect-ratio',
+    tip: 'info.force-aspect-ratio-tip', widget: 'checkbox' },
+  foldAnimation: {
+    label: 'info.fold-animation',
+    tip: 'info.fold-animation-tip', widget: 'checkbox' },
   aspectRatio: {
     widget: 'number',
     uiValue: 'number',
     note: '界面是「宽 : 高」两个框，换算是 ConfigView 里的本地 ref + watcher（打字时不打断），这里只存比值本身',
   },
-  noteUniformScale: { widget: 'checkbox' },
-  holdPartialCover: { widget: 'checkbox' },
-  negativeLengthHold: { widget: 'checkbox' },
+  noteUniformScale: {
+    label: 'info.note-uniform-scale',
+    tip: 'info.note-uniform-scale-tip',
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
+  holdPartialCover: {
+    label: 'info.hold-partial-cover',
+    tip: 'info.hold-partial-cover-tip',
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
+  negativeLengthHold: {
+    label: 'info.negative-length-hold',
+    tip: 'info.negative-length-hold-tip',
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
   holdParticleIntervalRatio: { widget: 'number' },
   lineLength: { widget: 'number' },
+  lineThicknessScale: { widget: 'number' },
+  lineAlpha: { widget: 'number' },
   // 总分 / 偏移的配置值仍随预设与 config.toml 存，但**控件搬到了「谱面信息」**
   // （RenderView 的 chart-info 插槽）。这里用 `derived` + `syncToUi: false`：
   //   - `applyConfig()` 不把它们写进界面（表单那边由 ConfigView 用 `bindChartInfoSlot` 填）；
@@ -627,7 +676,8 @@ const JUDGE = {
   judgeRangeWidthFlick: { widget: 'number', uiValue: 'number' },
   judgeRangeLength: { widget: 'number', uiValue: 'number' },
   judgeRangeColor: { widget: 'color' },
-  judgeRangeNoiseOcclusion: { widget: 'checkbox' },
+  judgeRangeNoiseOcclusion: {
+    enabled: (ui) => ui.renderBlockArea || ui.simplifiedBlockArea, widget: 'checkbox' },
   notecolor: { widget: 'textarea' },
   rrHitFxColor: {
     widget: 'textarea',
@@ -644,34 +694,84 @@ const JUDGE = {
 /* `section` 只是配置族归类，不代表界面位置：`blockAreaLava`（岩浆噪域）与
    `blockAreaForce*`（强制定位）在界面上位于谱面组的「更多」（ConfigView.vue 的 `sec-more-chart`）。 */
 const BLOCK_AREA = {
-  blockAreaNoiseBlotch: { widget: 'checkbox' },
-  blockAreaDistort: { widget: 'checkbox' },
-  blockAreaSpark: { widget: 'checkbox' },
+  blockAreaNoiseBlotch: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaDistort: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaSpark: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
   simplifiedBlockArea: { widget: 'checkbox' },
-  simplifiedBlockAreaText: { widget: 'checkbox' },
-  blockAreaReuse: { widget: 'checkbox' },
-  blockAreaLava: { widget: 'checkbox' },
-  directBlockHollow: { widget: 'checkbox' },
+  simplifiedBlockAreaText: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaReuse: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaLava: {
+    enabled: (ui) => ui.renderBlockArea && !ui.simplifiedBlockArea, widget: 'checkbox' },
+  directBlockHollow: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
   blockAreaForcePosition: { widget: 'checkbox' },
-  blockAreaForceShow: { widget: 'checkbox' },
-  blockAreaForceInvert: { widget: 'checkbox' },
-  blockAreaForceKeepNoise: { widget: 'checkbox' },
+  blockAreaForceShow: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaForceInvert: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
+  blockAreaForceKeepNoise: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
   blockAreaDensity: { widget: 'number' },
   blockAreaNormalColor: { widget: 'color' },
   blockAreaDisplaceStrength: { widget: 'number' },
+  blockAreaColorRadius: { widget: 'number' },
+  blockAreaFillStrength: { widget: 'number' },
   blockAreaPixelScale: { widget: 'number' },
   blockAreaDisplaceSpeed: { widget: 'number' },
   blockAreaNoiseRadius: { widget: 'number' },
   blockAreaNoiseSmoothness: { widget: 'number' },
   blockAreaEdgeNoise: { widget: 'number' },
+  blockAreaEdgeOpacity: { widget: 'number' },
+  /** 留空 = 官方描边色（仍跟着「噪域颜色」的色相走）；填了 HEX 就固定用它。 */
+  blockAreaEdgeColor: {
+    widget: 'color',
+    toUi: (value) => (value ? rgbToHex(value) : ''),
+    toConfig: (ui) => (String(ui.blockAreaEdgeColor ?? '').trim() ? hexToRgb(String(ui.blockAreaEdgeColor)) : null),
+  },
+  blockAreaGlowIntensity: { widget: 'number' },
+  /** 留空 = 官方辉光色（同样跟着「噪域颜色」的色相走）。 */
+  blockAreaGlowColor: {
+    widget: 'color',
+    toUi: (value) => (value ? rgbToHex(value) : ''),
+    toConfig: (ui) => (String(ui.blockAreaGlowColor ?? '').trim() ? hexToRgb(String(ui.blockAreaGlowColor)) : null),
+  },
+  blockAreaShineSpeed: { widget: 'number' },
+  blockAreaShineBrightness: { widget: 'number' },
+  blockAreaDisabledOpacity: { widget: 'number' },
+  blockAreaColorBlur: { widget: 'number' },
+  blockAreaNoiseEvoSpeed: { widget: 'number' },
+  /** 留空 = 官方火花色。 */
+  blockAreaSparkColor: {
+    widget: 'color',
+    toUi: (value) => (value ? rgbToHex(value) : ''),
+    toConfig: (ui) => (String(ui.blockAreaSparkColor ?? '').trim() ? hexToRgb(String(ui.blockAreaSparkColor)) : null),
+  },
+  blockAreaSparkOpacity: { widget: 'number' },
+  blockAreaSparkHueShift: { widget: 'number' },
+  blockAreaSparkDisplace: { widget: 'number' },
+  /** 留空 = 官方红。 */
+  blockAreaNoiseTint: {
+    widget: 'color',
+    toUi: (value) => (value ? rgbToHex(value) : ''),
+    toConfig: (ui) => (String(ui.blockAreaNoiseTint ?? '').trim() ? hexToRgb(String(ui.blockAreaNoiseTint)) : null),
+  },
+  blockAreaDisplaceBlend: { widget: 'number' },
   blockAreaAlpha: { widget: 'number' },
-  blockAreaDrawOnTop: { widget: 'checkbox' },
-  blockAreaIgnoreSkin: { widget: 'checkbox' },
+  blockAreaDrawOnTop: {
+    enabled: (ui) => ui.renderBlockArea && !ui.blockAreaReveal, widget: 'checkbox' },
+  blockAreaIgnoreSkin: {
+    enabled: (ui) => ui.renderBlockArea && !ui.blockAreaReveal, widget: 'checkbox' },
   blockAreaReveal: { widget: 'checkbox' },
   blockAreaRevealCutouts: { widget: 'checkbox' },
   blockAreaRevealOutline: { widget: 'checkbox' },
   blockAreaRevealAlpha: { widget: 'number' },
-  blockAreaSwapActivation: { widget: 'checkbox' },
+  blockAreaSwapActivation: {
+    enabled: (ui) => ui.renderBlockArea, widget: 'checkbox' },
   blockAreaColor: { widget: 'color' },
   simplifiedBlockAreaTextColor: { widget: 'color' },
   simplifiedBlockAreaTextPaleColor: { widget: 'color' },
@@ -716,13 +816,22 @@ const LAVA_FALL = {
 
 /* ========================== 性能与兼容 ============================ */
 const PERFORMANCE = {
-  preserveFramebuffer: { widget: 'checkbox' },
+  preserveFramebuffer: {
+    tip: 'preserve-framebuffer-tips', widget: 'checkbox' },
   aggressiveChart: { widget: 'checkbox' },
-  aggressiveNote: { widget: 'checkbox' },
-  aggressiveParticle: { widget: 'checkbox' },
-  renderLineExtra: { widget: 'checkbox' },
-  hideNotesOnNegativeLineAlpha: { widget: 'checkbox' },
-  renderExtra: { widget: 'checkbox' },
+  aggressiveNote: {
+    tip: 'aggressive-note-tips',
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
+  aggressiveParticle: {
+    tip: 'aggressive-particle-tips',
+    enabled: (ui) => ui.particle || ui.particleSquare, widget: 'checkbox' },
+  renderLineExtra: {
+    tip: 'render-line-extra-tips',
+    enabled: (ui) => ui.renderLine, widget: 'checkbox' },
+  hideNotesOnNegativeLineAlpha: {
+    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
+  renderExtra: {
+    tip: 'render-extra-tips', widget: 'checkbox' },
   roman: { widget: 'checkbox' },
   chinese: { widget: 'checkbox' },
   maxParticles: {

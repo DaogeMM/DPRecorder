@@ -11,6 +11,13 @@
  *   - `cfg-item--bare`：`bare` 时不画条目名、不留行高，只给开关本体
  *     （三级菜单 PhiSubMenu 的标题行要把开关摆在标题右边）。
  */
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+import { RENDER_FIELDS } from '../config/fields';
+import { kebab } from '../config/labels';
+import { useConfigUi } from '../config/uiContext';
+
 const props = defineProps<{
   modelValue: boolean;
   label?: string;
@@ -22,6 +29,8 @@ const props = defineProps<{
   /** 半尺寸开关（96×42 → 48×21）。给二级分区 PhiSection 的标题行用 ——
    *  勾选框放在二级菜单标题右边，留一点间隙，尺寸缩小 50%。 */
   small?: boolean;
+  /** 配置键名：标题/提示/可用性都从 fields.ts 的规格表取，见 ../config/labels.ts */
+  field?: string;
 }>();
 
 const emit = defineEmits<{
@@ -29,8 +38,37 @@ const emit = defineEmits<{
   change: [];
 }>();
 
+const { t, te } = useI18n();
+const ui = useConfigUi();
+
+/** 规格表里的条目；没传 `field`（其它设置页复用本控件）时为空 */
+const spec = computed(() => (props.field ? RENDER_FIELDS[props.field as keyof typeof RENDER_FIELDS] : undefined));
+
+/** 标题键：条目里写了就用它，否则按字段名转 kebab 并确认译文存在 */
+const labelKey = computed(() => {
+  if (!props.field) return null;
+  const explicit = spec.value?.label;
+  return explicit ?? (te(kebab(props.field)) ? kebab(props.field) : null);
+});
+
+const tipKey = computed(() => {
+  if (!props.field) return null;
+  const explicit = spec.value?.tip;
+  return explicit ?? (te(`${kebab(props.field)}-tip`) ? `${kebab(props.field)}-tip` : null);
+});
+
+const text = computed(() => props.label ?? (labelKey.value ? t(labelKey.value) : ''));
+const hint = computed(() => props.tip ?? (tipKey.value ? t(tipKey.value) : undefined));
+
+/** 可用性：模板显式传 `disabled` 时以模板为准，否则取规格表的 `enabled(ui)` */
+const isDisabled = computed(() => {
+  if (props.disabled !== undefined) return props.disabled;
+  if (spec.value?.enabled && ui) return !spec.value.enabled(ui);
+  return false;
+});
+
 function toggle() {
-  if (props.disabled) return;
+  if (isDisabled.value) return;
   emit('update:modelValue', !props.modelValue);
   emit('change');
 }
@@ -40,9 +78,9 @@ function toggle() {
   <div
     class="cfg-item cfg-item--switch"
     :class="{ 'cfg-item--full': full, 'cfg-item--bare': bare }"
-    :title="tip || undefined"
+    :title="hint || undefined"
   >
-    <span v-if="label && !bare" class="cfg-item__label">{{ label }}</span>
+    <span v-if="text && !bare" class="cfg-item__label">{{ text }}</span>
     <div class="cfg-item__control">
       <button
         type="button"
@@ -50,7 +88,7 @@ function toggle() {
         :class="{ 'cfg-switch--on': modelValue, 'cfg-switch--small': small }"
         role="switch"
         :aria-checked="modelValue"
-        :disabled="disabled"
+        :disabled="isDisabled"
         @click="toggle"
       >
         <span class="cfg-switch__opt cfg-switch__opt--yes"><v-icon icon="mdi-check" :size="small ? 12 : 18" /></span>
