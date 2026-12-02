@@ -17,6 +17,7 @@ use dps::{
     fs::{self, FileSystem},
     info::ChartInfo,
     scene::{game::WAIT_TIME, BasicPlayer, EndingScene, GameMode, GameScene, LoadingScene},
+    score::{plan_lead, PlanJudgement},
     time::TimeManager,
     ui::{FontArc, TextPainter},
     Main,
@@ -211,6 +212,12 @@ pub struct RenderConfig {
     pub note_bounce_phase: f32,
     /// 「正弦轨迹」的整体绝对值：打开后取 `|sin|`，只朝一个方向跳
     pub note_bounce_absolute: bool,
+    /// 「卡顿变速」：全谱按固定周期「停一下、再窜一下」，改滚动速度曲线（不是纯视觉）
+    pub stutter_speed: bool,
+    /// 「卡顿变速」的周期（秒）：每段「冻结 + 冲刺」的总长，0.2 = 每秒 5 闪
+    pub stutter_speed_interval: f32,
+    /// 「卡顿变速」每周期里冻结的比例（0~0.99）：前 80% 停住，后 20% 冲刺
+    pub stutter_speed_freeze: f32,
     pub player_avatar: Option<String>,
     pub player_name: String,
     pub player_rks: f32,
@@ -1021,6 +1028,9 @@ impl Default for RenderConfig {
             note_bounce_omega: 12.566,
             note_bounce_phase: 0.,
             note_bounce_absolute: false,
+            stutter_speed: false,
+            stutter_speed_interval: 0.2,
+            stutter_speed_freeze: 0.8,
             player_name: "DaogeMM".to_string(),
             player_rks: 17.0,
             sample_count: 8,
@@ -2312,6 +2322,16 @@ pub async fn main(cmd: bool) -> Result<()> {
         let track_length = prpr_config.play_end_time.unwrap_or(music_length).min(music_length);
         chart.apply_chart_mods(&chart_mods, aspect, track_length);
     }
+    // 「卡顿变速」同样会改按键高度（打击音轨按按键时刻铺，不改就和画面对不上），
+    // 参数与 `GameScene::new` 保持一致；那边再调一次会被 `Chart::stutter_speed_applied` 挡掉。
+    if prpr_config.stutter_speed {
+        let track_length = prpr_config.play_end_time.unwrap_or(music_length).min(music_length);
+        chart.apply_stutter_speed(
+            prpr_config.stutter_speed_interval as f64,
+            prpr_config.stutter_speed_freeze as f64,
+            track_length,
+        );
+    }
     let offset = chart.offset + info.offset;
     // 谱面里可能有写到音乐结束之后的按键（长条尾端尤其常见）：成片长度若仍按音乐长度收尾，
     // 这些按键在录像里会被切断。与 `GameScene::new` 共用同一条规则，保证录像的结束时刻与
@@ -2494,6 +2514,13 @@ pub async fn main(cmd: bool) -> Result<()> {
         let judge_offset = config.judge_offset;
         let sfx_start_time = config.play_start_time - config.judge_offset;
         let sfx_end_time = sfx_start_time + chart_length_sfx;
+        // 「分数策略」的谱面要按策略铺音：点名的 Miss 不响，Good 提前到点按的那一刻响，
+        // 没点名的也带上和回放相同的随机提前量 —— 否则成片里漏掉的按键照样「嗒」一声，
+        // 和试玩 / 预览里听到的对不上。
+        let score_plan = chart
+            .score_strategy
+            .as_ref()
+            .map(|it| it.plan_map(&chart));
         let mut sfx_list: Vec<SfxEntry> = Vec::with_capacity(
             chart
                 .lines
@@ -2501,28 +2528,41 @@ pub async fn main(cmd: bool) -> Result<()> {
                 .map(|line| line.notes.len())
                 .sum::<usize>(),
         );
+        for (line_index, line) in chart.lines.iter().enumerate() {
+            for (note_index, note) in line.notes.iter().enumerate() {
+                if note.fake {
+                    continue;
+                }
+                let plan = score_plan
+                    .as_ref()
+                    .and_then(|it| it.get(&(line_index as u32, note_index as u32)))
+                    .copied();
+                if matches!(plan, Some(PlanJudgement::Miss)) {
+                    continue;
+                }
+                // 只有带策略的谱面才有随机提前量；普通谱面仍按判定线上的时刻铺音
+                let lead = if score_plan.is_some() { plan_lead(plan, line_index, note_index) } else { 0.0 };
+                let time = note.time - lead;
+                if !(time > sfx_start_time && time < sfx_end_time) {
+                    continue;
+                }
+                let Some(sfx) = get_hitsound(note) else {
+                    continue;
+                };
+                sfx_list.push((
+                    before_time + time * speed_time_ratio + judge_offset
+                        - config.play_start_time * speed_time_ratio,
+                    sfx,
+                    time,
+                    dps::core::water::note_kind_tag(&note.kind),
+                    note.height,
+                    note_position(note),
+                ));
+            }
+        }
+        let len = sfx_list.len();
 
-        if config.audio_mix_optimization {
-            chart
-                .lines
-                .iter()
-                .flat_map(|line| &line.notes)
-                .filter(|note| !note.fake && note.time > sfx_start_time && note.time < sfx_end_time)
-                .for_each(|note| {
-                    if let Some(sfx) = get_hitsound(&note) {
-                        sfx_list.push((
-                            before_time + note.time * speed_time_ratio + judge_offset
-                                - config.play_start_time * speed_time_ratio,
-                            sfx,
-                            note.time,
-                            dps::core::water::note_kind_tag(&note.kind),
-                            note.height,
-                            note_position(&note),
-                        ));
-                    }
-                });
-            let len = sfx_list.len();
-
+        let kept_sfx_list: Vec<SfxEntry> = if config.audio_mix_optimization {
             sfx_list.sort_by(|a, b| {
                 let a1 = round_to_step(a.0, 0.005);
                 let a2 = round_to_step(b.0, 0.005);
@@ -2554,29 +2594,31 @@ pub async fn main(cmd: bool) -> Result<()> {
                     last_t = pos;
                     count = 1;
                     kept_sfx_list.push((pos, clip, note_time, kind_tag, note_height, position_x));
-                } else {
-                    if count < 3 {
-                        kept_sfx_list.push((pos, clip, note_time, kind_tag, note_height, position_x));
-                        count += 1;
-                    }
+                } else if count < 3 {
+                    kept_sfx_list.push((pos, clip, note_time, kind_tag, note_height, position_x));
+                    count += 1;
                 }
             }
-            drop(sfx_list);
+            kept_sfx_list
+        } else {
+            sfx_list
+        };
 
-            let num = kept_sfx_list.len();
+        let num = kept_sfx_list.len();
+        if ipc {
+            send(IPCEvent::MixingSfx(num as u64));
+        }
+        for (pos, sfx, note_time, kind_tag, note_height, position_x) in kept_sfx_list {
+            place_sfx(pos, sfx, position_x);
+            sfx_placed.push((pos, sfx, note_time, kind_tag, note_height, position_x));
             if ipc {
-                send(IPCEvent::MixingSfx(num as u64));
+                send(IPCEvent::Sfx);
             }
-            for (pos, sfx, note_time, kind_tag, note_height, position_x) in kept_sfx_list {
-                place_sfx(pos, sfx, position_x);
-                sfx_placed.push((pos, sfx, note_time, kind_tag, note_height, position_x));
-                if ipc {
-                    send(IPCEvent::Sfx);
-                }
-            }
+        }
 
-            let elapsed = sfx_time.elapsed();
-            stages.push(("打击音效", elapsed));
+        let elapsed = sfx_time.elapsed();
+        stages.push(("打击音效", elapsed));
+        if config.audio_mix_optimization {
             crate::console!(
                 "[谱面] 打击音效 {} 个（等效 {:.2} 个/秒，实际 {:.2} 个/秒）",
                 len,
@@ -2584,38 +2626,6 @@ pub async fn main(cmd: bool) -> Result<()> {
                 num as f32 / elapsed.as_secs_f32()
             )
         } else {
-            chart
-                .lines
-                .iter()
-                .flat_map(|line| &line.notes)
-                .filter(|note| !note.fake && note.time > sfx_start_time && note.time < sfx_end_time)
-                .for_each(|note| {
-                    if let Some(sfx) = get_hitsound(&note) {
-                        sfx_list.push((
-                            before_time + note.time * speed_time_ratio + judge_offset
-                                - config.play_start_time * speed_time_ratio,
-                            sfx,
-                            note.time,
-                            dps::core::water::note_kind_tag(&note.kind),
-                            note.height,
-                            note_position(&note),
-                        ));
-                    }
-                });
-            let num = sfx_list.len();
-            if ipc {
-                send(IPCEvent::MixingSfx(num as u64));
-            }
-            for (pos, sfx, note_time, kind_tag, note_height, position_x) in sfx_list {
-                place_sfx(pos, sfx, position_x);
-                sfx_placed.push((pos, sfx, note_time, kind_tag, note_height, position_x));
-                if ipc {
-                    send(IPCEvent::Sfx);
-                }
-            }
-
-            let elapsed = sfx_time.elapsed();
-            stages.push(("打击音效", elapsed));
             crate::console!(
                 "[谱面] 打击音效 {} 个（{:.2} 个/秒）",
                 num,

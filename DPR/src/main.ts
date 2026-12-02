@@ -38,6 +38,7 @@ import noisePlayerzhCN from './locales/zh-CN/noise-player.json';
 import malodyzhCN from './locales/zh-CN/malody.json';
 import berryzhCN from './locales/zh-CN/berry.json';
 import debuggerzhCN from './locales/zh-CN/debugger.json';
+import scorezhCN from './locales/zh-CN/score.json';
 
 // 界面只有简体中文：没有语言切换，也不再读 localStorage 里的 `locale`
 // （旧版本存过 en / zh-TW，留着也不生效）。`t('key')` 的写法保留，键都在
@@ -59,6 +60,7 @@ const i18n = createI18n({
       ...malodyzhCN,
       ...berryzhCN,
       ...debuggerzhCN,
+      ...scorezhCN,
     },
   },
   legacy: false,

@@ -11,6 +11,7 @@ pub mod l10n;
 pub mod parse;
 pub mod particle;
 pub mod scene;
+pub mod score;
 pub mod task;
 pub mod time;
 pub mod ui;

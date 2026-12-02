@@ -212,6 +212,12 @@ export interface RenderConfig {
   noteBouncePhase: number;
   /** 正弦轨迹的整体绝对值：打开后取 |sin|，只朝一个方向跳 */
   noteBounceAbsolute: boolean;
+  /** 卡顿变速：全谱按固定周期「停一下、再窜一下」，改滚动速度曲线（不是纯视觉） */
+  stutterSpeed: boolean;
+  /** 卡顿变速的周期（秒）：每段「冻结 + 冲刺」的总长，0.2 = 每秒 5 闪 */
+  stutterSpeedInterval: number;
+  /** 卡顿变速每周期里冻结的比例（0~0.99）：前 80% 停住，后 20% 冲刺 */
+  stutterSpeedFreeze: number;
   playerAvatar: string | null;
   playerName: string;
   playerRks: number;

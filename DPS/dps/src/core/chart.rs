@@ -79,6 +79,14 @@ pub struct Chart {
     /// 配置里的改谱开关在这一趟之后**仍然保持打开**：纯配置谱面 / 定轨谱面的画面（拍平、噪域、
     /// 判定范围）渲染时还要读它们，清掉就没画面了。
     chart_mods_applied: bool,
+    /// 「卡顿变速」是否已经落到这份谱面上：与 `chart_mods_applied` 同理，渲染器先改一遍、
+    /// `GameScene` 再按同一份配置调一次时不能把曲线叠两层。
+    stutter_speed_applied: bool,
+    /// 「分数策略」：谱面包根上的 `strategy.json`（Editor 的分数计算器写进去的）。
+    ///
+    /// AUTOPLAY 判定时按它把点名的按键打成 Good / Bad / Miss（见 `crate::score`）；
+    /// 为空表示这张谱面没有策略，一切照旧。
+    pub score_strategy: Option<crate::score::ScoreStrategy>,
 }
 
 impl Chart {
@@ -126,6 +134,8 @@ impl Chart {
             block_area_renderer: RefCell::new(BlockAreaRenderer::default()),
             trs,
             chart_mods_applied: false,
+            stutter_speed_applied: false,
+            score_strategy: None,
         }
     }
 
@@ -207,6 +217,20 @@ impl Chart {
         if mods.hide {
             super::chart_mod::hide_notes(&mut self.lines);
         }
+        super::chart_mod::finish(&mut self.lines);
+    }
+
+    /// 全谱卡顿变速（见 `core::stutter_speed`）：谱面修改之后再整体叠一层。
+    ///
+    /// 它不算「谱面修改」，也不走 `Mods`，所以谱面修改开着时照样能叠；但同一份谱面只该生效一次，
+    /// 渲染器先改一遍、`GameScene` 再调一次时由 `stutter_speed_applied` 挡掉。
+    /// `track_end` 用来把曲线铺满整局（与谱面修改那份是同一个终点）。
+    pub fn apply_stutter_speed(&mut self, interval: f64, freeze: f64, track_end: f64) {
+        if self.stutter_speed_applied {
+            return;
+        }
+        self.stutter_speed_applied = true;
+        super::stutter_speed::apply(&mut self.lines, interval, freeze, track_end);
         super::chart_mod::finish(&mut self.lines);
     }
 

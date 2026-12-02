@@ -45,6 +45,8 @@ pub mod chart_mod;
 
 pub mod fixed_lane;
 
+pub mod stutter_speed;
+
 pub mod jingluan_sp;
 
 pub mod message_sp;

@@ -20,6 +20,7 @@ mod merge;
 mod noise_player;
 mod preview;
 mod render;
+mod score_calc;
 mod split;
 mod task;
 
@@ -460,6 +461,10 @@ pub fn run() -> Result<()> {
             malody_convert::dpe_malody_probe,
             malody_convert::dpe_malody_convert,
             malody_convert::get_dpe_malody_dir_path,
+            score_calc::score_calc_probe,
+            score_calc::score_calc_plan,
+            score_calc::score_calc_write,
+            score_calc::get_dpe_score_dir_path,
             berry_convert::dpe_berry_probe,
             berry_convert::dpe_berry_convert,
             berry_convert::get_dpe_berry_dir_path,

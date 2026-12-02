@@ -10,7 +10,7 @@
     "choose": {
         "archive": "压缩包",
         "folder": "文件夹",
-        "can-also-drop": "（也可拖放谱面）",
+        "can-also-drop": "（可拖放谱面至此）",
         "select-or-drop": "选择或拖放谱面",
         "drop": "拖放谱面",
         "chart-file": "谱面文件",

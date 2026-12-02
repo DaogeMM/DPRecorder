@@ -253,6 +253,10 @@ const CHART = {
   noteBounceOmega: { widget: 'number' },
   noteBouncePhase: { widget: 'number' },
   noteBounceAbsolute: { widget: 'checkbox' },
+  // 「卡顿变速」：一行齿轮（开关 + 周期 / 冻结比例），控件写在 ConfigView 的 `sec-chart-test` 里
+  stutterSpeed: { widget: 'checkbox' },
+  stutterSpeedInterval: { widget: 'number' },
+  stutterSpeedFreeze: { widget: 'number' },
   speed: { widget: 'combobox' },
   fade: { widget: 'number' },
   chartDebugLine: { widget: 'number', uiValue: 'number' },

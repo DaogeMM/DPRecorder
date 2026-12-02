@@ -489,6 +489,21 @@ impl GameScene {
     
 
     pub async fn load_chart(fs: &mut dyn FileSystem, info: &ChartInfo, config: &Config) -> Result<(Chart, ChartFormat)> {
+        Self::load_chart_impl(fs, info, config, true).await
+    }
+
+    /// 只解析谱面、不给判定线建贴图：分数计算 / 转谱这类「只要数据」的地方跑在后台线程上，
+    /// 没有图形上下文，建贴图会 panic。图片判定线的贴图缺失不影响数按键。
+    pub async fn load_chart_no_textures(fs: &mut dyn FileSystem, info: &ChartInfo, config: &Config) -> Result<(Chart, ChartFormat)> {
+        Self::load_chart_impl(fs, info, config, false).await
+    }
+
+    async fn load_chart_impl(
+        fs: &mut dyn FileSystem,
+        info: &ChartInfo,
+        config: &Config,
+        load_textures: bool,
+    ) -> Result<(Chart, ChartFormat)> {
         let extra = if config.render_extra {
             if let Some(extra) = fs.load_file("extra.json").await.ok().map(String::from_utf8).transpose()? {
                 parse_extra(&extra, fs).await.context("Failed to parse extra")?
@@ -526,7 +541,18 @@ impl GameScene {
                 r.read()
             }
         }?;
-        chart.load_textures(fs).await?;
+        if load_textures {
+            chart.load_textures(fs).await?;
+        }
+        // 「分数策略」：包根上的 `strategy.json`（Editor 的分数计算器写进来）。坏文件只警告、
+        // 当成没有策略 —— 一张谱面不该因为附带文件坏了就放不出来。
+        if let Ok(bytes) = fs.load_file(crate::score::STRATEGY_FILE).await {
+            if let Some(strategy) = std::str::from_utf8(&bytes).ok().and_then(crate::score::ScoreStrategy::parse) {
+                chart.score_strategy = Some(strategy);
+            } else {
+                tracing::warn!("[score] strategy.json 解析失败，已忽略");
+            }
+        }
         // 「谱面修改」（纯配置谱面 / 定轨谱面 / 按键替换…）不在这里做：其中「长条延长」要把长按尾端钉在
         // 音乐结束前，得先有 `Resource::track_length`，所以统一放到 `GameScene::new` 里、
         // `Resource` 建好之后调 `Chart::apply_chart_mods`。四种谱面格式在那之前也都汇成同一个 `Chart`。
@@ -611,6 +637,16 @@ impl GameScene {
         let chart_mods = crate::core::chart_mod::Mods::from_config(&res.config);
         if !chart_mods.is_empty() {
             chart.apply_chart_mods(&chart_mods, res.aspect_ratio, res.track_length);
+        }
+
+        // 「卡顿变速」：全谱滚动速度的固定节奏，叠在谱面修改之上（它不是谱面修改的一类）。
+        // 同样放在判定表之前，`Judge` 建表时拿到的就是改过的按键。
+        if res.config.stutter_speed {
+            chart.apply_stutter_speed(
+                res.config.stutter_speed_interval as f64,
+                res.config.stutter_speed_freeze as f64,
+                res.track_length,
+            );
         }
 
         let offset = chart.offset + info_offset + res.config.offset;

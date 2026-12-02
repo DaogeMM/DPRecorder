@@ -2,6 +2,7 @@ use crate::{
     config::Config,
     core::{BadNote, Chart, NOTE_WIDTH_RATIO_BASE, Note, NoteKind, Point, Resource, Vector, block_touch_blocked},
     ext::{NotNanExt, get_viewport},
+    score::{plan_lead, PlanJudgement},
 };
 use macroquad::prelude::{
     utils::{register_input_subscriber, repeat_all_miniquad_input},
@@ -384,6 +385,12 @@ pub struct Judge {
     /// 合成手指的 id 序号（加在 `SIM_FINGER_ID_BASE` 上，跟真实触点 id 分开）。
     sim_finger_seq: u64,
 
+    /// 「分数策略」（`crate::score`）点名的按键：`(判定线, 按键) -> 目标判定`。
+    ///
+    /// 只在 AUTOPLAY 下生效：点名的按键按 Good / Miss 演（Good 提前点、Miss 不点，Bad 也当
+    /// Miss），打击粒子与音效照常；没点名的照旧 Perfect。为空表示这张谱面没有策略。
+    plan: FxHashMap<(u32, u32), PlanJudgement>,
+
     pub(crate) inner: JudgeInner,
     pub judgements: RefCell<Vec<(f64, u32, u32, Result<Judgement, bool>)>>,
 }
@@ -460,6 +467,7 @@ impl Judge {
             sim_fingers: Vec::new(),
             sim_pressed: FxHashSet::default(),
             sim_finger_seq: 0,
+            plan: chart.score_strategy.as_ref().map(|it| it.plan_map(chart)).unwrap_or_default(),
 
             inner: JudgeInner::new(count_notes(chart, berry_hold)),
             judgements: RefCell::new(Vec::new()),
@@ -530,7 +538,7 @@ impl Judge {
         } else {
             Judgement::Perfect
         };
-        let mut judged = Vec::new();
+        let mut judged: Vec<(usize, u32, Option<PlanJudgement>)> = Vec::new();
         for (line_id, (line, (idx, st))) in chart.lines.iter_mut().zip(self.notes.iter_mut()).enumerate() {
             for id in idx[*st..].iter().map(|it| *it as usize) {
                 let note = &mut line.notes[id];
@@ -543,20 +551,31 @@ impl Judge {
                 match note.kind {
                     // 长条跨过 `time`：按「正在按住」记，剩下的等它自己结束
                     NoteKind::Hold { end_time, .. } if t < end_time => {
+                        let planned = self.plan.get(&(line_id as u32, id as u32)).copied().map(|it| match it {
+                            PlanJudgement::Bad => PlanJudgement::Miss,
+                            other => other,
+                        });
+                        if matches!(planned, Some(PlanJudgement::Miss)) {
+                            // 点名漏掉的长条：跳过后不按，直接判 Miss
+                            note.judge = JudgeStatus::Judged;
+                            judged.push((line_id, id as u32, planned));
+                            continue;
+                        }
                         note.judge = JudgeStatus::Hold(true, note.time, 0., true, f64::INFINITY);
                         // 长条的按下动作记成 `Err(..)`，不计入分数（与 AUTOPLAY 一致）
                         self.judgements.borrow_mut().push((t, line_id as _, id as u32, Err(true)));
                         // Berry 的长条按两个算：跳过后补判定时，头这一半也补一次。
                         if self.berry_hold {
-                            judged.push((line_id, id));
+                            judged.push((line_id, id as u32, None));
                         }
                     }
                     _ => {
+                        let planned = self.plan.get(&(line_id as u32, id as u32)).copied();
                         note.judge = JudgeStatus::Judged;
-                        judged.push((line_id, id));
+                        judged.push((line_id, id as u32, planned));
                         #[cfg(feature = "play")]
                         if res.config.health_mode.is_some() {
-                            res.health.on_judge(judge_type);
+                            res.health.on_judge(planned.map_or(judge_type, |it| it.judgement()));
                         }
                     }
                 }
@@ -568,9 +587,10 @@ impl Judge {
                 *st += 1;
             }
         }
-        for (line_id, id) in judged {
-            let note_time = chart.lines[line_id].notes[id].time;
-            self.commit(note_time, judge_type, line_id as _, id as u32, 0.);
+        for (line_id, id, planned) in judged {
+            let note_time = chart.lines[line_id].notes[id as usize].time;
+            let what = planned.map_or(judge_type, |it| it.judgement());
+            self.commit(note_time, what, line_id as _, id, 0.);
         }
     }
 
@@ -1385,7 +1405,7 @@ impl Judge {
             (Judgement::Perfect, Judgement::Perfect, 0.)
         };
         //let spd = res.config.speed;
-        let mut judgements = Vec::new();
+        let mut judgements: Vec<(usize, u32, Option<PlanJudgement>)> = Vec::new();
         for (line_id, (line, (idx, st))) in chart.lines.iter_mut().zip(self.notes.iter_mut()).enumerate() {
             for id in &idx[*st..] {
                 let note = &mut line.notes[*id as usize];
@@ -1395,7 +1415,12 @@ impl Judge {
                             note.judge = JudgeStatus::Judged;
                             // 「谱面进岩浆」：判中的按键在谱面上方留一块岩浆
                             note.lava.hit = true;
-                            judgements.push((line_id, *id));
+                            // 点名打 Good 的长条按下时就记在策略里，尾端按策略判；没点名的照旧 Perfect
+                            let planned = self.plan.get(&(line_id as u32, *id)).copied().map(|it| match it {
+                                PlanJudgement::Bad => PlanJudgement::Miss,
+                                other => other,
+                            });
+                            judgements.push((line_id, *id, planned));
                             #[cfg(feature = "play")]
                             if res.config.health_mode.is_some() {
                                 res.health.on_judge(Judgement::Perfect);
@@ -1407,13 +1432,33 @@ impl Judge {
                 if !matches!(note.judge, JudgeStatus::NotJudged) {
                     continue;
                 }
-                if note.time > t {
+                // 「分数策略」点名的按键按真实点按时机回放：Good 在判定窗内随机提前、Miss 干脆不点。
+                // 策略里的 Bad 一律按「不点」演（Bad 与 Miss 都不给分，没必要再演一个点太早的动作）。
+                let planned = self.plan.get(&(line_id as u32, *id)).copied();
+                let click = matches!(note.kind, NoteKind::Click);
+                let plan = match planned {
+                    Some(PlanJudgement::Bad) => Some(PlanJudgement::Miss),
+                    other => other,
+                };
+                // 只有带策略 JSON 的谱面才做「点按时刻随机偏移」，普通谱面仍是精确按在判定线上
+                let lead = if chart.score_strategy.is_some() { plan_lead(plan, line_id, *id as usize) } else { 0.0 };
+                if note.time - t > lead {
                     break;
+                }
+                if matches!(plan, Some(PlanJudgement::Miss)) {
+                    // 真实漏键要等按键完全过线才判；提前判会让按键在半空消失
+                    let window = if click { LIMIT_BAD } else { LIMIT_GOOD };
+                    if t < note.time + window {
+                        continue;
+                    }
+                    note.judge = JudgeStatus::Judged;
+                    judgements.push((line_id, *id, Some(PlanJudgement::Miss)));
+                    continue;
                 }
                 note.judge = if matches!(note.kind, NoteKind::Hold { .. }) {
                     if res.info.berry_hold {
                         // Berry 的长条按下去不放打击音；头单独算一个按键，尾在 `end_time` 再算一个。
-                        judgements.push((line_id, *id));
+                        judgements.push((line_id, *id, None));
                     } else {
                         if note.time >= res.config.play_start_time && !res.disable_hit_fx {
                             if note.danger_death().1 <= 0. {
@@ -1431,14 +1476,16 @@ impl Judge {
                     // JudgeStatus::Hold(true, t, (t - note.time) / spd, false, f32::INFINITY)
                     JudgeStatus::Hold(true, t, judge_time, true, f64::INFINITY)
                 } else {
-                    judgements.push((line_id, *id));
+                    judgements.push((line_id, *id, plan));
                     #[cfg(feature = "play")]
                     if res.config.health_mode.is_some() {
-                        res.health.on_judge(Judgement::Perfect);
+                        // 血量按「自动打击成功」处理：策略点名的漏键只影响结算分，
+                        // 不然一条几百个漏键的策略会中途把血打空、曲子直接断掉。
+                        res.health.on_judge(planned.map_or(judge_type, |_| Judgement::Perfect));
                     }
                     JudgeStatus::Judged
                 };
-                // 「谱面进岩浆」：判中的按键在谱面上方留一块岩浆
+                // 「谱面进岩浆」：这一帧判中的按键在谱面上方留一块岩浆
                 note.lava.hit = true;
             }
             while idx
@@ -1448,7 +1495,11 @@ impl Judge {
                 *st += 1;
             }
         }
-        for (line_id, id) in judgements.into_iter() {
+        for (line_id, id, planned) in judgements.into_iter() {
+            // 策略点名的按键按策略判，没点名的按 AUTOPLAY 的默认判定
+            let what = planned.map_or(judge_type, |it| it.judgement());
+            // 策略里的 Miss 是真的「没点」：按键不炸、不响、不留岩浆
+            let hit = !matches!(what, Judgement::Miss);
             let bpm_tint = {
                 let note = &chart.lines[line_id].notes[id as usize];
                 note.bpm_debug_tint(res, &mut chart.bpm_list.borrow_mut(), line_id)
@@ -1456,7 +1507,15 @@ impl Judge {
             let mut note_transform = {
                 let line = &mut chart.lines[line_id];
                 let note = &mut line.notes[id as usize];
-                let nt = if matches!(note.kind, NoteKind::Hold { .. }) { t } else { note.time };
+                // 策略谱按实际点按时刻取位置（Good 是提前点出来的，粒子要出在按键当时的位置）；
+                // 普通谱面保持原来的取点：长条用当前帧，其余用按键自身时刻。
+                let nt = if chart.score_strategy.is_some() {
+                    t
+                } else if matches!(note.kind, NoteKind::Hold { .. }) {
+                    t
+                } else {
+                    note.time
+                };
                 line.object.set_time(nt);
                 note.object.set_time(nt);
                 note.object.now(res)
@@ -1471,14 +1530,16 @@ impl Judge {
                     let base = match note.hit_fx_color.now_opt() {
                         Some(color) => color,
                         None if res.config.all_bad => Color::new(0., 0., 0., 0.),
-                        None => Note::hit_fx_color(res, !res.config.all_good, &note.kind),
+                        None => Note::hit_fx_color(res, matches!(what, Judgement::Perfect), &note.kind),
                     };
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
                         None => base,
                     };
-                    self.commit(t, judge_type, line_id as _, id, 0.);
-                    if note.time >= res.config.play_start_time && !res.disable_hit_fx {
+                    self.commit(t, what, line_id as _, id, 0.);
+                    // 策略点名的 Good 是提前点出来的：粒子照常出，颜色按判定换成 Good 色
+                    //（`hit_fx_color` 的 non-perfect 分支），位置在按键当时的高度
+                    if hit && note.time >= res.config.play_start_time && !res.disable_hit_fx {
                         res.with_model(line.now_transform(res, &chart.lines) * note_transform, |res| {
                             res.emit_at_origin(note.rotation(line), color)
                         });
@@ -1495,20 +1556,21 @@ impl Judge {
                     }
                 }
                 NoteKind::Hold { .. } => {
-                    self.commit(t, judge_type_hold, line_id as _, id, 0.);
+                    // 策略点名的长条按策略判（Good），没点名的仍是 AUTOPLAY 的默认判定
+                    self.commit(t, planned.map_or(judge_type_hold, |it| it.judgement()), line_id as _, id, 0.);
                 }
                 _ => {
                     let base = match note.hit_fx_color.now_opt() {
                         Some(color) => color,
                         None if res.config.all_bad => Color::new(0., 0., 0., 0.),
-                        None => Note::hit_fx_color(res, !res.config.all_good, &note.kind),
+                        None => Note::hit_fx_color(res, matches!(what, Judgement::Perfect), &note.kind),
                     };
                     let color = match bpm_tint {
                         Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
                         None => base,
                     };
-                    self.commit(t, Judgement::Perfect, line_id as _, id, 0.);
-                    if note.time >= res.config.play_start_time && !res.disable_hit_fx {
+                    self.commit(t, planned.map_or(Judgement::Perfect, |it| it.judgement()), line_id as _, id, 0.);
+                    if hit && note.time >= res.config.play_start_time && !res.disable_hit_fx {
                         res.with_model(line.now_transform(res, &chart.lines) * note_transform, |res| {
                             res.emit_at_origin(note.rotation(line), color)
                         });

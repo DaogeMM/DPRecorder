@@ -135,6 +135,9 @@ noteBounceAmplitude = 0.05     # 正弦轨迹的 A：世界单位，1 = 屏幕�
 noteBounceOmega = 12.566       # 正弦轨迹的 ω：角频率（rad/s），12.566 ≈ 每秒 2 个周期
 noteBouncePhase = 0.0          # 正弦轨迹的 φ：相位（弧度）
 noteBounceAbsolute = false     # 正弦轨迹的整体绝对值：打开后取 |sin|，只朝一个方向跳
+stutterSpeed = false                # 卡顿变速：全谱滚动速度按固定节奏「停一下、再窜一下」（改速度曲线，不是纯视觉）
+stutterSpeedInterval = 0.2          # 卡顿变速的周期（秒）：每段「冻结 + 冲刺」的总长，0.2 = 每秒 5 闪
+stutterSpeedFreeze = 0.8            # 卡顿变速每周期里冻结的比例（0~0.99）：0.8 = 前 80% 停住、后 20% 冲刺
 renderExtra = true
 pureConfigChart = false       # 谱面修改·纯配置谱面：把判定线的移动/旋转/消失/速度全部拍平，只保留按键在屏幕上的横向位置（谱面文件不受影响）
 pureConfigChartLineY = 0.1    # 纯配置谱面：判定线钉在哪个高度，0 = 屏幕底边、1 = 屏幕顶边、0.5 = 正中

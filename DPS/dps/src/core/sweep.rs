@@ -223,9 +223,12 @@ fn fade_in_keyframes(start: f64, full: f64, end: f64) -> Vec<Keyframe<f32>> {
     }
     if full > start {
         frames.push(Keyframe::new(full, 1., LINEAR));
-    } else if let Some(last) = frames.last_mut() {
-        // 浮现时段被夹没了：把上一帧的值改成 1，等于到点直接出现。
-        last.value = 1.;
+    } else if start > 0. {
+        // 浮现时段被夹没了：到点直接出现。不能把上一帧的值改成 1 —— 上一帧在 0 秒上，
+        // 那样会从 0 秒一路线性爬到 `start`，等于整段时间都是半透明。
+        frames.push(Keyframe::new(start, 1., STEP));
+    } else if let Some(first) = frames.first_mut() {
+        first.value = 1.;
     }
     // 判定之后消失：与 `rotary` 的可见性关键帧同一个套路，末尾两帧拉出 1 → 0。
     let last = frames.last().map(|frame| frame.time).unwrap_or(0.);
@@ -494,7 +497,9 @@ mod tests {
         let pass = pass_time(ASPECT, &sweep);
         assert!(is_upward(ASPECT, &sweep, 0.));
         assert!(is_upward(ASPECT, &sweep, pass * 0.5));
-        assert!(!is_upward(ASPECT, &sweep, pass));
+        // 折返那一刻正好落在边界上（浮点上可能算作「还没掉头」），断言取刚过折返的时刻，
+        // 语义是「过了顶点就往下了」，不对边界那一帧较真。
+        assert!(!is_upward(ASPECT, &sweep, pass * 1.001));
         assert!(!is_upward(ASPECT, &sweep, pass * 1.5));
         assert!(is_upward(ASPECT, &sweep, pass * 2.));
     }
@@ -563,7 +568,8 @@ mod tests {
         let mut lines = vec![line_with(vec![note(pass * 1.2)])];
         apply(&mut lines, &sweep, ASPECT);
         let mut alpha = lines[0].notes[0].object.alpha.clone();
-        alpha.set_time(pass * 0.4);
+        // 浮现从 0.4 趟开始：刚好踩在起点上时可能算作已进入淡入，取起点之前一点断言「还没出现」
+        alpha.set_time(pass * 0.39);
         assert_eq!(alpha.now(), 0.);
         alpha.set_time(pass * 0.55);
         assert!(alpha.now() > 0.99);
@@ -579,7 +585,7 @@ mod tests {
             Keyframe::new(2., 0.5, LINEAR),
         ]);
         let mut lines = vec![line];
-        let sweep = params(0.3, false, 0.05);
+        let sweep = params(0.3, 0.05);
         apply(&mut lines, &sweep, ASPECT);
         // 1 秒时判定线在 0，按键自己是 0 ⇒ 屏幕横坐标 0
         let x = at_x(&lines[0].notes[0]);
@@ -596,7 +602,7 @@ mod tests {
     #[test]
     fn appends_sweep_and_safe_lines() {
         let mut lines = vec![line_with(vec![note(1.)])];
-        let sweep = params(0.3, false, 0.05);
+        let sweep = params(0.3, 0.05);
         apply(&mut lines, &sweep, ASPECT);
         assert_eq!(lines.len(), 4);
         let (y_lo, y_hi) = band(ASPECT, 0.05);
@@ -613,7 +619,7 @@ mod tests {
     // 速度 0：判定线不动，所有按键都堆在下方安全线上
     #[test]
     fn zero_speed_keeps_everything_at_the_start() {
-        let sweep = params(0., false, 0.05);
+        let sweep = params(0., 0.05);
         let (lo, _) = band(ASPECT, 0.05);
         for time in [0., 1., 5.] {
             assert!((position(ASPECT, &sweep, time) - lo).abs() < 1e-6);

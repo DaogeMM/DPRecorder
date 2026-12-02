@@ -167,6 +167,13 @@ pub struct Config {
     pub note_bounce_phase: f32,
     /// 「正弦轨迹」的整体绝对值：打开后取 `|sin|`，只朝一个方向跳（像球落地反弹），关掉则上下对称
     pub note_bounce_absolute: bool,
+    /// 「卡顿变速」：全谱按固定周期「停一下、再窜一下」，像原谱里那种一闪一闪的变速。
+    /// 改的是谱面的滚动速度曲线，不是纯视觉：按键高度按新曲线重新烘焙，判定时刻仍落在判定线上
+    pub stutter_speed: bool,
+    /// 「卡顿变速」的周期（秒，默认 0.2）：每段「冻结 + 冲刺」的总长，0.2 = 每秒 5 闪
+    pub stutter_speed_interval: f32,
+    /// 「卡顿变速」每周期里冻结的比例（0~0.99，默认 0.8）：前 80% 停住，后 20% 按 5 倍速冲过去
+    pub stutter_speed_freeze: f32,
     pub player_name: String,
     pub player_rks: f32,
     pub res_pack_path: Option<String>,
@@ -1108,6 +1115,9 @@ impl Default for Config {
             note_bounce_omega: 12.566,
             note_bounce_phase: 0.,
             note_bounce_absolute: false,
+            stutter_speed: false,
+            stutter_speed_interval: 0.2,
+            stutter_speed_freeze: 0.8,
             player_name: "Guest".to_string(),
             player_rks: 15.,
             res_pack_path: None,

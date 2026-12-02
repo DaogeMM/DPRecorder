@@ -214,6 +214,7 @@ const {
   aggressiveParticle, challengeColor, challengeRank, noteScale, noteAlpha, holdBodyAlpha, holdWidthScale, particle, particleSquare,
   hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, hitFxScale, hitFxAlpha, hitFxColorTap, hitFxColorDrag, hitFxColorHold, hitFxColorFlick,
   noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute,
+  stutterSpeed, stutterSpeedInterval, stutterSpeedFreeze,
   playerAvatar, playerName, playerRks, sampleCount, speed, volumeMusic, volumeSfx, musicLeftGain, musicRightGain, sfxLeftGain, sfxRightGain, separateTracks, stereoHit, watermark,
   notecolor, rrHitFxColor, rrHitFxScale, rrHitFxSpeed, hitcolor, linecolor, roman, chinese, combo, difficulty, judgeOffset, forceLimit,
   limitThreshold,
@@ -1486,7 +1487,7 @@ defineExpose({
 
       <!-- 「谱面 · 测试」：与「调试」一样是隐藏分区，只在设置页勾了「显示隐藏选项」时出现
             （`phi.debug.enabled`，入口由 Ctrl+Shift+点击左栏「设置」露出）。
-            里面是还没定型的选项（游玩分屏、定轨谱面、落点模拟），排布与别处一致：
+            里面是还没定型的选项（游玩分屏、定轨谱面、固定流速、卡顿变速、落点模拟），排布与别处一致：
             每个功能占一行三级菜单（开关 + 齿轮里的参数）。 -->
       <PhiSection v-if="debugEnabled" id="sec-chart-test" :title="t('title.chart-test')">
         <div class="cfg-grid">
@@ -1512,6 +1513,15 @@ defineExpose({
           <PhiSubMenu id="sec3-chart-mod-fixed-speed" :label="t('chart-mod-fixed-speed')" :tip="t('chart-mod-fixed-speed-tip')" v-model="chartModFixedSpeed">
             <div class="cfg-grid">
               <CfgField field="chartModFixedSpeedValue"><v-text-field density="compact" hide-details="auto" v-model="chartModFixedSpeedValue" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+            </div>
+          </PhiSubMenu>
+          <!-- 卡顿变速：整张谱面的滚动速度按固定周期「冻结 + 冲刺」，像原谱开头那种瞬间变速。
+               它改的是速度曲线（按键高度按新曲线重新烘焙），不是纯视觉；也不属于「谱面修改」，
+               所以和谱面修改可以同时开（引擎侧见 `core::stutter_speed`）。 -->
+          <PhiSubMenu id="sec3-stutter-speed" :label="t('stutter-speed')" :tip="t('stutter-speed-tip')" v-model="stutterSpeed">
+            <div class="cfg-grid">
+              <CfgField field="stutterSpeedInterval"><v-text-field density="compact" hide-details="auto" v-model="stutterSpeedInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="stutterSpeedFreeze"><v-text-field density="compact" hide-details="auto" v-model="stutterSpeedFreeze" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 落点模拟：AUTOPLAY 下不再无条件 Perfect —— 每颗按键由一根合成的手指自动点击，

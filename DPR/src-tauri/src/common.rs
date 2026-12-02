@@ -266,6 +266,9 @@ pub const DPE_NOISE_DIR: &str = "noisePlayer";
 /// 谱面修改的产物目录：`<dpe>/modify`。
 pub const DPE_MODIFY_DIR: &str = "modify";
 
+/// 分数计算器的产物目录：`<dpe>/score`。
+pub const DPE_SCORE_DIR: &str = "score";
+
 /// 编辑窗口的工作目录：`<dpe>/editor`。
 ///
 /// 编辑窗口加载本地谱面时先复制一份到它下面的 [`EDITOR_CHARTS_DIR`]，之后的编辑只动副本，
