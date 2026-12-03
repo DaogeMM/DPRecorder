@@ -1,5 +1,5 @@
 use super::{
-    BlockArea, BlockAreaRenderer, BlockGroup, BpmList, Effect, JudgeLine, JudgeLineKind, Matrix, NextArea, NoiseLayer, NoteKind, Resource, UIElement, Vector,
+    BlockArea, BlockAreaRenderer, BlockGroup, BpmList, Effect, JudgeLine, JudgeLineKind, Matrix, NextArea, NoiseLayer, NoteKind, Point, Resource, UIElement, Vector,
 };
 use crate::{
     core::Object,
@@ -87,6 +87,45 @@ pub struct Chart {
     /// AUTOPLAY 判定时按它把点名的按键打成 Good / Bad / Miss（见 `crate::score`）；
     /// 为空表示这张谱面没有策略，一切照旧。
     pub score_strategy: Option<crate::score::ScoreStrategy>,
+}
+
+/// 绑定了某种 UI 元素的判定线在这一帧给它的变换，见 [`Chart::with_element_transform`]。
+///
+/// UI 元素整体要跟着判定线的平移、旋转、缩放一起走；但像进度条末端的白色头这种部件，
+/// 宽度不该被 X 缩放拉长（高度仍跟随 Y 缩放），所以这里把两种变换分开保存。
+pub struct ElementTransform {
+    /// 把 UI 元素本身的坐标映射到屏幕的完整变换：平移 · 旋转 · 缩放。
+    pub model: Matrix,
+    /// 只含旋转（绕原点），用来在 [`Self::rigid_at`] 里拼出“位置 + 朝向”。
+    pub rotation: Matrix,
+    /// 判定线这一帧给该 UI 元素的颜色（已经乘过判定线的不透明度）。
+    pub color: Color,
+}
+
+impl ElementTransform {
+    /// 把 UI 元素的逻辑坐标换算成屏幕位置（已套用 `model`）。
+    pub fn map_point(&self, x: f32, y: f32) -> Vector {
+        let point = self.model.transform_point(&Point::new(x, y));
+        Vector::new(point.x, point.y)
+    }
+
+    /// 以逻辑坐标 `(x, y)` 为中心、**横向不缩放、纵向保留缩放**的矩阵。
+    ///
+    /// 位置与旋转跟判定线走；X 方向的缩放被抵消（白色头宽度固定），Y 方向的缩放保留
+    /// （头部高度仍跟着判定线变）。返回值是相对 [`Chart::with_element_transform`] 里
+    /// 已经套用的 `model` 的增量矩阵，可以直接交给 [`Ui::with`]。
+    /// `model` 退化（纵向缩放为 0）时返回 `None`。
+    pub fn rigid_at(&self, x: f32, y: f32) -> Option<Matrix> {
+        let col = self.model.column(1);
+        let sy = (col[0] * col[0] + col[1] * col[1]).sqrt();
+        if sy.abs() < f32::EPSILON {
+            return None;
+        }
+        let head = Matrix::new_translation(&self.map_point(x, y))
+            * self.rotation
+            * Matrix::new_nonuniform_scaling(&Vector::new(1., sy));
+        Some(self.model.try_inverse()? * head)
+    }
 }
 
 impl Chart {
@@ -294,6 +333,45 @@ impl Chart {
         self.attach_ui[element as usize - 1].is_some()
     }
 
+    /// 没绑定判定线时这种 UI 元素用的颜色。
+    fn element_default_color(element: UIElement) -> Color {
+        if matches!(element, UIElement::Bar) {
+            PROGRESS_BAR_COLOR
+        } else {
+            WHITE
+        }
+    }
+
+    /// 绑在 `element` 上的判定线这一帧的变换；没绑线时返回 `None`。
+    fn element_transform(
+        &self,
+        res: &Resource,
+        element: UIElement,
+        scale_point: Option<(f32, f32)>,
+        rotation_point: Option<(f32, f32)>,
+    ) -> Option<ElementTransform> {
+        let id = self.attach_ui[element as usize - 1]?;
+        let lines = &self.lines;
+        let line = &lines[id];
+        let object = &line.object;
+        let angle = -line.fetch_rot(lines).to_radians();
+        let mut tr = line.fetch_pos(res, lines);
+        tr.y *= -res.aspect_ratio;
+        tr.x *= res.aspect_ratio;
+        let scale = object.now_scale_wrt_point(scale_point.map_or_else(|| Vector::default(), |(x, y)| Vector::new(x, y)));
+        let rotation = Object::new_rotation_wrt_point(
+            Rotation2::new(angle),
+            rotation_point.map_or_else(|| Vector::default(), |(x, y)| Vector::new(x, y)),
+        );
+        let mut color = line.color.now_opt().unwrap_or_else(|| Self::element_default_color(element));
+        color.a *= object.now_alpha().max(0.);
+        Some(ElementTransform {
+            model: Matrix::new_translation(&tr) * rotation * scale,
+            rotation: Object::new_rotation_wrt_point(Rotation2::new(angle), Vector::default()),
+            color,
+        })
+    }
+
     #[inline]
     pub fn with_element<R>(
         &self,
@@ -304,28 +382,26 @@ impl Chart {
         rotation_point: Option<(f32, f32)>,
         f: impl FnOnce(&mut Ui, Color) -> R,
     ) -> R {
-        let default_color = if matches!(element, UIElement::Bar) { PROGRESS_BAR_COLOR } else { WHITE };
-        if let Some(id) = self.attach_ui[element as usize - 1] {
-            let lines = &self.lines;
-            let line = &lines[id];
-            let object = &line.object;
-            let translation = {
-                let mut tr = line.fetch_pos(res, lines);
-                tr.y *= -res.aspect_ratio;
-                tr.x *= res.aspect_ratio;
-                let sc = object.now_scale_wrt_point(scale_point.map_or_else(|| Vector::default(), |(x, y)| Vector::new(x, y)));
-                let ro = Object::new_rotation_wrt_point(
-                    Rotation2::new(-line.fetch_rot(lines).to_radians()),
-                    rotation_point.map_or_else(|| Vector::default(), |(x, y)| Vector::new(x, y)),
-                );
-                Matrix::new_translation(&tr) * ro * sc
-            };
-            let mut color = line.color.now_opt().unwrap_or(default_color);
-            color.a *= object.now_alpha().max(0.);
-            ui.with(translation, |ui| f(ui, color))
-        } else {
-            f(ui, default_color)
-        }
+        self.with_element_transform(ui, res, element, scale_point, rotation_point, |ui, color, _| f(ui, color))
+    }
+
+    /// 和 [`Self::with_element`] 一样，但把这一帧的变换也交给闭包，方便在同一个 UI 元素里
+    /// 画「位置跟着判定线走、尺寸不跟着缩放」的部件（进度条末端的白色头）。
+    #[inline]
+    pub fn with_element_transform<R>(
+        &self,
+        ui: &mut Ui,
+        res: &Resource,
+        element: UIElement,
+        scale_point: Option<(f32, f32)>,
+        rotation_point: Option<(f32, f32)>,
+        f: impl FnOnce(&mut Ui, Color, &ElementTransform) -> R,
+    ) -> R {
+        let transform = self
+            .element_transform(res, element, scale_point, rotation_point)
+            .unwrap_or_else(|| ElementTransform { model: Matrix::identity(), rotation: Matrix::identity(), color: Self::element_default_color(element) });
+        let color = transform.color;
+        ui.with(transform.model, |ui| f(ui, color, &transform))
     }
 
     pub async fn load_textures(&mut self, fs: &mut dyn FileSystem) -> Result<()> {
@@ -750,5 +826,54 @@ impl Chart {
             }
             super::block_area::render_native_block_areas(res, &[], &[], areas, time, flip_x, simplified, reuse, &self.blocked_touches);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ElementTransform, Matrix, Object, Point, Rotation2, Vector};
+    use macroquad::prelude::WHITE;
+
+    /// 进度条白色头：位置与旋转跟着绑定线走，宽度不随 X 缩放变，高度仍随 Y 缩放变。
+    #[test]
+    fn rigid_part_keeps_width_but_follows_y_scale() {
+        let scale_point = Vector::new(-1., -0.98);
+        let (sx, sy) = (2., 3.);
+        let scale = Matrix::new_translation(&-scale_point)
+            .append_nonuniform_scaling(&Vector::new(sx, sy))
+            .append_translation(&scale_point);
+        let rotation = Object::new_rotation_wrt_point(Rotation2::new(0.3), Vector::new(0., 0.5));
+        let (tx, ty) = (0.2, -0.1);
+        let model = Matrix::new_translation(&Vector::new(tx, ty)) * rotation * scale;
+        let transform = ElementTransform {
+            model,
+            rotation: Object::new_rotation_wrt_point(Rotation2::new(0.3), Vector::default()),
+            color: WHITE,
+        };
+
+        let (hw, height) = (0.003, 0.02);
+        let center = Vector::new(-1. + 0.8, -0.98);
+        let rigid = transform.rigid_at(center.x, center.y).unwrap();
+        let drawn = |x: f32, y: f32| {
+            let point = (model * rigid).transform_point(&Point::new(x, y));
+            Vector::new(point.x, point.y)
+        };
+
+        // 中心落在判定线变换后的进度末端。
+        let origin = drawn(0., 0.);
+        let expected = transform.map_point(center.x, center.y);
+        assert!((origin - expected).norm() < 1e-5, "{origin:?} != {expected:?}");
+
+        // 横向不缩放，纵向仍乘上绑定线的 Y 缩放。
+        let half_width = (drawn(hw, 0.) - origin).norm();
+        let half_height = (drawn(0., height / 2.) - origin).norm();
+        assert!((half_width - hw).abs() < 1e-5, "half width {half_width} != {hw}");
+        let expected_half_height = height / 2. * sy;
+        assert!((half_height - expected_half_height).abs() < 1e-5, "half height {half_height} != {expected_half_height}");
+
+        // 角度还是判定线的角度。
+        let axis = drawn(1., 0.) - origin;
+        let expected_axis = transform.rotation.transform_vector(&Vector::new(1., 0.));
+        assert!((axis - expected_axis).norm() < 1e-5, "{axis:?} != {expected_axis:?}");
     }
 }

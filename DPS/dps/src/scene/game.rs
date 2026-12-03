@@ -1633,13 +1633,18 @@ impl GameScene {
         };
         // 同上：模式下的进度条是演出的一部分，关掉也照画
         if res.config.render_ui_bar || xuejiang_sp.is_some() {
-            self.chart.with_element(ui, res, UIElement::Bar, Some((-aspect_ratio, top + height / 2.)), Some((-aspect_ratio, top + height / 2.)), |ui, color| {
-                //let ct = Vector::new(0., top + height / 2.);
+            self.chart.with_element_transform(ui, res, UIElement::Bar, Some((-aspect_ratio, top + height / 2.)), Some((-aspect_ratio, top + height / 2.)), |ui, color, transform| {
                 ui.fill_rect(
                     Rect::new(-aspect_ratio, top, dest, height),
                     Color{ a: color.a * c.a, ..color },
                 );
-                ui.fill_rect(Rect::new(-aspect_ratio + dest - hw, top, hw * 2., height), Color::new(0.95, 0.95, 0.95, color.a * c.a));
+                // 白色头不跟 X 缩放：横向保持固定宽度，纵向仍跟随判定线的 Y 缩放。
+                // 位置取进度末端（套用判定线的完整变换），宽度是逻辑坐标里的 2hw。
+                if let Some(head) = transform.rigid_at(-aspect_ratio + dest, top + height / 2.) {
+                    ui.with(head, |ui| {
+                        ui.fill_rect(Rect::new(-hw, -height / 2., hw * 2., height), Color::new(0.95, 0.95, 0.95, color.a * c.a));
+                    });
+                }
             });
         }
         Ok(())
