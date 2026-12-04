@@ -488,3 +488,40 @@
 .phi-config-dialog .phi-config-dialog__body {
   padding: 0 0 var(--phi-space-3);
 }
+/* ===== 条目悬停提示：两个气泡（上：默认值 / 下：介绍文本） =====
+   由 `CfgHint.vue` 渲染，用 `Teleport` 挂到 `body` 上并按视口坐标定位 —— 配置条目常在
+   滚动容器或三级菜单弹窗里，画在原地会被 `overflow: hidden` 切掉。
+   因为不在 `.config-root` 里，下面这些选择器不带那个前缀；配色走全局的界面语义色
+   （面板底 `--phi-bg-layer-2`、正文 `--phi-label-primary`、强调 `--phi-accent`），
+   和设置页自己的面板是同一套，不另用 tooltip 那套色。 */
+.cfg-hint__stack {
+  position: fixed;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: var(--phi-space-1);
+  max-width: 340px;
+  /* 气泡不接鼠标：接了就轮到 mouseout 去往气泡里跑，提示会一闪一闪 */
+  pointer-events: none;
+}
+
+.cfg-hint__box {
+  padding: 6px 10px;
+  border: 1px solid var(--phi-border-l2);
+  border-radius: var(--phi-radius-sm);
+  /* 半透明 + 模糊：透出底下自己的界面，不抢配置内容的注意力 */
+  background: color-mix(in srgb, var(--phi-bg-layer-2) 78%, transparent);
+  backdrop-filter: blur(10px);
+  color: var(--phi-label-primary);
+  font-family: var(--phi-font-family);
+  font-size: var(--phi-font-size-caption);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  box-shadow: 0 6px 18px #0000004d;
+}
+
+/* 默认值那一行：同一套字体，只靠强调色区分；数字仍对齐成等宽列，一列读下来不左右跳。 */
+.cfg-hint__box--value {
+  font-variant-numeric: tabular-nums;
+  color: var(--phi-accent);
+}

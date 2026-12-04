@@ -944,11 +944,14 @@ pub struct Config {
     pub rotary_chart_offset: f32,
     /// 「旋转式谱面」的长按条身是否贴着圆周画成弧：关掉时是一条朝圆心方向伸出的直条。
     pub rotary_chart_arc: bool,
-    /// 「扫线式谱面」：按键留在自己原来的横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 ——
-    /// 判定线扫到某颗按键的纵坐标时正好是它的判定时刻（见 `core::sweep`）。按键皮肤也跟着扫向走：
-    /// 往上扫的那一趟用单押版、掉头往下扫的那一趟用多押版。与其它谱面修改互斥，
+    /// 「扫线式谱面」：一条横贯屏幕的判定线沿纵向来回扫过按键 —— 判定线扫到某颗按键的纵坐标时正好是
+    /// 它的判定时刻；按键的横坐标取判定那一刻它落在屏幕上的位置（见 `core::sweep`）。与其它谱面修改互斥，
     /// 谱面文件不受影响，默认关闭。
     pub sweep_chart: bool,
+    /// 「扫线式谱面 · 双押提示方向」：按键皮肤是否跟着扫向走（往上扫的那一趟用单押版、掉头往下扫的
+    /// 那一趟用多押版，等于把「多押版皮肤」当扫向提示用）。关掉后与普通谱面一样，只看
+    /// `render_double_hint` 与按键自己的 `multiple_hint`。默认开启，保持开启前的样子。
+    pub sweep_chart_hint_direction: bool,
     /// 「扫线式谱面」扫动速度（屏幕高度/秒）：越大扫得越快、屏幕上同时看到的按键越少；
     /// `0` 等于判定线不动（所有按键都堆在起点上）。
     pub sweep_chart_speed: f32,
@@ -1036,7 +1039,21 @@ pub struct Config {
 
     pub max_particles: usize,
 
-    pub fade: f32,
+    /// 「上隐窗口」：判定前超过这么多**秒**的按键不画（`0` = 这一侧不裁剪）。
+    ///
+    /// 距离算在判定线的「来向一侧」：`above == false` 的判定线与它的按键会整体翻转，
+    /// 所以同一个窗口对上下两侧的判定线含义一致。透明度只看「还差多少秒判定」：按键在
+    /// 窗口边缘自己淡入淡出，与它离判定线多远、判定线在屏幕上哪个位置都无关；判定线在动、
+    /// 流速在变，淡化的时刻也不变。边界往里 20% 是渐隐带；长按条身跨过边界时按流速把秒
+    /// 换成局部纵坐标再截断。
+    pub fade_above: f32,
+    /// 「下隐窗口」：判定前不到这么多**秒**的按键不画（单位同 [`Config::fade_above`]；
+    /// `0` = 这一侧不裁剪）。判定之后算作比 0 秒还近，所以同样会被裁掉。
+    ///
+    /// 下隐裁的是「靠近判定线与越过判定线」的那一半，所以它和 `fade_above` 一起构成一条
+    /// 只在这个时间区间里可见的窗口；长按的条身跨过任一侧边界时只画剩下的那一段。
+    /// 边界往外 25% 是渐隐带（`0.8` 这个比例沿用旧版单值上/下隐的算法，见 `core::note::FadeWindow`）。
+    pub fade_below: f32,
     pub alpha_tint: bool, // note.alpha <=0.5 blue, note.alpha >0.5 red
 
     pub rotation_mode: bool,
@@ -1435,6 +1452,7 @@ impl Default for Config {
             rotary_chart_offset: 0.06,
             rotary_chart_arc: true,
             sweep_chart: false,
+            sweep_chart_hint_direction: true,
             sweep_chart_speed: 0.55,
             sweep_chart_safe: 0.28,
             sweep_chart_window: 0.4,
@@ -1471,7 +1489,8 @@ impl Default for Config {
 
             max_particles: 5000,
 
-            fade: 0.,
+            fade_above: 0.,
+            fade_below: 0.,
             alpha_tint: false,
 
             rotation_mode: false,

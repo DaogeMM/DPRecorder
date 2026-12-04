@@ -931,7 +931,7 @@ function coverUrl(task: Task) {
       <div class="tasks-view__bar">
         <span class="tasks-view__count">{{ t('selected-count', { n: selectedIds.size }) }}</span>
         <v-spacer></v-spacer>
-        <CfgSwitch class="tasks-view__switch" small :label="t('remove-after-render')" v-model="removeAfterRender" />
+        <CfgSwitch class="tasks-view__switch" small :label="t('remove-after-render')" :tip="t('remove-after-render-tip')" v-model="removeAfterRender" :default="false" />
         <v-btn class="hover-scale" size="small" variant="text" :disabled="!orderedTasks.length" @click="selectAll" v-t="'select-all'"></v-btn>
         <v-btn class="hover-scale" size="small" variant="text" :disabled="!orderedTasks.length" @click="selectInvert" v-t="'select-invert'"></v-btn>
         <v-btn class="hover-scale" size="small" variant="text" :disabled="!selectedIds.size" @click="pauseSelectTask" v-t="'pause-select'"></v-btn>

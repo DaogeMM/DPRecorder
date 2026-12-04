@@ -10,13 +10,21 @@
  *   - `cfg-item--switch`：标记「这是个 ✅/❌ 开关条目」（记号配色的规则挂在这一节里）；
  *   - `cfg-item--bare`：`bare` 时不画条目名、不留行高，只给开关本体
  *     （三级菜单 PhiSubMenu 的标题行要把开关摆在标题右边）。
+ *
+ * 悬停提示同样是 `CfgHint` 的两个气泡；开关的「默认值」就是开 / 关。
+ * `inheritAttrs: false` + `v-bind="$attrs"`：透传的 `class` 要落到 `.cfg-item` 上，而不是 `CfgHint` 那个空壳上。
  */
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { formatDefaultValue } from '../config/convert';
 import { RENDER_FIELDS } from '../config/fields';
 import { kebab } from '../config/labels';
 import { useConfigUi } from '../config/uiContext';
+import { DEFAULT_RENDER_CONFIG, type RenderConfig } from '../model';
+import CfgHint from './CfgHint.vue';
+
+defineOptions({ inheritAttrs: false });
 
 const props = defineProps<{
   modelValue: boolean;
@@ -31,6 +39,11 @@ const props = defineProps<{
   small?: boolean;
   /** 配置键名：标题/提示/可用性都从 fields.ts 的规格表取，见 ../config/labels.ts */
   field?: string;
+  /**
+   * 出厂状态。只给**不在 `DEFAULT_RENDER_CONFIG` 里**的开关用（设置页的 app 配置等），
+   * 有 `field` 时忽略。
+   */
+  default?: unknown;
 }>();
 
 const emit = defineEmits<{
@@ -60,6 +73,15 @@ const tipKey = computed(() => {
 const text = computed(() => props.label ?? (labelKey.value ? t(labelKey.value) : ''));
 const hint = computed(() => props.tip ?? (tipKey.value ? t(tipKey.value) : undefined));
 
+/** 提示第一段：开关的出厂状态；有 `field` 时读 `DEFAULT_RENDER_CONFIG`，没有就用显式 `default` */
+const defaultText = computed(() => {
+  const key = props.field as keyof RenderConfig | undefined;
+  const value = key && key in DEFAULT_RENDER_CONFIG ? DEFAULT_RENDER_CONFIG[key] : props.default;
+  if (value === undefined) return null;
+  const text = formatDefaultValue(spec.value, value);
+  return text == null ? null : t('hint-default', { value: text });
+});
+
 /** 可用性：模板显式传 `disabled` 时以模板为准，否则取规格表的 `enabled(ui)` */
 const isDisabled = computed(() => {
   if (props.disabled !== undefined) return props.disabled;
@@ -75,25 +97,27 @@ function toggle() {
 </script>
 
 <template>
-  <div
-    class="cfg-item cfg-item--switch"
-    :class="{ 'cfg-item--full': full, 'cfg-item--bare': bare }"
-    :title="hint || undefined"
-  >
-    <span v-if="text && !bare" class="cfg-item__label">{{ text }}</span>
-    <div class="cfg-item__control">
-      <button
-        type="button"
-        class="cfg-switch"
-        :class="{ 'cfg-switch--on': modelValue, 'cfg-switch--small': small }"
-        role="switch"
-        :aria-checked="modelValue"
-        :disabled="isDisabled"
-        @click="toggle"
-      >
-        <span class="cfg-switch__opt cfg-switch__opt--yes"><v-icon icon="mdi-check" :size="small ? 12 : 18" /></span>
-        <span class="cfg-switch__opt cfg-switch__opt--no"><v-icon icon="mdi-close" :size="small ? 12 : 18" /></span>
-      </button>
+  <CfgHint :default-value="defaultText" :text="hint">
+    <div
+      class="cfg-item cfg-item--switch"
+      v-bind="$attrs"
+      :class="{ 'cfg-item--full': full, 'cfg-item--bare': bare }"
+    >
+      <span v-if="text && !bare" class="cfg-item__label">{{ text }}</span>
+      <div class="cfg-item__control">
+        <button
+          type="button"
+          class="cfg-switch"
+          :class="{ 'cfg-switch--on': modelValue, 'cfg-switch--small': small }"
+          role="switch"
+          :aria-checked="modelValue"
+          :disabled="isDisabled"
+          @click="toggle"
+        >
+          <span class="cfg-switch__opt cfg-switch__opt--yes"><v-icon icon="mdi-check" :size="small ? 12 : 18" /></span>
+          <span class="cfg-switch__opt cfg-switch__opt--no"><v-icon icon="mdi-close" :size="small ? 12 : 18" /></span>
+        </button>
+      </div>
     </div>
-  </div>
+  </CfgHint>
 </template>

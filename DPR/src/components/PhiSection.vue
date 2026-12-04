@@ -10,8 +10,12 @@
 // 它上面还套了一层同级的 PhiGroup.vue（一级分组），这里是二级。
 import { computed, onUnmounted, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
+import { useI18n } from 'vue-i18n';
 import { setSectionGate } from '../config/sectionGate';
+import { formatDefaultValue } from '../config/convert';
+import { RENDER_FIELDS } from '../config/fields';
 import CfgSwitch from './CfgSwitch.vue';
+import CfgHint from './CfgHint.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -32,6 +36,11 @@ const props = withDefaults(
     gateUi?: boolean;
     /** 总开关的问号提示（已翻译）；不传则退回 `tip` */
     gateTip?: string;
+    /** 本分区总开关对应的配置键（如 `waterScreen`）：用来查规格表里的单位 / 范围 / 格式；
+     *  传了它，提示气泡才会多出「默认值」那一格。 */
+    field?: string;
+    /** 出厂值（一般是 `DEFAULT_RENDER_CONFIG.<键>`）；不传就不显示默认值那一格 */
+    defaultValue?: unknown;
   }>(),
   { title: '', tip: '', variant: 'row', collapsible: true, gateUi: false, gateTip: '' },
 );
@@ -51,6 +60,15 @@ const open = useStorage<boolean>(`phi.section.${props.id}`, true);
  *  补上 `default: undefined` 后「没绑 `v-model:gate`」才真的是 undefined。 */
 const gate = defineModel<boolean | undefined>('gate', { default: undefined });
 const localGate = useStorage<boolean>(`phi.gate.${props.id}`, false);
+
+/** 提示气泡上格：出厂值（按规格表补单位 / 范围 / 格式）；没传 `defaultValue` 时为 null */
+const { t } = useI18n();
+const defaultText = computed(() => {
+  if (props.defaultValue === undefined) return null;
+  const spec = props.field ? RENDER_FIELDS[props.field as keyof typeof RENDER_FIELDS] : undefined;
+  const text = formatDefaultValue(spec, props.defaultValue);
+  return text == null ? null : t('hint-default', { value: text });
+});
 
 const gated = computed(() => gate.value !== undefined || props.gateUi);
 const gateOn = computed(() => (gate.value !== undefined ? gate.value : localGate.value));
@@ -87,23 +105,27 @@ function toggle() {
 
 <template>
   <section :id="id" class="phi-section" :class="[`phi-section--${variant}`, { 'phi-section--collapsed': !open }]">
-    <header class="phi-section__head" :class="{ 'phi-section__head--static': !collapsible }" :title="tip || undefined" @click="toggle">
-      <slot name="head">
-        <span class="phi-section__title">{{ title }}</span>
-      </slot>
-      <template v-if="variant === 'row'">
-        <!-- 二级总开关。位置：**紧跟在标题右边**（留一点间隙，尺寸减半 `small`）——
-             不是 `v-spacer` 之后贴着最右边的箭头。
-             包一层 `@click.stop`：点开关不该顺手把分区折叠了（header 自己带 @click）。 -->
-        <span v-if="gated" class="phi-section__gate" @click.stop>
-          <CfgSwitch bare small :model-value="gateOn" :tip="gateTip || tip" @update:model-value="setGate" />
-        </span>
-        <v-spacer></v-spacer>
-        <v-icon v-if="collapsible" size="small" class="phi-section__chevron" :class="{ 'phi-section__chevron--off': gated && !gateOn }">{{ shown ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
-      </template>
-      <!-- hero 变体的箭头浮在横幅右上角 -->
-      <v-icon v-else-if="collapsible" size="small" class="phi-section__chevron phi-section__chevron--floating">{{ open ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
-    </header>
+    <!-- 标题行的提示走 `CfgHint` 的气泡（与配置条目一致），不再用原生 `title`。
+         里面那个总开关自己也是 `CfgHint`（挂 `gateTip`），`CfgHint` 会忽略来自嵌套实例的事件。 -->
+    <CfgHint :text="tip" :default-value="defaultText">
+      <header class="phi-section__head" :class="{ 'phi-section__head--static': !collapsible }" @click="toggle">
+        <slot name="head">
+          <span class="phi-section__title">{{ title }}</span>
+        </slot>
+        <template v-if="variant === 'row'">
+          <!-- 二级总开关。位置：**紧跟在标题右边**（留一点间隙，尺寸减半 `small`）——
+               不是 `v-spacer` 之后贴着最右边的箭头。
+               包一层 `@click.stop`：点开关不该顺手把分区折叠了（header 自己带 @click）。 -->
+          <span v-if="gated" class="phi-section__gate" @click.stop>
+            <CfgSwitch bare small :model-value="gateOn" :field="field" :default="defaultValue" :tip="gateTip || tip" @update:model-value="setGate" />
+          </span>
+          <v-spacer></v-spacer>
+          <v-icon v-if="collapsible" size="small" class="phi-section__chevron" :class="{ 'phi-section__chevron--off': gated && !gateOn }">{{ shown ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+        </template>
+        <!-- hero 变体的箭头浮在横幅右上角 -->
+        <v-icon v-else-if="collapsible" size="small" class="phi-section__chevron phi-section__chevron--floating">{{ open ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+      </header>
+    </CfgHint>
     <v-expand-transition>
       <div v-show="shown" class="phi-section__body">
         <slot></slot>

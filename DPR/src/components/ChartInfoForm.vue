@@ -42,42 +42,42 @@ defineExpose({
 <template>
   <v-form ref="form" validateOn="eager">
     <div class="cfg-grid cfg-grid--two">
-      <CfgField :label="t('info.name')">
+      <CfgField :label="t('info.name')" :tip="t('info.name-tip')" :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="info.name"></v-textarea>
       </CfgField>
-      <CfgField :label="t('info.composer')">
+      <CfgField :label="t('info.composer')" :tip="t('info.composer-tip')" :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="info.composer"></v-textarea>
       </CfgField>
-      <CfgField :label="t('info.charter')">
+      <CfgField :label="t('info.charter')" :tip="t('info.charter-tip')" :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="info.charter"></v-textarea>
       </CfgField>
-      <CfgField :label="t('info.illustrator')">
+      <CfgField :label="t('info.illustrator')" :tip="t('info.illustrator-tip')" :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="info.illustrator"></v-textarea>
       </CfgField>
       <!-- 谱面文件 / 音乐文件 / 曲绘文件：与渲染页一样就是可编辑的文本框（那边也没做选择器） -->
-      <CfgField :label="t('info.chart')">
+      <CfgField :label="t('info.chart')" :tip="t('info.chart-tip')" :default="''">
         <v-text-field type="text" density="compact" hide-details="auto" v-model="info.chart"></v-text-field>
       </CfgField>
-      <CfgField :label="t('info.music')">
+      <CfgField :label="t('info.music')" :tip="t('info.music-tip')" :default="''">
         <v-text-field type="text" density="compact" hide-details="auto" v-model="info.music"></v-text-field>
       </CfgField>
-      <CfgField :label="t('info.illustration')">
+      <CfgField :label="t('info.illustration')" :tip="t('info.illustration-tip')" :default="''">
         <v-text-field type="text" density="compact" hide-details="auto" v-model="info.illustration"></v-text-field>
       </CfgField>
-      <CfgField :label="t('info.difficulty')">
+      <CfgField :label="t('info.difficulty')" :tip="t('info.difficulty-tip')" :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="info.difficulty"></v-textarea>
       </CfgField>
-      <CfgField :label="t('info.lvl')">
+      <CfgField :label="t('info.lvl')" :tip="t('info.lvl-tip')" :default="''">
         <!-- 定数可以是 0 / 空（官谱里常见 `Lv.0.0`、也可能没写）：只拦负数和乱写，不拦空 -->
         <v-text-field type="number" density="compact" hide-details="auto" :rules="[RULES.positiveOrNull]" v-model="lvlText" @blur="normalizeLvl"></v-text-field>
       </CfgField>
     </div>
     <!-- 简介 与 Tip：都是 `full` 条目 ⇒ 单开一个网格，`:has()` 规则会去掉栏间竖线 -->
     <div class="cfg-grid">
-      <CfgField :label="t('info.intro')" class="cfg-item--intro" full>
+      <CfgField :label="t('info.intro')" :tip="t('info.intro-tip')" class="cfg-item--intro" full :default="''">
         <v-text-field type="text" density="compact" hide-details="auto" v-model="info.intro"></v-text-field>
       </CfgField>
-      <CfgField :label="t('info.tip')" class="cfg-item--tip" full>
+      <CfgField :label="t('info.tip')" :tip="t('info.tip-tip')" class="cfg-item--tip" full :default="''">
         <v-textarea rows="1" auto-grow density="compact" hide-details="auto" :placeholder="t('info.tip-placeholder')" v-model="info.tip"></v-textarea>
       </CfgField>
     </div>

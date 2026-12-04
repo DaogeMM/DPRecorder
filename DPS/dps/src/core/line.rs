@@ -578,6 +578,8 @@ impl JudgeLine {
                 appear_before: f64::INFINITY,
                 invisible_time: f64::INFINITY,
                 draw_below: self.show_below,
+                fade_above: res.config.fade_above,
+                fade_below: res.config.fade_below,
                 incline_sin: self.incline.now_opt().map(|it| it.to_radians().sin()).unwrap_or_default(),
                 line_angle: self.fetch_rot(lines),
             };

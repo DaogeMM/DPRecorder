@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CfgHint from './CfgHint.vue';
 /**
  * 二选一（单选）框：**套用 ✅/❌ 方形开关的外壳** —— 直角、透明底、一圈 `--phi-border-l3` 外框、
  * 左右两格中间一条分界线、只有**选中的那格**填 `--phi-interactive-active` 灰底；
@@ -37,24 +38,26 @@ function pick(value: string) {
 </script>
 
 <template>
-  <div class="cfg-item cfg-item--radio" :class="{ 'cfg-item--full': full }" :title="tip || undefined">
-    <span v-if="label" class="cfg-item__label">{{ label }}</span>
-    <div class="cfg-item__control">
-      <div class="cfg-radio" role="radiogroup">
-        <button
-          v-for="opt in options"
-          :key="opt.value"
-          type="button"
-          class="cfg-radio__opt"
-          :class="{ 'cfg-radio__opt--on': opt.value === modelValue }"
-          role="radio"
-          :aria-checked="opt.value === modelValue"
-          :disabled="disabled"
-          @click="pick(opt.value)"
-        >
-          {{ opt.label }}
-        </button>
+  <CfgHint :text="tip">
+    <div class="cfg-item cfg-item--radio" :class="{ 'cfg-item--full': full }">
+      <span v-if="label" class="cfg-item__label">{{ label }}</span>
+      <div class="cfg-item__control">
+        <div class="cfg-radio" role="radiogroup">
+          <button
+            v-for="opt in options"
+            :key="opt.value"
+            type="button"
+            class="cfg-radio__opt"
+            :class="{ 'cfg-radio__opt--on': opt.value === modelValue }"
+            role="radio"
+            :aria-checked="opt.value === modelValue"
+            :disabled="disabled"
+            @click="pick(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
       </div>
     </div>
-  </div>
+</CfgHint>
 </template>

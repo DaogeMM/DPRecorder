@@ -1,9 +1,10 @@
-//! 「扫线式谱面」：按键留在自己原来的横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 —— 判定线扫到某颗
-//! 按键的纵坐标时，正好是那颗按键的判定时刻。
+//! 「扫线式谱面」：一条横贯屏幕的判定线沿纵向来回扫过按键 —— 判定线扫到某颗按键的纵坐标时，正好是那颗
+//! 按键的判定时刻。
 //!
 //! 纵坐标由 [`position`] 给出：从下方安全线起步、以 `speed`（屏幕高度/秒）往上扫，扫到上方安全线就掉头
-//! 往下，如此来回。同一时刻的按键（双押、多押）纵坐标完全相同，横向位置仍是谱面里原本的 `x` —— 判定只看
-//! 按键自己的横坐标，所以手感与普通谱面一致。
+//! 往下，如此来回。同一时刻的按键（双押、多押）纵坐标完全相同。横坐标在转谱时一次算定：取**按键判定那一
+//! 刻落在屏幕上的 x**（判定线当时的位移与旋转、按键自己的关键帧都算进去，见 [`screen_x`]），之后不再随判定
+//! 线移动。
 //!
 //! 按键本身**全程不动**（动画只有一帧），运动部件只有那条判定线，理由与 `core::rotary` 相同：省掉逐帧
 //! 求值，长按也不必跟着重算。
@@ -15,13 +16,15 @@
 //! 先按 `sweep_chart_early_alpha` 画成半透明，等判定线掉头、扫向与它们一致了再恢复正常。
 //!
 //! 判定线本体另起一条新的 [`JudgeLine`]（横贯屏幕、只有纵向平移关键帧），两条安全区界线再各起一条半透明
-//! 的判定线当刻度。原来的判定线全部拍平并隐形，只当按键的容器用 —— 不拍平的话按键的局部空间里还带着
-//! 判定线的位移与缩放，横坐标就不是屏幕横坐标了。
+//! 的判定线当刻度。原来的判定线全部拍平并隐形，只当按键的容器用 —— 拍平之后按键的局部空间就是屏幕坐标，
+//! 烘焙进去的屏幕横坐标不会再被判定线的位移折算一遍。
 //!
 //! 这个模式不画噪域（方块与「强制定位」的挖洞都关掉，见 [`crate::core::chart::render_block_area`]）：
 //! 谱面被拍平后那些几何都对不上画面。
 
 use std::cell::RefCell;
+
+use nalgebra::Rotation2;
 
 use crate::core::{
     Anim, AnimFloat, AnimFloatF64, AnimVector, JudgeLine, JudgeLineCache, JudgeLineKind, Keyframe,
@@ -253,25 +256,40 @@ pub fn apply(lines: &mut Vec<JudgeLine>, sweep: &Sweep, aspect: f32) {
         .fold(0.0_f64, f64::max)
         + 1.0;
 
-    // 1. 写回每颗按键：纵坐标换成判定线在它判定时刻的位置，横坐标换成**判定那一刻的屏幕坐标**。
+    // 1. 写回每颗按键：纵坐标换成判定线在它判定时刻的位置，横坐标换成**按键判定那一刻落在屏幕上的 x**
+    //    —— 判定线当时的位移与旋转、以及按键自己的关键帧都算进去（见 [`screen_x`]）。
     //
-    // ⚠️ 横坐标不能直接用谱面里的 `positionX`：那是相对判定线的偏移，判定线自己也有横向动画；而且
-    // 按键的 `translation.x` 本身可能是带关键帧的动画。这里把两者都按**判定时刻**求值再相加，然后
-    // 固定下来 —— 判定线马上要被拍平到原点，拍平之后按键的局部横坐标就是屏幕横坐标。
-    for line in lines.iter_mut() {
+    // ⚠️ 判定比的是「判定线局部空间里的 x」：`Judge::update` 先用判定线变换的逆把触点折回局部空间，再拿
+    // 按键的 `translation.x` 去比。第 2 步会把原来的判定线拍平成单位变换，局部空间从此与屏幕坐标重合，
+    // 所以这里直接把屏幕横坐标烘焙进按键：判定点与画面上看到的位置是同一处，原谱面判定线横向动画带来的
+    // 位移也不会在拍平之后丢掉。
+    let baked: Vec<Vec<f32>> = lines
+        .iter()
+        .enumerate()
+        .map(|(id, line)| {
+            line.notes
+                .iter()
+                .map(|note| {
+                    let mut x = note.object.translation.0.clone();
+                    x.set_time(note.time);
+                    let mut y = note.object.translation.1.clone();
+                    y.set_time(note.time);
+                    screen_x(lines, id, aspect, note.time, x.now(), y.now())
+                })
+                .collect()
+        })
+        .collect();
+
+    for (id, line) in lines.iter_mut().enumerate() {
         if line.attach_ui.is_some() {
             continue;
         }
-        let mut line_x = line.object.translation.0.clone();
-        for note in line.notes.iter_mut() {
+        for (index, note) in line.notes.iter_mut().enumerate() {
             let end = match note.kind {
                 NoteKind::Hold { end_time, .. } => end_time.max(note.time),
                 _ => note.time,
             };
-            let mut own_x = note.object.translation.0.clone();
-            own_x.set_time(note.time);
-            line_x.set_time(note.time);
-            note.object.translation.0 = AnimFloat::fixed(line_x.now() + own_x.now());
+            note.object.translation.0 = AnimFloat::fixed(baked[id][index]);
             note.object.translation.1 = AnimFloat::fixed(position(aspect, sweep, note.time));
             // 判定线高度与按键高度都归 0：相对位移（`base`）恒为 0，长按条身不会在判定瞬间跳一下。
             note.height = 0.;
@@ -337,6 +355,57 @@ pub fn apply(lines: &mut Vec<JudgeLine>, sweep: &Sweep, aspect: f32) {
             AnimFloat::fixed(SAFE_LINE_ALPHA),
         ));
     }
+}
+
+/// 把 `lines[id]`（连同祖先）的时间设到 `time`，返回它自己的 [`Object`]。
+///
+/// 直接改原谱面对象是不行的：算横坐标时还要读整条父链，借着 `&mut` 就借不到 `&lines` 了；判定线数量
+/// 通常个位数、按键再多也只是每颗按键克隆一条线，代价可以接受。
+fn object_at(lines: &[JudgeLine], id: usize, time: f64) -> Object {
+    let mut object = lines[id].object.clone();
+    object.set_time(time);
+    object
+}
+
+/// 判定线在 `time` 时刻的世界位移：与 `JudgeLine::fetch_pos` 同义（父链的位移先按父链的旋转折算，
+/// 再叠加子线自己的位移），只是这里没有 `Resource`，纵坐标按 `aspect` 折成屏幕坐标。
+fn line_pos(lines: &[JudgeLine], id: usize, aspect: f32, time: f64) -> Vector {
+    let object = object_at(lines, id, time);
+    let tr = Vector::new(
+        object.translation.now().x,
+        object.translation.now().y / aspect,
+    );
+    // 父级只认更靠前的下标：畸形数据里的自引用会让递归停不下来。
+    match lines[id].parent.filter(|&parent| parent < id) {
+        Some(parent) => {
+            line_pos(lines, parent, aspect, time)
+                + Rotation2::new(line_rot(lines, parent, time).to_radians()) * tr
+        }
+        None => tr,
+    }
+}
+
+/// 判定线在 `time` 时刻的世界旋转（度）：与 `JudgeLine::fetch_rot` 同义，`rotate_with_parent` 为真时
+/// 叠加父链的旋转。
+fn line_rot(lines: &[JudgeLine], id: usize, time: f64) -> f32 {
+    let object = object_at(lines, id, time);
+    let mut rot = object.rotation.now();
+    if lines[id].rotate_with_parent {
+        if let Some(parent) = lines[id].parent.filter(|&parent| parent < id) {
+            rot += line_rot(lines, parent, time);
+        }
+    }
+    rot
+}
+
+/// 按键在 `time` 时刻落到屏幕上的横坐标。
+///
+/// 局部坐标 `(x, y / aspect)` 先按判定线的旋转转一下，再加上判定线的位移 —— 与判定线渲染时
+/// `now_transform` 的结果一致（缩放通常在谱面里恒为 1，且判定本身不经过缩放）。
+pub fn screen_x(lines: &[JudgeLine], id: usize, aspect: f32, time: f64, x: f32, y: f32) -> f32 {
+    let angle = line_rot(lines, id, time).to_radians();
+    let pos = line_pos(lines, id, aspect, time);
+    angle.cos() * x - angle.sin() * (y / aspect) + pos.x
 }
 
 /// 一条横贯屏幕、位置固定的空判定线（只有平移与透明度）。
@@ -575,27 +644,51 @@ mod tests {
         assert!(alpha.now() > 0.99);
     }
 
-    // 横坐标取判定那一刻的屏幕坐标：判定线的横向动画 + 按键自己的偏移，都按判定时刻求值
+    // 横坐标取「按键判定那一刻落在屏幕上的 x」：按键自己的关键帧与判定线的横向动画都算进去
     #[test]
     fn bakes_judge_time_x() {
-        let mut line = line_with(vec![note(1.)]);
-        // 判定线在 0 秒位于 x = -0.5，1 秒时挪到 +0.5
+        // 平放一条判定线：0 秒位于 x = -0.5，2 秒时挪到 +0.5
+        let mut line = line_with(vec![note(0.5)]);
+        line.object.rotation = AnimFloat::fixed(0.);
+        line.object.translation = AnimVector::fixed(Vector::new(0., 0.));
         line.object.translation.0 = AnimFloat::new(vec![
             Keyframe::new(0., -0.5, LINEAR),
             Keyframe::new(2., 0.5, LINEAR),
         ]);
-        let mut lines = vec![line];
+        line.parent = None;
+        line.rotate_with_parent = false;
+        line.notes[0].object.translation.0 = AnimFloat::fixed(0.2);
         let sweep = params(0.3, 0.05);
-        apply(&mut lines, &sweep, ASPECT);
-        // 1 秒时判定线在 0，按键自己是 0 ⇒ 屏幕横坐标 0
-        let x = at_x(&lines[0].notes[0]);
-        assert!(x.abs() < 1e-3, "x 应该贴着判定线在判定时刻的位置，实际 {x}");
-        // 判定线整体平移时，按键跟着平移同样的量
-        let mut line = line_with(vec![note(1.)]);
-        line.object.translation.0 = AnimFloat::fixed(0.4);
         let mut lines = vec![line];
         apply(&mut lines, &sweep, ASPECT);
-        assert!((at_x(&lines[0].notes[0]) - 0.4).abs() < 1e-3);
+        // 0.5 秒判定时判定线在 -0.25，按键自己是 0.2 ⇒ 屏幕横坐标 -0.05
+        let x = at_x(&lines[0].notes[0]);
+        assert!((x + 0.05).abs() < 1e-3, "按键的横坐标应该取它判定时刻落在屏幕上的 x，实际 {x}");
+
+        // 判定线不动、按键自己的 x 带关键帧：按判定时刻取值再固定下来
+        let mut line = line_with(vec![note(1.)]);
+        line.object.rotation = AnimFloat::fixed(0.);
+        line.object.translation = AnimVector::fixed(Vector::new(0., 0.));
+        line.parent = None;
+        line.rotate_with_parent = false;
+        line.notes[0].object.translation.0 = AnimFloat::new(vec![
+            Keyframe::new(0., -0.3, LINEAR),
+            Keyframe::new(2., 0.5, LINEAR),
+        ]);
+        let mut lines = vec![line];
+        apply(&mut lines, &sweep, ASPECT);
+        assert!((at_x(&lines[0].notes[0]) - 0.1).abs() < 1e-3);
+
+        // 判定线转 180°：屏幕横坐标与按键自己的 x 反号
+        let mut line = line_with(vec![note(1.)]);
+        line.object.rotation = AnimFloat::fixed(180.);
+        line.object.translation = AnimVector::fixed(Vector::new(0., 0.));
+        line.parent = None;
+        line.rotate_with_parent = false;
+        line.notes[0].object.translation.0 = AnimFloat::fixed(0.2);
+        let mut lines = vec![line];
+        apply(&mut lines, &sweep, ASPECT);
+        assert!((at_x(&lines[0].notes[0]) + 0.2).abs() < 1e-3);
     }
 
     // 判定线追加三条：扫动线 + 两条半透明安全线，而且都横贯屏幕（旋转 0、缩放 1）

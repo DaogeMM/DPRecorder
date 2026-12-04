@@ -102,7 +102,11 @@ impl LoadingScene {
 
             info.tip = Some(tips.choose(&mut rng()).unwrap().to_owned());
         }
-        let future = Box::pin(GameScene::new(preload_chart, mode, info.clone(), config.clone(), fs, player, background.clone(), illustration.clone(), upload_fn, update_fn));
+        // 谱面包自带的谱面修改（DPE 生成的 `.pez` 里那份 `config.toml`）：只盖进这一局的
+        // 游玩配置，加载界面仍旧用玩家自己的设置。
+        let mut play_config = config.clone();
+        crate::fs::apply_chart_config(fs.as_mut(), &mut play_config).await;
+        let future = Box::pin(GameScene::new(preload_chart, mode, info.clone(), play_config, fs, player, background.clone(), illustration.clone(), upload_fn, update_fn));
         let charter = Regex::new(r"\[!:[0-9]+:([^:]*)\]").unwrap().replace_all(&info.charter, "$1").to_string();
 
         Ok(Self {

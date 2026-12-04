@@ -649,32 +649,32 @@ const forkedDeps = [
                    会让同一个开关夹在两个文本框中间，看不出哪些是勾选项。 -->
               <!-- 「输出日志到控制台」开关：关掉只影响人看的那个终端（信息与调试不打，警告与错误
                    照打），日志文件与渲染页的「输出」面板都还是全的。切换后立刻生效、不用重启。 -->
-              <CfgSwitch :label="t('print-stderr')" :tip="t('print-stderr-tip')" v-model="config.printStderr"></CfgSwitch>
+              <CfgSwitch :label="t('print-stderr')" :tip="t('print-stderr-tip')" :default="DEFAULT_APP_CONFIG.printStderr" v-model="config.printStderr"></CfgSwitch>
               <!-- 「输出预览性能到控制台」：预览窗口里每秒一行的帧率（AVG / NOW / MIN）。
                    跟上面那条分开：这是量性能用的诊断输出，默认关着。改完下次开预览时生效。 -->
-              <CfgSwitch :label="t('print-preview-stats')" :tip="t('print-preview-stats-tip')" v-model="config.printPreviewStats"></CfgSwitch>
+              <CfgSwitch :label="t('print-preview-stats')" :tip="t('print-preview-stats-tip')" :default="DEFAULT_APP_CONFIG.printPreviewStats" v-model="config.printPreviewStats"></CfgSwitch>
 
-              <CfgSwitch :label="t('list-expand')" :tip="t('list-expand-tip')" v-model="listExpand"></CfgSwitch>
-              <CfgSwitch :label="t('preview-fullscreen')" :tip="t('preview-fullscreen-tip')" v-model="config.previewFullscreen"></CfgSwitch>
+              <CfgSwitch :label="t('list-expand')" :tip="t('list-expand-tip')" v-model="listExpand" :default="LIST_EXPAND_DEFAULT"></CfgSwitch>
+              <CfgSwitch :label="t('preview-fullscreen')" :tip="t('preview-fullscreen-tip')" :default="DEFAULT_APP_CONFIG.previewFullscreen" v-model="config.previewFullscreen"></CfgSwitch>
               <!-- 「日志」文件夹：运行日志按天写在这里（`<程序目录>/logs/dpr-YYYY-MM-DD.log`），
                    程序目录不可写时退回数据目录下的那一份。目录跟着程序走、不给改，
                    所以只读显示、点图标打开。 -->
-              <CfgField :label="t('log-path')" :tip="t('log-path-tip')">
+              <CfgField :label="t('log-path')" :tip="t('log-path-tip')" :default="'程序目录/logs'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="logDirShown" :title="logDir" append-inner-icon="mdi-folder-open" @click:append-inner="openLogDir" @contextmenu="openLogDir"></v-text-field>
               </CfgField>
               <!-- 「资源包」文件夹：放资源包的地方就在程序旁边
                    （`<程序目录>/respack`，和 output / config 一个待遇），所以框里写 `.\respack`、
                    悬停提示给完整路径。这格不给改（目录固定），文字按常灰处理。 -->
-              <CfgField :label="t('respack-path')" :tip="t('folder-tip')">
+              <CfgField :label="t('respack-path')" :tip="t('folder-tip')" :default="'程序目录/respack'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="respackDirShown" :title="respackDir" append-inner-icon="mdi-folder-open" @click:append-inner="openRespackDir" @contextmenu="openRespackDir"></v-text-field>
               </CfgField>
               <!-- 「附带资源包」文件夹：皮肤包与 Minecraft 材质由用户自己下载后放进这里，
                    目录同样固定在程序旁边，所以只读显示、文字按常灰处理。 -->
-              <CfgField :label="t('appendant-path')" :tip="t('appendant-path-tip')">
+              <CfgField :label="t('appendant-path')" :tip="t('appendant-path-tip')" :default="'程序目录/appendant'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="appendantDirShown" :title="appendantDir" append-inner-icon="mdi-folder-open" @click:append-inner="openAppendantDir" @contextmenu="openAppendantDir"></v-text-field>
               </CfgField>
               <!-- 临时目录的根：DPR 的中间产物写在 `DPR` 子目录，DPE 的谱面缓存在 `DPE` 子目录。 -->
-              <CfgField :label="t('temp-dir')" :tip="t('temp-dir-tip')">
+              <CfgField :label="t('temp-dir')" :tip="t('temp-dir-tip')" :default="DEFAULT_APP_CONFIG.tempDir">
                 <v-text-field :class="{ 'settings-path--default': !config.tempDir }" readonly density="compact" hide-details="auto" v-model="tempDirShown" :title="tempDirFull" @contextmenu="openTempDir">
                   <template #append-inner>
                     <v-icon :title="t('folder-tip')" :aria-label="t('folder-tip')" @click="selectTempDir">mdi-folder-open</v-icon>
@@ -688,13 +688,13 @@ const forkedDeps = [
             <div class="cfg-grid">
               <!-- 「RPE 目录」这一项**暂时隐藏**：RPE 谱面列表那条路先不放出来，
                    代码原样留着，要恢复就把 v-if 去掉（下面 `selectRpeDir` 等也一起恢复使用）。 -->
-              <CfgField v-if="false" :label="t('rpe-dir')" :tip="t('folder-tip')">
+              <CfgField v-if="false" :label="t('rpe-dir')" :tip="t('folder-tip')" :default="DEFAULT_APP_CONFIG.rpeDir">
                 <v-text-field clearable density="compact" hide-details="auto" v-model="config.rpeDir" :title="t('folder-tip')" append-inner-icon="mdi-folder-open" @click:append-inner="selectRpeDir" @contextmenu="openInFolder(config.rpeDir)"></v-text-field>
               </CfgField>
               <!-- 三个「路径」字段排在一行，**FFmpeg 路径排第一**：三项里只有它指向程序
                    文件夹之外的东西（装在哪台机器就得指哪台），另外两格都住在 exe 所在文件夹里，
                    所以框里写相对写法 `.\output` / `.\config\presets.toml`，完整路径留给悬停提示。 -->
-              <CfgField :label="t('ffmpeg-path')">
+              <CfgField :label="t('ffmpeg-path')" :tip="t('ffmpeg-path-tip')" :default="DEFAULT_APP_CONFIG.ffmpegPath">
                 <!-- 只读、无 ✕、悬停看完整路径（对齐「预设配置文件路径」那格），
                      文件夹图标上挂 `folder-tip` 提示（外层 title 让给路径了，见 #append-inner 插槽）。
                      注意 title 用的是**显示值**（老配置里的 `...\ffmpeg.exe` 会先被 `asFFmpegDir` 抹成目录）。
@@ -705,7 +705,7 @@ const forkedDeps = [
                   </template>
                 </v-text-field>
               </CfgField>
-              <CfgField :label="t('output-dir')" :tip="t('folder-tip')">
+              <CfgField :label="t('output-dir')" :tip="t('folder-tip')" :default="DEFAULT_APP_CONFIG.outputDir">
                 <!-- 格式对齐「预设配置文件路径」那格：只读、没有 ✕ 清除按钮、
                      悬停在文字上看完整路径。所以原来「一个 title 给整个框」的做法拆成两层：
                      title = `outputDirFull`（完整路径），框里写 `outputDirShown`（`.\output` 这种相对形态）。
@@ -724,24 +724,24 @@ const forkedDeps = [
                    不能按「还没有自建预设时才灰」来做 —— 已经有预设时它会是白的。
                    框里写相对写法（`configDirShown`）、`:title` 挂完整路径 ——
                    打包后文件夹挪位置也不会显示上一台机器的绝对路径。 -->
-              <CfgField :label="t('preset-file')" :tip="t('folder-tip')">
+              <CfgField :label="t('preset-file')" :tip="t('folder-tip')" :default="'程序目录/config'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="configDirShown" :title="configDirFull" append-inner-icon="mdi-folder-open" @click:append-inner="openConfigDir" @contextmenu="openConfigDir"></v-text-field>
               </CfgField>
 
-              <CfgField :label="t('encoder-avc')" :tip="t('encoder-tip')">
-                <v-text-field clearable density="compact" hide-details="auto" v-model="config.encoderAvc" :title="t('encoder-tip')" :append-inner-icon="getEncoderIcon" @click:append-inner="getEncoder(false)" @contextmenu="testEncoderAvc"></v-text-field>
+              <CfgField :label="t('encoder-avc')" :tip="t('encoder-tip')" :default="DEFAULT_APP_CONFIG.encoderAvc">
+                <v-text-field clearable density="compact" hide-details="auto" v-model="config.encoderAvc" :append-inner-icon="getEncoderIcon" @click:append-inner="getEncoder(false)" @contextmenu="testEncoderAvc"></v-text-field>
               </CfgField>
-              <CfgField :label="t('encoder-hevc')" :tip="t('encoder-tip')">
-                <v-text-field clearable density="compact" hide-details="auto" v-model="config.encoderHevc" :title="t('encoder-tip')" :append-inner-icon="getEncoderIcon" @click:append-inner="getEncoder(true)" @contextmenu="testEncoderHevc"></v-text-field>
+              <CfgField :label="t('encoder-hevc')" :tip="t('encoder-tip')" :default="DEFAULT_APP_CONFIG.encoderHevc">
+                <v-text-field clearable density="compact" hide-details="auto" v-model="config.encoderHevc" :append-inner-icon="getEncoderIcon" @click:append-inner="getEncoder(true)" @contextmenu="testEncoderHevc"></v-text-field>
               </CfgField>
               <!-- 「显示详细日志」这条**入口隐藏**：开关本体、locale 里的两个键、以及后端读
                    `config.showDetailedLog` 全都原样留着 —— 旧配置里存过 false 也不会被改写，
                    想改直接编辑 `config.toml`。要恢复就把下面的 v-if="false" 去掉。 -->
-              <CfgSwitch v-if="false" :label="t('show-detailed-log')" :tip="t('show-detailed-log-tip')" v-model="config.showDetailedLog"></CfgSwitch>
+              <CfgSwitch v-if="false" :label="t('show-detailed-log')" :tip="t('show-detailed-log-tip')" :default="DEFAULT_APP_CONFIG.showDetailedLog" v-model="config.showDetailedLog"></CfgSwitch>
               <!-- 「显示隐藏选项」：这一条本身也要先被露出来 —— Ctrl+Shift+点击左栏的「设置」才出现，
                    之后按 localStorage 记着。勾上后「渲染」页末尾才会多出「谱面·调试」分区。 -->
-              <CfgSwitch v-if="debugRevealed" :label="t('show-debug')" :tip="t('show-debug-tip')" v-model="debugEnabled"></CfgSwitch>
-              <CfgSwitch v-if="debugEnabled" :label="t('enable-play-button')" :tip="t('enable-play-button-tip')" v-model="config.enablePlayButton"></CfgSwitch>
+              <CfgSwitch v-if="debugRevealed" :label="t('show-debug')" :tip="t('show-debug-tip')" v-model="debugEnabled" :default="false"></CfgSwitch>
+              <CfgSwitch v-if="debugEnabled" :label="t('enable-play-button')" :tip="t('enable-play-button-tip')" :default="DEFAULT_APP_CONFIG.enablePlayButton" v-model="config.enablePlayButton"></CfgSwitch>
               <!-- 「高性能模式」：它跟上面那个「默认展开侧边栏」是两回事：那一个是纯界面偏好（存
                    localStorage），这个是 app 配置项（写进 `config.toml`），由后端在提交渲染 /
                    游玩时注入那个渲染进程 —— 值落在 `config.highPerformance`。
@@ -751,12 +751,12 @@ const forkedDeps = [
                    要恢复就把下面的 `v-if="false"` 去掉。隐藏期间想用这个模式，直接编辑
                    应用配置 `config.toml` 里的 `highPerformance = true`（设置页不做任何改写，
                    手动改的值也不会被存回去时抹掉）。 -->
-              <CfgSwitch v-if="false" :label="t('high-performance')" :tip="t('high-performance-tip')" v-model="config.highPerformance"></CfgSwitch>
-              <CfgSlider :label="t('strip-width')" :tip="t('strip-width-tip')" :min="15" :max="100" :step="1" v-model="stripWidth"></CfgSlider>
+              <CfgSwitch v-if="false" :label="t('high-performance')" :tip="t('high-performance-tip')" v-model="config.highPerformance" field="highPerformance"></CfgSwitch>
+              <CfgSlider :label="t('strip-width')" :tip="t('strip-width-tip')" :min="15" :max="100" :step="1" unit="%" range="15~100" :default="STRIP_WIDTH_DEFAULT" v-model="stripWidth"></CfgSlider>
               <!-- 「PEZ 默认打开方式」：把 .pez 关联到当前程序。图标直接用程序自己的
                    （`assets/favicon.png`），改图标时这里跟着变，不用另存一枚。
                    Windows 有「用户选择」时默认值改不动，按钮会把人送到系统默认应用页。 -->
-              <CfgField :label="t('pez-default')" :tip="t('pez-default-tip')">
+              <CfgField :label="t('pez-default')" :tip="t('pez-default-tip')" :default="null">
                 <div class="settings-pez">
                   <img class="settings-pez__icon" :src="pezIcon" :alt="t('pez-default')" />
                   <v-btn size="small" variant="tonal" color="primary" @click="applyPezAssociation">{{ t('pez-default-apply') }}</v-btn>
@@ -769,7 +769,7 @@ const forkedDeps = [
           <PhiGroup id="grp-setting-dpe" :title="t('settings-dpe')" plain>
             <div class="cfg-grid">
               <!-- DPE 的输出目录：位置固定在程序旁边，不给改，所以只读显示。 -->
-              <CfgField :label="t('dpe-output-dir')" :tip="t('dpe-output-dir-tip')">
+              <CfgField :label="t('dpe-output-dir')" :tip="t('dpe-output-dir-tip')" :default="'程序目录/dpe'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="dpeOutputDirShown" :title="dpeOutputDir" append-inner-icon="mdi-folder-open" @click:append-inner="openDpeOutputDir" @contextmenu="openDpeOutputDir"></v-text-field>
               </CfgField>
             </div>

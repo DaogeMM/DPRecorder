@@ -18,6 +18,7 @@ import { clock, toSeconds } from './timeline';
 import { clipsOf, defaultTextNoise, NATIVE_FONT, normalizeNoiseColor } from './text-noise';
 import SliderRow from './SliderRow.vue';
 import TextNoisePreview from './TextNoisePreview.vue';
+import CfgHint from '../components/CfgHint.vue';
 
 /**
  * 编辑窗口右侧的编辑栏。
@@ -631,55 +632,58 @@ function clearSelected() {
 
           <div class="editbar__switches">
             <!-- 激活：关掉这一段就不生成噪域（谱面里留着、引擎跳过），默认开着 -->
-            <button
-              type="button"
-              role="switch"
-              class="editbar__toggle"
-              :class="{
-                'editbar__toggle--on': effect.enable && !mixed.enable,
-                'editbar__toggle--mixed': mixed.enable,
-              }"
-              :aria-checked="mixed.enable ? 'mixed' : effect.enable"
-              :title="t('editor-effect-enable-tip')"
-              @click="setEffect({ enable: !effect.enable })"
-            >
-              <span class="editbar__toggle-label">{{ t('editor-effect-enable') }}</span>
-              <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
-            </button>
+            <CfgHint :text="t('editor-effect-enable-tip')">
+              <button
+                type="button"
+                role="switch"
+                class="editbar__toggle"
+                :class="{
+                  'editbar__toggle--on': effect.enable && !mixed.enable,
+                  'editbar__toggle--mixed': mixed.enable,
+                }"
+                :aria-checked="mixed.enable ? 'mixed' : effect.enable"
+                @click="setEffect({ enable: !effect.enable })"
+              >
+                <span class="editbar__toggle-label">{{ t('editor-effect-enable') }}</span>
+                <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
+              </button>
+            </CfgHint>
 
             <!-- 融入原谱：不写颜色 / 材质，跟着谱面自己的噪域设置走 -->
-            <button
-              type="button"
-              role="switch"
-              class="editbar__toggle"
-              :class="{
-                'editbar__toggle--on': effect.blend && !mixed.blend,
-                'editbar__toggle--mixed': mixed.blend,
-              }"
-              :aria-checked="mixed.blend ? 'mixed' : effect.blend"
-              :title="t('editor-effect-blend-tip')"
-              @click="setEffect({ blend: !effect.blend })"
-            >
-              <span class="editbar__toggle-label">{{ t('editor-effect-blend') }}</span>
-              <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
-            </button>
+            <CfgHint :text="t('editor-effect-blend-tip')">
+              <button
+                type="button"
+                role="switch"
+                class="editbar__toggle"
+                :class="{
+                  'editbar__toggle--on': effect.blend && !mixed.blend,
+                  'editbar__toggle--mixed': mixed.blend,
+                }"
+                :aria-checked="mixed.blend ? 'mixed' : effect.blend"
+                @click="setEffect({ blend: !effect.blend })"
+              >
+                <span class="editbar__toggle-label">{{ t('editor-effect-blend') }}</span>
+                <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
+              </button>
+            </CfgHint>
 
             <!-- 反相：只把方块的 isSubtract 打开，和反转各管一摊，可以同时开 -->
-            <button
-              type="button"
-              role="switch"
-              class="editbar__toggle"
-              :class="{
-                'editbar__toggle--on': effect.subtract && !mixed.subtract,
-                'editbar__toggle--mixed': mixed.subtract,
-              }"
-              :aria-checked="mixed.subtract ? 'mixed' : effect.subtract"
-              :title="t('editor-effect-subtract-tip')"
-              @click="setEffect({ subtract: !effect.subtract })"
-            >
-              <span class="editbar__toggle-label">{{ t('editor-effect-subtract') }}</span>
-              <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
-            </button>
+            <CfgHint :text="t('editor-effect-subtract-tip')">
+              <button
+                type="button"
+                role="switch"
+                class="editbar__toggle"
+                :class="{
+                  'editbar__toggle--on': effect.subtract && !mixed.subtract,
+                  'editbar__toggle--mixed': mixed.subtract,
+                }"
+                :aria-checked="mixed.subtract ? 'mixed' : effect.subtract"
+                @click="setEffect({ subtract: !effect.subtract })"
+              >
+                <span class="editbar__toggle-label">{{ t('editor-effect-subtract') }}</span>
+                <span class="editbar__toggle-track"><span class="editbar__toggle-thumb"></span></span>
+              </button>
+            </CfgHint>
 
             <!-- 反转：铺满整屏、文字挖空（用补集矩形拼），管的是「铺哪些方块」 -->
             <button

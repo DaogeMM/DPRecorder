@@ -296,7 +296,7 @@ where
         let meta = event.metadata();
 
         let timestamp = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
-        #[cfg(not(target_os = "android"))]
+        // 落盘那份与终端那份共用这一串：Android 上没有终端分支，但 `plain` 一直要用。
         let level = match *meta.level() {
             Level::TRACE => "TRACE",
             Level::DEBUG => "DEBUG",

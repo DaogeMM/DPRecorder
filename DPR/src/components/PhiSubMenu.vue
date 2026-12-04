@@ -25,7 +25,11 @@
  * `id` 只用于定位/调试，不参与左栏滚动联动。
  */
 import { computed, onMounted, onUnmounted, ref, useSlots } from 'vue';
+import { useI18n } from 'vue-i18n';
 import CfgSwitch from './CfgSwitch.vue';
+import CfgHint from './CfgHint.vue';
+import { formatDefaultValue } from '../config/convert';
+import { RENDER_FIELDS } from '../config/fields';
 
 const props = withDefaults(defineProps<{
   /** 三级菜单的总开关（即某个配置项，如 aggressiveChart）；`noToggle` 的行可以不传 */
@@ -52,6 +56,11 @@ const props = withDefaults(defineProps<{
    * 只出现在弹窗标题上，闸门行那边不显示 —— 行里要留空位给齿轮与开关。
    */
   suffix?: string;
+  /** 本行的配置键（如 `aggressiveChart`）：用来查规格表里的单位 / 范围 / 格式；
+   *  传了它，提示气泡才会多出「默认值」那一格。 */
+  field?: string;
+  /** 出厂值（一般是 `DEFAULT_RENDER_CONFIG.<键>`）；不传就不显示默认值那一格 */
+  defaultValue?: unknown;
 }>(), { modelValue: false });
 
 const emit = defineEmits<{
@@ -68,6 +77,16 @@ const dialog = ref(false);
  */
 const slots = useSlots();
 const hasBody = computed(() => !!slots.default);
+
+const { t } = useI18n();
+
+/** 提示气泡上格：出厂值（按规格表补单位 / 范围 / 格式）；没传 `defaultValue` 时为 null */
+const defaultText = computed(() => {
+  if (props.defaultValue === undefined) return null;
+  const spec = props.field ? RENDER_FIELDS[props.field as keyof typeof RENDER_FIELDS] : undefined;
+  const text = formatDefaultValue(spec, props.defaultValue);
+  return text == null ? null : t('hint-default', { value: text });
+});
 
 /**
  * 齿轮入口是否渲染：开关开着（或 `noToggle`）、所在分区没被禁用、且弹窗里确实有内容。
@@ -107,50 +126,54 @@ onUnmounted(() => {
 
 <template>
   <div :id="id" class="phi-submenu" :class="{ 'phi-submenu--disabled': disabled }">
-    <div class="phi-submenu__head" :title="tip || undefined">
-      <span class="phi-submenu__title">{{ label }}</span>
-      <v-spacer></v-spacer>
-      <!-- 齿轮：打开这个三级菜单的配置弹窗。有行内控件时贴在输入框**左侧**，
-           没有行内控件时放在 ✅/❌ 开关**左边**（`noToggle` 时开关不渲染）。
-           图标 22px、按钮不带 `density`；到开关的间距靠 `.phi-submenu__gear`
-           的 `margin-right` 给正边距（不能用负边距去抵消 v-btn 内边距贴紧开关）。
-           **没启用就不显示** —— 开关关着、或所在二级分区关着，都没什么可配的。 -->
-      <v-btn
-        v-if="$slots.inline && gearVisible"
-        class="phi-submenu__gear phi-submenu__gear--inline"
-        icon
-        variant="text"
-        size="small"
-        :title="tip || label"
-        @click="openDialog"
-      >
-        <v-icon size="22">mdi-cog-outline</v-icon>
-      </v-btn>
-      <!-- 行内控件：有些三级菜单的主体就是一个输入框（如「打击特效颜色」的行里平时就显示「打击特效染色」），
-           由父组件塞进这个插槽，占标题右侧、齿轮右侧的宽度。 -->
-      <span v-if="$slots.inline" class="phi-submenu__inline"><slot name="inline"></slot></span>
-      <!-- 序号：谱面修改那九项按勾选的先后落地，齿轮左边这个数字就是落地次序（1 = 最先落地）。
-           只有开着的时候才有序号，所以跟齿轮一样在关着 / 分区关着时不渲染。 -->
-      <span v-if="badge && (modelValue || noToggle) && !disabled" class="phi-submenu__badge">{{ badge }}</span>
-      <v-btn
-        v-if="!$slots.inline && gearVisible"
-        class="phi-submenu__gear"
-        icon
-        variant="text"
-        size="small"
-        :title="tip || label"
-        @click="openDialog"
-      >
-        <v-icon size="22">mdi-cog-outline</v-icon>
-      </v-btn>
-      <CfgSwitch
-        v-if="!noToggle"
-        bare
-        :disabled="disabled"
-        :model-value="modelValue"
-        @update:model-value="(value: boolean) => emit('update:modelValue', value)"
-      />
-    </div>
+    <!-- 整行（标题、齿轮、开关）的提示都走 `CfgHint` 的气泡，和配置条目一致；
+         里面若还有自己的 `CfgHint`（行内控件），离鼠标最近的那圈自己弹，外层不会叠。 -->
+    <CfgHint :text="tip" :default-value="defaultText">
+      <div class="phi-submenu__head">
+        <span class="phi-submenu__title">{{ label }}</span>
+        <v-spacer></v-spacer>
+        <!-- 齿轮：打开这个三级菜单的配置弹窗。有行内控件时贴在输入框**左侧**，
+             没有行内控件时放在 ✅/❌ 开关**左边**（`noToggle` 时开关不渲染）。
+             图标 22px、按钮不带 `density`；到开关的间距靠 `.phi-submenu__gear`
+             的 `margin-right` 给正边距（不能用负边距去抵消 v-btn 内边距贴紧开关）。
+             **没启用就不显示** —— 开关关着、或所在二级分区关着，都没什么可配的。 -->
+        <v-btn
+          v-if="$slots.inline && gearVisible"
+          class="phi-submenu__gear phi-submenu__gear--inline"
+          icon
+          variant="text"
+          size="small"
+          @click="openDialog"
+        >
+          <v-icon size="22">mdi-cog-outline</v-icon>
+        </v-btn>
+        <!-- 行内控件：有些三级菜单的主体就是一个输入框（如「打击特效颜色」的行里平时就显示「打击特效染色」），
+             由父组件塞进这个插槽，占标题右侧、齿轮右侧的宽度。 -->
+        <span v-if="$slots.inline" class="phi-submenu__inline"><slot name="inline"></slot></span>
+        <!-- 序号：谱面修改那九项按勾选的先后落地，齿轮左边这个数字就是落地次序（1 = 最先落地）。
+             只有开着的时候才有序号，所以跟齿轮一样在关着 / 分区关着时不渲染。 -->
+        <span v-if="badge && (modelValue || noToggle) && !disabled" class="phi-submenu__badge">{{ badge }}</span>
+        <v-btn
+          v-if="!$slots.inline && gearVisible"
+          class="phi-submenu__gear"
+          icon
+          variant="text"
+          size="small"
+          @click="openDialog"
+        >
+          <v-icon size="22">mdi-cog-outline</v-icon>
+        </v-btn>
+        <CfgSwitch
+          v-if="!noToggle"
+          bare
+          :disabled="disabled"
+          :field="field"
+          :default="defaultValue"
+          :model-value="modelValue"
+          @update:model-value="(value: boolean) => emit('update:modelValue', value)"
+        />
+      </div>
+    </CfgHint>
 
     <!-- 配置弹窗。弹窗会被 teleport 到 body，`config.css` 里的条目样式都挂在 `.config-root` 上，
          所以这里再包一层 `.config-root`，输入框外框 / 条目名纯白才和配置页一致。

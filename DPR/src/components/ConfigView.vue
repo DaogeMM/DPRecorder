@@ -42,8 +42,6 @@ import DebugFieldSettings from './DebugFieldSettings.vue';
 import PhiSection from './PhiSection.vue';
 import PhiGroup from './PhiGroup.vue';
 import PhiSubMenu from './PhiSubMenu.vue';
-import WaterScreenSettings from './WaterScreenSettings.vue';
-import LavaFallSettings from './LavaFallSettings.vue';
 
 /**
  * 以秒为单位的时间输入框：既认秒数（`113.12`），也认从播放器抄来的时间码（`1:53.12`）。
@@ -238,6 +236,7 @@ const {
   chartModArrangeLineY, chartModArrangeSpeed, chartModHide,
   rotaryChart, rotaryChartSpeed, rotaryChartRadius, rotaryChartOverlap, rotaryChartOffset, rotaryChartArc,
   sweepChart, sweepChartSpeed, sweepChartSafe, sweepChartWindow, sweepChartFade, sweepChartEarlyAlpha,
+  sweepChartHintDirection,
   aspectRatio, noteUniformScale, holdPartialCover,
   negativeLengthHold, holdParticleIntervalRatio, lineLength, lineThicknessScale, lineAlpha, previewStart,
   previewEnd,
@@ -258,7 +257,7 @@ const {
   directBlockHollow, blockAreaDistort, renderJudgeRange, judgeRangeWidth,
   judgeRangeWidthFlick, judgeRangeNoiseOcclusion,
   judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer,
-  renderExtra, bgBlurriness, playStartTime, playEndTime, fade, alphaTint, touchSim, touchSimWidth,
+  renderExtra, bgBlurriness, playStartTime, playEndTime, fadeAbove, fadeBelow, alphaTint, touchSim, touchSimWidth,
   // 「雪降SP」特殊演出的调试参数（谱面 → 调试）
   xuejiangSpFakeNotes, xuejiangSpFakeBarSeconds, xuejiangSpBurstCombo, xuejiangSpRollScale,
   xuejiangSpDiffFake, xuejiangSpDiffReal, xuejiangSpVolumePercentile, xuejiangSpVolumeGamma,
@@ -882,7 +881,7 @@ defineExpose({
       <PhiSection id="sec-params" :title="t('title.params')">
         <div class="cfg-grid">
           <!-- ===== 勾选框在前 ===== -->
-          <CfgSwitch :label="t('hw-accel')" v-model="hwAccel" :tip="t('hw-accel-tips')" />
+          <CfgSwitch field="hardwareAccel" :label="t('hw-accel')" v-model="hwAccel" :tip="t('hw-accel-tips')" />
           <!-- 「高性能模式」在设置页（挨着「默认展开侧边栏」）：
                它是 app 配置项、由后端在提交渲染时注入，不是每份渲染配置的开关；
                所以本页不出现第二个「性能」开关。 -->
@@ -892,7 +891,7 @@ defineExpose({
                子项收进齿轮弹窗，勾选框只管开关。
                子项里不用再判 `aggressiveChart` —— `useRenderConfig.ts:317-328` 的 watch 会在
                关闸门时把 note / particle 一起置 false。 -->
-          <PhiSubMenu id="sec3-aggressive" :label="t('aggressive-chart')" :tip="t('aggressive-chart-tips')" v-model="aggressiveChart">
+          <PhiSubMenu field="aggressiveChart" :default-value="DEFAULT_RENDER_CONFIG.aggressiveChart" id="sec3-aggressive" :label="t('aggressive-chart')" :tip="t('aggressive-chart-tips')" v-model="aggressiveChart">
             <div class="cfg-grid">
               <CfgSwitch field="aggressiveNote" v-model="aggressiveNote" />
               <CfgSwitch field="aggressiveParticle" v-model="aggressiveParticle" />
@@ -915,18 +914,18 @@ defineExpose({
           <CfgField field="fps">
             <v-combobox density="compact" hide-details="auto" :items="fpsList" type="number" :rules="[RULES.int, RULES.positive]" v-model="fps"></v-combobox>
           </CfgField>
-          <CfgField :label="t('anti-aliasing')" :tip="t('sample-count-tips')">
+          <CfgField :label="t('anti-aliasing')" :tip="t('sample-count-tips')" field="sampleCount">
             <!-- 拖影画在单采样的累积缓冲上，抗锯齿在这种模式下没有意义，直接锁死 -->
             <v-autocomplete density="compact" hide-details="auto" v-model="sampleCount" :items="antiAliasingList" item-title="title" item-value="value" :disabled="preserveFramebuffer"></v-autocomplete>
           </CfgField>
-          <CfgField :label="t('encoder')" :tip="t('video-encoder-tip')">
+          <CfgField :label="t('encoder')" :tip="t('video-encoder-tip')" :default="encoderList[0]">
             <v-combobox density="compact" hide-details="auto" v-model="encoder" :items="encoderList"></v-combobox>
           </CfgField>
           <CfgField v-if="encoder !== encoderList[2]" :label="dynamicBitrateControl ? t('bitrate-crf') : t('bitrate')" :tip="dynamicBitrateControl ? t('bitrate-crf-tip') : undefined" field="bitrate">
             <v-combobox v-if="dynamicBitrateControl" density="compact" hide-details="auto" :items="bitrateCrfList" type="number" :rules="[isCrf]" v-model="bitrate"></v-combobox>
             <v-combobox v-else density="compact" hide-details="auto" :items="bitrateList" :rules="[isBitrate]" v-model="bitrate"></v-combobox>
           </CfgField>
-          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')">
+          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
             <!-- 配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
                  `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值 -->
             <v-text-field type="number" density="compact" hide-details="auto" style="max-width: 96px" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
@@ -934,16 +933,16 @@ defineExpose({
             <v-text-field type="number" density="compact" hide-details="auto" style="max-width: 96px" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
           </CfgField>
           <!-- 这一格是最大粒子数；「偏移」「总分」在谱面信息里（见 RenderView 的 chart-info 插槽）。 -->
-          <CfgField :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle && !particleSquare" :rules="[RULES.notEmpty]" :title="t('max-particles-tip')" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
-          <CfgField :label="t('info.previewStart')" :tip="t('info.previewStart-tip')">
+          <CfgField field="maxParticles" :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle && !particleSquare" :rules="[RULES.notEmpty]" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
+          <CfgField field="previewStart" :label="t('info.previewStart')" :tip="t('info.previewStart-tip')">
             <v-text-field type="text" density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" v-model="previewStart" @change="previewStart = normalizeSecondsText(previewStart)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
-          <CfgField :label="t('info.previewEnd')" :tip="t('info.previewEnd-tip')">
+          <CfgField field="previewEnd" :label="t('info.previewEnd')" :tip="t('info.previewEnd-tip')">
             <v-text-field type="text" density="compact" hide-details="auto" v-model="previewEnd" @change="previewEnd = normalizeSecondsText(previewEnd)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
           <CfgField field="endingLength"><v-text-field density="compact" hide-details="auto" v-model="endingLength" type="text" :rules="[RULES.notEmpty]" @change="endingLength = normalizeSecondsText(endingLength)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
-          <CfgField :label="t('render-start-time')" :tip="t('render-start-time-tip')"><v-text-field density="compact" hide-details="auto" v-model="playStartTime" type="text" :rules="[RULES.positiveOrZero]" @change="playStartTime = normalizeSecondsText(playStartTime)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
-          <CfgField :label="t('render-end-time')" :tip="t('render-end-time-tip')"><v-text-field density="compact" hide-details="auto" v-model="playEndTime" type="text" :rules="[RULES.positiveOrNull]" @change="playEndTime = normalizeSecondsText(playEndTime)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
+          <CfgField field="playStartTime" :label="t('render-start-time')" :tip="t('render-start-time-tip')"><v-text-field density="compact" hide-details="auto" v-model="playStartTime" type="text" :rules="[RULES.positiveOrZero]" @change="playStartTime = normalizeSecondsText(playStartTime)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
+          <CfgField field="playEndTime" :label="t('render-end-time')" :tip="t('render-end-time-tip')"><v-text-field density="compact" hide-details="auto" v-model="playEndTime" type="text" :rules="[RULES.positiveOrNull]" @change="playEndTime = normalizeSecondsText(playEndTime)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
         </div>
         <!-- ===== 文件名格式 + Tip（放在「参数」的最后）=====
              这两项都是整行宽的**长文本框**，**单独放一个「只有 full 条目」的网格**：
@@ -953,7 +952,7 @@ defineExpose({
              悬停就能看全（提示与说明弹窗里的变量表是同一句话，见 locale 的 `file-name-format-tip`）；
              输入框本身按 `config.css` 的 `.cfg-item--full` 规则占掉除条目名以外的整行。 -->
         <div class="cfg-grid">
-          <CfgField :label="t('file-name-format')" :tip="fileNameFormat" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]" append-inner-icon="mdi-help-circle-outline" @click:append-inner="openFileNameFormatDialog"></v-text-field></CfgField>
+          <CfgField field="fileNameFormat" :label="t('file-name-format')" :tip="t('file-name-format-tip')" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]" append-inner-icon="mdi-help-circle-outline" @click:append-inner="openFileNameFormatDialog"></v-text-field></CfgField>
           <slot name="params-tip"></slot>
         </div>
       </PhiSection>
@@ -961,11 +960,11 @@ defineExpose({
         <!-- 全部挤成一行：音乐音量 / 音效音量 / 声道设定（文本框）
              + 音效限幅（文本框）
              + 无损音频 / 响度均衡 / 混音优化 / 强制限幅（勾选框，格式与「渲染项目」一致） -->
-        <div class="cfg-grid"><CfgField :label="t('volume-music')" v-if="!loudnessEqualization"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField :label="t('volume-music-ratio')" v-if="loudnessEqualization"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField field="volumeSfx"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeSfx"></v-text-field></CfgField><PhiSubMenu id="sec3-channel" :label="t('channel-settings')" :tip="t('channel-settings-tip')" :model-value="false" no-toggle><div class="cfg-grid"><CfgField field="musicLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicLeftGain"></v-text-field></CfgField><CfgField field="musicRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicRightGain"></v-text-field></CfgField><CfgField field="sfxLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxLeftGain"></v-text-field></CfgField><CfgField field="sfxRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxRightGain"></v-text-field></CfgField><CfgSwitch field="separateTracks" v-model="separateTracks" /><CfgSwitch field="stereoHit" v-model="stereoHit" /></div></PhiSubMenu><CfgField field="limitThreshold"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" :disabled="!forceLimit" v-model="limitThreshold"></v-text-field></CfgField><CfgSwitch field="hires" v-model="hires" /><CfgSwitch field="loudnessEqualization" v-model="loudnessEqualization" /><CfgSwitch field="audioMixOptimization" v-model="audioMixOptimization" /><CfgSwitch field="forceLimit" v-model="forceLimit" /></div>
+        <div class="cfg-grid"><CfgField :label="t('volume-music')" v-if="!loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField :label="t('volume-music-ratio')" v-if="loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField field="volumeSfx"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeSfx"></v-text-field></CfgField><PhiSubMenu id="sec3-channel" :label="t('channel-settings')" :tip="t('channel-settings-tip')" :model-value="false" no-toggle><div class="cfg-grid"><CfgField field="musicLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicLeftGain"></v-text-field></CfgField><CfgField field="musicRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicRightGain"></v-text-field></CfgField><CfgField field="sfxLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxLeftGain"></v-text-field></CfgField><CfgField field="sfxRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxRightGain"></v-text-field></CfgField><CfgSwitch field="separateTracks" v-model="separateTracks" /><CfgSwitch field="stereoHit" v-model="stereoHit" /></div></PhiSubMenu><CfgField field="limitThreshold"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" :disabled="!forceLimit" v-model="limitThreshold"></v-text-field></CfgField><CfgSwitch field="hires" v-model="hires" /><CfgSwitch field="loudnessEqualization" v-model="loudnessEqualization" /><CfgSwitch field="audioMixOptimization" v-model="audioMixOptimization" /><CfgSwitch field="forceLimit" v-model="forceLimit" /></div>
       </PhiSection>
       <PhiSection id="sec-player" :title="t('title.player')">
         <!-- 全部挤成一行：头像 / RKS / 课题模式颜色 / 课题模式等级 / 玩家名（各占 1/5） -->
-        <div class="cfg-grid"><CfgField :label="t('player-avatar')" :tip="t('player-avatar-tip')"><v-text-field density="compact" hide-details="auto" readonly accept="image/*" @click="chooseAvatar" @click.clear="playerAvatar = undefined" clearable :model-value="playerAvatar ? playerAvatar.split('\\').pop()!.split('/').pop() : ''"></v-text-field></CfgField><CfgField field="playerRks"><v-text-field density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" type="number" v-model="playerRks"></v-text-field></CfgField><CfgField field="challengeColor"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('challenge-colors').split(',')" v-model="challengeColor"></v-autocomplete></CfgField><CfgField field="challengeRank"><v-text-field density="compact" hide-details="auto" :rules="[RULES.int, RULES.positiveOrZero]" type="number" v-model="challengeRank"></v-text-field></CfgField><CfgField field="playerName"><v-text-field density="compact" hide-details="auto" v-model="playerName"></v-text-field></CfgField></div>
+        <div class="cfg-grid"><CfgField :label="t('player-avatar')" :tip="t('player-avatar-tip')" field="playerAvatar"><v-text-field density="compact" hide-details="auto" readonly accept="image/*" @click="chooseAvatar" @click.clear="playerAvatar = undefined" clearable :model-value="playerAvatar ? playerAvatar.split('\\').pop()!.split('/').pop() : ''"></v-text-field></CfgField><CfgField field="playerRks"><v-text-field density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" type="number" v-model="playerRks"></v-text-field></CfgField><CfgField field="challengeColor"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('challenge-colors').split(',')" v-model="challengeColor"></v-autocomplete></CfgField><CfgField field="challengeRank"><v-text-field density="compact" hide-details="auto" :rules="[RULES.int, RULES.positiveOrZero]" type="number" v-model="challengeRank"></v-text-field></CfgField><CfgField field="playerName"><v-text-field density="compact" hide-details="auto" v-model="playerName"></v-text-field></CfgField></div>
       </PhiSection>
       <!-- ===== 更多（渲染组的尾巴）=====
            「其他语言」在本组末尾这个二级分区「更多」里，
@@ -1016,7 +1015,7 @@ defineExpose({
                     <CfgSwitch field="renderDoubleHint" v-model="renderDoubleHint" />
                     <CfgSwitch field="particle" v-model="particle" />
                     <CfgSwitch field="particleSquare" v-model="particleSquare" />
-                    <CfgSwitch :label="t('render-line')" :tip="t('render-line-tip')" v-model="renderLine" />
+                    <CfgSwitch :label="t('render-line')" :tip="t('render-line-tip')" v-model="renderLine" field="renderLine" />
                     <CfgSwitch field="renderBlockArea" v-model="renderBlockArea" />
                     <!-- 背景：「拖影效果」开着时必须关掉（那一趟会整屏盖掉上一帧，见 `sec-more-chart`），
                          所以那时这个开关是灰的（值由 useRenderConfig 的联动强制写成 false）。 -->
@@ -1031,29 +1030,19 @@ defineExpose({
                     <!-- 「附加着色器」：谱面 extra.json 里的表演着色器开关，
                          与渲染管线无关，所以排在元素网格的最后。 -->
                     <CfgSwitch field="renderExtra" v-model="renderExtra" />
-          <!-- `chart-ratio`（谱面缩放）在下面的「界面」分区；`speed`（速度）与
-               `fade`（上隐/下隐）在谱面组的「更多」分区。
-               这个分区剩下的都是开关，网格里不混数值项。 -->
+          <!-- `chart-ratio`（谱面缩放）、`judgeOffset`（判定偏移）与
+               `fadeAbove` / `fadeBelow`（上隐 / 下隐窗口）都在下面的「界面」分区；
+               `speed`（速度）在谱面组的「更多」分区。这个分区剩下的都是开关，网格里不混数值项。 -->
         </div>
       </PhiSection>
       <!-- ===== 界面 =====
            分区显示名是「界面」，locale 键仍是 `title.background`。 -->
       <PhiSection id="sec-chart-bg" :title="t('title.background')">
         <div class="cfg-grid">
-          <CfgSwitch field="effectChartInput" v-model="effectChartInput" />
-          <!-- 配置里的 `render_bg_dim` 由下面这个数值派生（见 script 里的 watch），0 就是不压暗。 -->
-          <CfgField :label="t('chart-ratio')"><v-text-field density="compact" hide-details="auto" type="number" :title="t('chart-ratio-tip')" :rules="[RULES.notEmpty, RULES.positive]" :model-value="String(chartRatio)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartRatio = n; }"></v-text-field></CfgField>
-          <!-- 0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用），0 等于不压暗（见上面的 watch）。 -->
-          <CfgField :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg" :title="t('background-dim-tip')" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
-          <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
-          <CfgField field="watermark"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="watermark"></v-textarea></CfgField>
-          <CfgField field="combo"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiCombo" :rules="[RULES.notCOMBO]" v-model="combo"></v-textarea></CfgField>
-          <!-- 「纯色背景」：填了十六进制颜色就整屏铺这个颜色（不画背景贴图）；留空 = 用谱面自带背景。 -->
-          <CfgField :label="t('solid-bg')" :tip="t('solid-bg-tip')"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="solidBg" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="difficulty"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiDifficulty" v-model="difficulty"></v-textarea></CfgField>
           <!-- 「界面调试」：三级菜单行（与「谱面进水」「判定范围」同一种形态）——开关就是 `chartDebugUi`，
-               齿轮里上半段调浮层的中心锚点 / 字号 / 不透明度，下半段勾选要显示哪些段；没勾选时齿轮不出现。 -->
-          <PhiSubMenu id="sec3-chart-debug-ui" :label="t('chart-debug-ui')" :tip="t('chart-debug-ui-tip')" v-model="chartDebugUi">
+               齿轮里上半段调浮层的中心锚点 / 字号 / 不透明度，下半段勾选要显示哪些段；没勾选时齿轮不出现。
+               排在本分区最前：它只描述界面调试浮层自己怎么画，与下面「附加着色器限制」无关。 -->
+          <PhiSubMenu field="chartDebugUi" :default-value="DEFAULT_RENDER_CONFIG.chartDebugUi" id="sec3-chart-debug-ui" :label="t('chart-debug-ui')" :tip="t('chart-debug-ui-tip')" v-model="chartDebugUi">
             <div class="cfg-grid">
               <!-- 位置 / 外观在前，显示开关在后；中间只留一段空隙，不画线、不写标题。 -->
               <CfgField field="chartDebugUiAnchorX"><v-text-field density="compact" hide-details="auto" v-model="chartDebugUiAnchorX" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
@@ -1074,11 +1063,27 @@ defineExpose({
               <CfgField field="chartDebugUiBpmTextSize"><v-text-field density="compact" hide-details="auto" v-model="chartDebugUiBpmTextSize" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
+          <CfgSwitch field="effectChartInput" v-model="effectChartInput" />
+          <!-- 配置里的 `render_bg_dim` 由下面这个数值派生（见 script 里的 watch），0 就是不压暗。 -->
+          <CfgField field="chartRatio" :label="t('chart-ratio')"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.notEmpty, RULES.positive]" :model-value="String(chartRatio)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartRatio = n; }"></v-text-field></CfgField>
+          <!-- 判定偏移与上隐 / 下隐窗口都是谱面怎么呈现的数值，挨着「谱面缩放」排：
+               缩放 → 偏移 → 窗口。三项都是配置项，会进预设与 config.toml。 -->
+          <CfgField field="judgeOffset" :label="t('judgeOffset')" :tip="t('judgeOffset-tip')"><v-text-field density="compact" hide-details="auto" v-model="judgeOffset" type="number" :rules="[RULES.notEmpty]"></v-text-field></CfgField>
+          <CfgField field="fadeAbove"><v-text-field density="compact" hide-details="auto" v-model="fadeAbove" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="fadeBelow"><v-text-field density="compact" hide-details="auto" v-model="fadeBelow" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用），0 等于不压暗（见上面的 watch）。 -->
+          <CfgField field="backgroundDim" :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
+          <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
+          <CfgField field="watermark"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="watermark"></v-textarea></CfgField>
+          <CfgField field="combo"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiCombo" :rules="[RULES.notCOMBO]" v-model="combo"></v-textarea></CfgField>
+          <!-- 「纯色背景」：填了十六进制颜色就整屏铺这个颜色（不画背景贴图）；留空 = 用谱面自带背景。 -->
+          <CfgField field="solidBg" :label="t('solid-bg')" :tip="t('solid-bg-tip')" :default="null"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="solidBg" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="difficulty"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiDifficulty" v-model="difficulty"></v-textarea></CfgField>
         </div>
       </PhiSection>
       <!-- 二级总开关：「按键」标题行上那个开关就是「渲染项目」里的「按键」开关
            （`renderNote`），两处是同一个值，关掉时整块收起。 -->
-      <PhiSection id="sec-chart-key" :title="t('title.keys')" v-model:gate="renderNote">
+      <PhiSection id="sec-chart-key" :title="t('title.keys')" v-model:gate="renderNote" :default-value="DEFAULT_RENDER_CONFIG.renderNote">
         <!-- Note 等比缩放 / Hold 尾部遮罩 / 允许负长度 Hold / 隐藏负透明度判定线 Note /
              Hold 打击特效间隔倍率（它们与谱面信息同名，也是配置项，会进预设与 config.toml） -->
         <div class="cfg-grid">
@@ -1087,18 +1092,18 @@ defineExpose({
           <CfgSwitch field="negativeLengthHold" v-model="negativeLengthHold" />
           <CfgSwitch field="hideNotesOnNegativeLineAlpha" v-model="hideNotesOnNegativeLineAlpha" />
           <!-- Hold 打击特效跟着「特效粒子」走，所以它的上级链比上面三个多一条 -->
-          <CfgField :label="t('info.hold-particle-interval-ratio')" :tip="t('info.hold-particle-interval-ratio-tip')">
+          <CfgField field="holdParticleIntervalRatio" :label="t('info.hold-particle-interval-ratio')" :tip="t('info.hold-particle-interval-ratio-tip')">
             <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderNote || (!particle && !particleSquare)" :rules="[RULES.positive]" v-model="holdParticleIntervalRatio"></v-text-field>
           </CfgField>
-          <CfgField :label="t('note-scale')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :title="t('note-scale-tip')" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
+          <CfgField field="noteScale" :label="t('note-scale')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
           <CfgField field="noteAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="noteAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           <CfgField field="holdBodyAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="holdBodyAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           <CfgField field="holdWidthScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="holdWidthScale" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField :label="t('chart-debug-note')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :title="t('chart-debug-note-tip')" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(chartDebugNote)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartDebugNote = n; }" :append-inner-icon="chartDebugNote > 0 ? 'mdi-cog-outline' : undefined" @click:append-inner="openDebugNoteDialog"></v-text-field></CfgField>
+          <CfgField field="chartDebugNote" :label="t('chart-debug-note')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(chartDebugNote)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartDebugNote = n; }" :append-inner-icon="chartDebugNote > 0 ? 'mdi-cog-outline' : undefined" @click:append-inner="openDebugNoteDialog"></v-text-field></CfgField>
           <!-- 按键染色 / 打击特效染色都在本分区 -->
           <CfgField field="notecolor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderNote" v-model="notecolor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
           <!-- 打击特效颜色：行里平时就显示「打击特效染色」，齿轮常驻；按类型分色的开关与四种类型色收进弹窗 -->
-          <PhiSubMenu id="sec3-hit-fx-color" :label="t('hit-fx-color')" :tip="t('hit-fx-color-tip')" :disabled="!particle" no-toggle>
+          <PhiSubMenu id="sec3-hit-fx-color" field="hitcolor" :default-value="DEFAULT_RENDER_CONFIG.hitcolor" :label="t('hit-fx-color')" :tip="t('hit-fx-color-tip')" :disabled="!particle" no-toggle>
             <template #inline>
               <v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitcolor" :rules="[RULES.hexColorOptional]"></v-textarea>
             </template>
@@ -1118,16 +1123,16 @@ defineExpose({
            本二级分区收纳与判定线有关的项，位置在「按键」之后、「噪域」之前。
            下面的「其他判定线」/「判定线染色」/「谱面调试 - 判定线」三项都带 `:disabled="!renderLine"`
            —— 关掉时它们一起变灰（闸门在表头上）。
-           「判定线」那个 `<CfgSwitch :label="t('render-line')" v-model="renderLine" />`
+           「判定线」那个 `<CfgSwitch :label="t('render-line')" v-model="renderLine" field="renderLine" />`
            在上面「元素」的网格里（排在「特效粒子」之后、「噪域」之前）；
            这里只留表头的 ⏻/❌ 闸门（`v-model:gate="renderLine"`），两者本来就是同一个值。 -->
-      <PhiSection id="sec-chart-line" :title="t('title.judge-line')" v-model:gate="renderLine">
+      <PhiSection id="sec-chart-line" :title="t('title.judge-line')" v-model:gate="renderLine" :default-value="DEFAULT_RENDER_CONFIG.renderLine">
         <div class="cfg-grid">
           <CfgSwitch field="renderLineExtra" v-model="renderLineExtra" />
           <CfgField field="linecolor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderLine" v-model="linecolor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField :label="t('chart-debug-line')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderLine" :title="t('chart-debug-line-tip')" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(chartDebugLine)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartDebugLine = n; }" :append-inner-icon="chartDebugLine > 0 ? 'mdi-cog-outline' : undefined" @click:append-inner="openDebugLineDialog"></v-text-field></CfgField>
+          <CfgField field="chartDebugLine" :label="t('chart-debug-line')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderLine" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(chartDebugLine)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartDebugLine = n; }" :append-inner-icon="chartDebugLine > 0 ? 'mdi-cog-outline' : undefined" @click:append-inner="openDebugLineDialog"></v-text-field></CfgField>
           <!-- 「判定线长度」与谱面信息同名，也是配置项 -->
-          <CfgField :label="t('info.lineLength')" :tip="t('info.lineLength-tip')">
+          <CfgField field="lineLength" :label="t('info.lineLength')" :tip="t('info.lineLength-tip')">
             <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderLine" :rules="[RULES.less10000]" v-model="lineLength"></v-text-field>
           </CfgField>
           <CfgField field="lineThicknessScale">
@@ -1138,7 +1143,7 @@ defineExpose({
           </CfgField>
         </div>
       </PhiSection>
-      <PhiSection id="sec-block-area" :title="t('title.block-area')" v-model:gate="renderBlockArea" :gate-tip="t('render-block-area-tips')">
+      <PhiSection id="sec-block-area" :title="t('title.block-area')" v-model:gate="renderBlockArea" :gate-tip="t('render-block-area-tips')" :default-value="DEFAULT_RENDER_CONFIG.renderBlockArea">
         <!-- 本分区只剩噪域自己的参数：`blockAreaReveal`（噪域调试）与 `simplifiedBlockArea`
              （简化噪域）都是三级闸门行（勾选框只管开关，子项收进齿轮弹窗），其余是完整噪域的数值项。
              注：`blockAreaLava`（岩浆噪域）与 `blockAreaForcePosition`（强制定位）已搬到
@@ -1152,20 +1157,20 @@ defineExpose({
           <CfgSwitch field="blockAreaDistort" v-model="blockAreaDistort" />
           <CfgSwitch field="blockAreaSpark" v-model="blockAreaSpark" />
           <CfgSwitch field="blockAreaHover" v-model="blockAreaHover" />
-          <PhiSubMenu id="sec3-simplified-block-area" :label="t('simplified-block-area')" :tip="t('simplified-block-area-tips')" :disabled="!renderBlockArea" v-model="simplifiedBlockArea">
+          <PhiSubMenu field="simplifiedBlockArea" :default-value="DEFAULT_RENDER_CONFIG.simplifiedBlockArea" id="sec3-simplified-block-area" :label="t('simplified-block-area')" :tip="t('simplified-block-area-tips')" :disabled="!renderBlockArea" v-model="simplifiedBlockArea">
             <div class="cfg-grid">
               <CfgSwitch field="directBlockHollow" v-model="directBlockHollow" />
               <CfgSwitch field="simplifiedBlockAreaText" v-model="simplifiedBlockAreaText" />
               <CfgSwitch field="blockAreaReuse" v-model="blockAreaReuse" />
-              <CfgField field="blockAreaAlpha"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-alpha-tip')" v-model="blockAreaAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-              <CfgField field="blockAreaColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" :title="t('block-area-color-tip')" v-model="blockAreaColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-              <CfgField field="simplifiedBlockAreaTextColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !simplifiedBlockAreaText" :title="t('simplified-block-area-text-color-tip')" v-model="simplifiedBlockAreaTextColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-              <CfgField field="simplifiedBlockAreaTextPaleColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !simplifiedBlockAreaText" :title="t('simplified-block-area-text-pale-color-tip')" v-model="simplifiedBlockAreaTextPaleColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="blockAreaAlpha"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="blockAreaColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="simplifiedBlockAreaTextColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !simplifiedBlockAreaText" v-model="simplifiedBlockAreaTextColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="simplifiedBlockAreaTextPaleColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !simplifiedBlockAreaText" v-model="simplifiedBlockAreaTextPaleColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 「噪域调试」是一条三级闸门行：✅/❌ 就是 `blockAreaReveal`，镂空 / 描边 / 不透明度
                收进齿轮弹窗（只有开着、且分区启用时才有齿轮入口）。排在「简化噪域」之后。 -->
-          <PhiSubMenu id="sec3-block-area-reveal" :label="t('block-area-reveal')" :tip="t('block-area-reveal-tip')" v-model="blockAreaReveal" :disabled="!renderBlockArea">
+          <PhiSubMenu field="blockAreaReveal" :default-value="DEFAULT_RENDER_CONFIG.blockAreaReveal" id="sec3-block-area-reveal" :label="t('block-area-reveal')" :tip="t('block-area-reveal-tip')" v-model="blockAreaReveal" :disabled="!renderBlockArea">
             <div class="cfg-grid">
               <CfgSwitch field="blockAreaRevealCutouts" v-model="blockAreaRevealCutouts" />
               <CfgSwitch field="blockAreaRevealOutline" v-model="blockAreaRevealOutline" />
@@ -1177,31 +1182,31 @@ defineExpose({
           <!-- 噪域置于着色器上层 / 忽略谱面噪域皮肤：与「噪域调试」同属噪域叠画方式，排在它后面。 -->
           <CfgSwitch field="blockAreaDrawOnTop" v-model="blockAreaDrawOnTop" />
           <CfgSwitch field="blockAreaIgnoreSkin" v-model="blockAreaIgnoreSkin" />
-          <CfgField field="blockAreaDensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-density-tip')" v-model="blockAreaDensity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNormalColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" :title="t('block-area-normal-color-tip')" v-model="blockAreaNormalColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaDisplaceStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-displace-strength-tip')" v-model="blockAreaDisplaceStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaColorRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" :title="t('block-area-color-radius-tip')" v-model="blockAreaColorRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaFillStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || blockAreaLava" :title="t('block-area-fill-strength-tip')" v-model="blockAreaFillStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaPixelScale"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-pixel-scale-tip')" v-model="blockAreaPixelScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaDisplaceSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-displace-speed-tip')" v-model="blockAreaDisplaceSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNoiseRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-noise-radius-tip')" v-model="blockAreaNoiseRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaHoverRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaHover" :title="t('block-area-hover-radius-tip')" v-model="blockAreaHoverRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNoiseSmoothness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-noise-smoothness-tip')" v-model="blockAreaNoiseSmoothness" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaEdgeNoise"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-edge-noise-tip')" v-model="blockAreaEdgeNoise" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaDensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDensity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="blockAreaNormalColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNormalColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaDisplaceStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaColorRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" v-model="blockAreaColorRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaFillStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || blockAreaLava" v-model="blockAreaFillStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaPixelScale"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaPixelScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="blockAreaDisplaceSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaNoiseRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaHoverRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaHover" v-model="blockAreaHoverRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaNoiseSmoothness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseSmoothness" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="blockAreaEdgeNoise"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaEdgeNoise" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <!-- 「噪域外观」：边界不透明度 / 颜色、辉光强度 / 颜色、流光速度 / 亮度、未激活块不透明度。
                三个颜色留空 = 官方色（边界与辉光仍跟着「噪域颜色」的色相旋转）。 -->
-          <CfgField field="blockAreaEdgeOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-edge-opacity-tip')" v-model="blockAreaEdgeOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-          <CfgField field="blockAreaEdgeColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" :title="t('block-area-edge-color-tip')" v-model="blockAreaEdgeColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaGlowIntensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-glow-intensity-tip')" v-model="blockAreaGlowIntensity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaGlowColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" :title="t('block-area-glow-color-tip')" v-model="blockAreaGlowColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaShineSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-shine-speed-tip')" v-model="blockAreaShineSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaShineBrightness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-shine-brightness-tip')" v-model="blockAreaShineBrightness" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaDisabledOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-disabled-opacity-tip')" v-model="blockAreaDisabledOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+          <CfgField field="blockAreaEdgeOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaEdgeOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+          <CfgField field="blockAreaEdgeColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaEdgeColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaGlowIntensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaGlowIntensity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaGlowColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaGlowColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaShineSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaShineSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaShineBrightness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaShineBrightness" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaDisabledOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisabledOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           <!-- 「噪域细节」：取色模糊（让场景快照不再一块块像素）、噪点演化速度、火花颜色与强度。 -->
-          <CfgField field="blockAreaColorBlur"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-color-blur-tip')" v-model="blockAreaColorBlur" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNoiseEvoSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-noise-evo-speed-tip')" v-model="blockAreaNoiseEvoSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaSparkColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !blockAreaSpark" :title="t('block-area-spark-color-tip')" v-model="blockAreaSparkColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaSparkOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" :title="t('block-area-spark-opacity-tip')" v-model="blockAreaSparkOpacity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaColorBlur"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaColorBlur" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaNoiseEvoSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseEvoSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaSparkColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaSparkOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkOpacity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaSparkHueShift"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkHueShift" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaSparkDisplace"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkDisplace" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaNoiseTint"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNoiseTint" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
@@ -1212,13 +1217,13 @@ defineExpose({
       <!-- ===== 更多（谱面组的尾巴）=====
            本二级分区收着：
            - 「谱面进水」三级菜单行：✅/❌ 就是 `waterScreen`（配置值，与预设一起存），
-             11 个参数（`WaterScreenSettings`）收进齿轮弹窗。这一行只占**一格**（一行三个里的第一个）；
-           - 「谱面进岩浆」三级菜单行：✅/❌ 就是 `lavaFall`，参数（`LavaFallSettings`）同样收进弹窗；
-           - 判定范围三级菜单行 / 判定模式 / 判定偏移；
+             11 个参数排在齿轮弹窗的那个 `.cfg-grid` 里。这一行只占**一格**（一行三个里的第一个）；
+           - 「谱面进岩浆」三级菜单行：✅/❌ 就是 `lavaFall`，参数同样收进弹窗；
+           - 判定范围三级菜单行 / 判定模式；
            - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
              强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
-           本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 判定偏移 /
-           速度 / 上隐 / 镜像角度）在后；镜像角度紧跟上隐。 -->
+           本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 
+           速度 / 镜像角度）在后；镜像角度紧跟速度（判定偏移与上隐 / 下隐窗口已移到谱面组的「界面」分区）。 -->
       <!-- ===== 谱面修改 =====
            这些功能同属一层：谱面文件不动，只改内存里刚解析出来的判定线与按键，所以预览、渲染、分屏
            走的是同一份转换，dps 里的入口只有一个（`Chart::apply_chart_mods`）。
@@ -1237,7 +1242,7 @@ defineExpose({
                横向位置；判定时刻接近竖直的按键另分到左右两条竖判定线上；判定时刻落在噪域里的按键
                在它周围长出一块噪域矩形。开关与它的参数（判定线高度 / 按键流速 / 竖判定线的两个参数 /
                按键噪域与它的四个参数：矩形高度 / 矩形宽度 / 时间窗 / 延后视窗）同处这一个齿轮弹窗里。 -->
-          <PhiSubMenu id="sec3-pure-config" :label="t('pure-config-chart')" :tip="t('pure-config-chart-tip')" v-model="pureConfigChart">
+          <PhiSubMenu field="pureConfigChart" :default-value="DEFAULT_RENDER_CONFIG.pureConfigChart" id="sec3-pure-config" :label="t('pure-config-chart')" :tip="t('pure-config-chart-tip')" v-model="pureConfigChart">
             <div class="cfg-grid">
               <CfgSwitch field="pureConfigChartSideLines" v-model="pureConfigChartSideLines" />
               <CfgSwitch field="pureConfigChartNoise" v-model="pureConfigChartNoise" />
@@ -1259,7 +1264,7 @@ defineExpose({
                 长判定线以固定角速度扫过它们（见 dps 的 `core::rotary`）。它也是单独一类，与纯配置谱面 /
                 定轨谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键那一类互斥（规则见 `config/chartModOrder`）。
                 参数：角速度（度/秒，负数反向）/ 圆半径 / 允许重叠 / 同一时刻的多押按键沿半径的层间距。 -->
-          <PhiSubMenu id="sec3-rotary-chart" :label="t('rotary-chart')" :tip="t('rotary-chart-tip')" v-model="rotaryChart">
+          <PhiSubMenu field="rotaryChart" :default-value="DEFAULT_RENDER_CONFIG.rotaryChart" id="sec3-rotary-chart" :label="t('rotary-chart')" :tip="t('rotary-chart-tip')" v-model="rotaryChart">
             <div class="cfg-grid">
               <CfgField field="rotaryChartSpeed"><v-text-field density="compact" hide-details="auto" v-model="rotaryChartSpeed" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
               <CfgField field="rotaryChartRadius"><v-text-field density="compact" hide-details="auto" v-model="rotaryChartRadius" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
@@ -1271,15 +1276,17 @@ defineExpose({
           <!-- 「扫线式谱面」：按键留在原来的横坐标上，一条横贯屏幕的判定线沿纵向来回扫过它们 —— 扫到某颗
                 按键的纵坐标时正好是它的判定时刻（见 dps 的 `core::sweep`）。同样是单独一类，与上面
                 那几类互斥。参数：扫动速度（屏幕高度/秒）/ 安全区（占屏高的比例，两条半透明判定线标出
-                折返位置）/ 浮现开始（判定前几轮开始淡入）/ 浮现结束（判定前几轮完全显现，也是可见范围）。按键皮肤不按多押判定：往上扫的那一趟
-                用单押版，掉头往下扫的那一趟用多押版；提前露出、属于另一扫向的按键先半透明，掉头后恢复。 -->
-          <PhiSubMenu id="sec3-sweep-chart" :label="t('sweep-chart')" :tip="t('sweep-chart-tip')" v-model="sweepChart">
+                折返位置）/ 浮现开始（判定前几轮开始淡入）/ 浮现结束（判定前几轮完全显现，也是可见范围）/
+                双押提示方向（开着时按键皮肤跟着扫向走：往下扫的那一趟用多押版，关掉后与普通谱面一样
+                只看多押提示）；提前露出、属于另一扫向的按键先半透明，掉头后恢复。 -->
+          <PhiSubMenu field="sweepChart" :default-value="DEFAULT_RENDER_CONFIG.sweepChart" id="sec3-sweep-chart" :label="t('sweep-chart')" :tip="t('sweep-chart-tip')" v-model="sweepChart">
             <div class="cfg-grid">
               <CfgField field="sweepChartSpeed"><v-text-field density="compact" hide-details="auto" v-model="sweepChartSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="sweepChartSafe"><v-text-field density="compact" hide-details="auto" v-model="sweepChartSafe" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
               <CfgField field="sweepChartFade"><v-text-field density="compact" hide-details="auto" v-model="sweepChartFade" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
               <CfgField field="sweepChartWindow"><v-text-field density="compact" hide-details="auto" v-model="sweepChartWindow" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
               <CfgField field="sweepChartEarlyAlpha"><v-text-field density="compact" hide-details="auto" v-model="sweepChartEarlyAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgSwitch field="sweepChartHintDirection" v-model="sweepChartHintDirection" />
             </div>
           </PhiSubMenu>
           <!-- 「陈列按键」会把整张谱面收到一条基准线上，等于重排一遍，所以它和纯配置谱面 / 定轨
@@ -1288,15 +1295,15 @@ defineExpose({
           <!-- 再往后是按键那六个功能（见 dps 的 `core::chart_mod`），各占一个齿轮弹窗、开关就是齿轮
                左边那个 ✅/❌。它们可以同时开，齿轮左边那个数字是这一次转换里的落地次序（1 = 最先落地），
                顺序就是勾选的先后，见本分区开头的注释。 -->
-          <PhiSubMenu id="sec3-chart-mod-arrange" :label="t('chart-mod-arrange')" :tip="t('chart-mod-arrange-tip')" v-model="chartModArrange">
+          <PhiSubMenu field="chartModArrange" :default-value="DEFAULT_RENDER_CONFIG.chartModArrange" id="sec3-chart-mod-arrange" :label="t('chart-mod-arrange')" :tip="t('chart-mod-arrange-tip')" v-model="chartModArrange">
             <div class="cfg-grid">
               <CfgField field="chartModArrangeGap"><v-text-field density="compact" hide-details="auto" v-model="chartModArrangeGap" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
               <CfgField field="chartModArrangeLineY"><v-text-field density="compact" hide-details="auto" v-model="chartModArrangeLineY" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-              <CfgField :label="t('chart-mod-arrange-speed')" :tip="t('chart-mod-arrange-speed-tip')"><v-text-field density="compact" hide-details="auto" v-model="chartModArrangeSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="chartModArrangeSpeed" :label="t('chart-mod-arrange-speed')" :tip="t('chart-mod-arrange-speed-tip')"><v-text-field density="compact" hide-details="auto" v-model="chartModArrangeSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 「按键替换」是四组映射：每种源键型各一个下拉框，选成它自己就等于不动。 -->
-          <PhiSubMenu id="sec3-chart-mod-replace" :label="t('chart-mod-replace')" :tip="t('chart-mod-replace-tip')" :badge="chartModIndex('replace')" v-model="chartModReplace">
+          <PhiSubMenu field="chartModReplace" :default-value="DEFAULT_RENDER_CONFIG.chartModReplace" id="sec3-chart-mod-replace" :label="t('chart-mod-replace')" :tip="t('chart-mod-replace-tip')" :badge="chartModIndex('replace')" v-model="chartModReplace">
             <div class="cfg-grid">
               <CfgField :label="t('note-types').split(',')[0]" field="chartModReplaceTap" :tip="t('chart-mod-replace-row-tip')"><v-autocomplete density="compact" hide-details="auto" :items="t('note-types').split(',')" :rules="[RULES.notEmpty]" v-model="chartModReplaceTap"></v-autocomplete></CfgField>
               <CfgField :label="t('note-types').split(',')[1]" field="chartModReplaceDrag" :tip="t('chart-mod-replace-row-tip')"><v-autocomplete density="compact" hide-details="auto" :items="t('note-types').split(',')" :rules="[RULES.notEmpty]" v-model="chartModReplaceDrag"></v-autocomplete></CfgField>
@@ -1304,30 +1311,30 @@ defineExpose({
               <CfgField :label="t('note-types').split(',')[3]" field="chartModReplaceFlick" :tip="t('chart-mod-replace-row-tip')"><v-autocomplete density="compact" hide-details="auto" :items="t('note-types').split(',')" :rules="[RULES.notEmpty]" v-model="chartModReplaceFlick"></v-autocomplete></CfgField>
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-random" :label="t('chart-mod-random')" :tip="t('chart-mod-random-tip')" :badge="chartModIndex('random')" v-model="chartModRandom"></PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-random-speed" :label="t('chart-mod-random-speed')" :tip="t('chart-mod-random-speed-tip')" :badge="chartModIndex('random_speed')" v-model="chartModRandomSpeed">
+          <PhiSubMenu field="chartModRandom" :default-value="DEFAULT_RENDER_CONFIG.chartModRandom" id="sec3-chart-mod-random" :label="t('chart-mod-random')" :tip="t('chart-mod-random-tip')" :badge="chartModIndex('random')" v-model="chartModRandom"></PhiSubMenu>
+          <PhiSubMenu field="chartModRandomSpeed" :default-value="DEFAULT_RENDER_CONFIG.chartModRandomSpeed" id="sec3-chart-mod-random-speed" :label="t('chart-mod-random-speed')" :tip="t('chart-mod-random-speed-tip')" :badge="chartModIndex('random_speed')" v-model="chartModRandomSpeed">
             <div class="cfg-grid">
               <CfgField field="chartModRandomSpeedMin"><v-text-field density="compact" hide-details="auto" v-model="chartModRandomSpeedMin" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="chartModRandomSpeedMax"><v-text-field density="compact" hide-details="auto" v-model="chartModRandomSpeedMax" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-random-pos" :label="t('chart-mod-random-pos')" :tip="t('chart-mod-random-pos-tip')" :badge="chartModIndex('random_pos')" v-model="chartModRandomPos">
+          <PhiSubMenu field="chartModRandomPos" :default-value="DEFAULT_RENDER_CONFIG.chartModRandomPos" id="sec3-chart-mod-random-pos" :label="t('chart-mod-random-pos')" :tip="t('chart-mod-random-pos-tip')" :badge="chartModIndex('random_pos')" v-model="chartModRandomPos">
             <div class="cfg-grid">
               <CfgField field="chartModRandomPosRange"><v-text-field density="compact" hide-details="auto" v-model="chartModRandomPosRange" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-spread-hold" :label="t('chart-mod-spread-hold')" :tip="t('chart-mod-spread-hold-tip')" :badge="chartModIndex('spread')" v-model="chartModSpreadHold">
+          <PhiSubMenu field="chartModSpreadHold" :default-value="DEFAULT_RENDER_CONFIG.chartModSpreadHold" id="sec3-chart-mod-spread-hold" :label="t('chart-mod-spread-hold')" :tip="t('chart-mod-spread-hold-tip')" :badge="chartModIndex('spread')" v-model="chartModSpreadHold">
             <div class="cfg-grid">
               <CfgField field="chartModSpreadHoldNoteType"><v-autocomplete density="compact" hide-details="auto" :items="t('note-types').split(',')" :rules="[RULES.notEmpty]" v-model="chartModSpreadHoldNoteType"></v-autocomplete></CfgField>
               <CfgField field="chartModSpreadHoldInterval"><v-text-field density="compact" hide-details="auto" v-model="chartModSpreadHoldInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-extend-hold" :label="t('chart-mod-extend-hold')" :tip="t('chart-mod-extend-hold-tip')" :badge="chartModIndex('extend')" v-model="chartModExtendHold">
+          <PhiSubMenu field="chartModExtendHold" :default-value="DEFAULT_RENDER_CONFIG.chartModExtendHold" id="sec3-chart-mod-extend-hold" :label="t('chart-mod-extend-hold')" :tip="t('chart-mod-extend-hold-tip')" :badge="chartModIndex('extend')" v-model="chartModExtendHold">
             <div class="cfg-grid">
               <CfgField field="chartModExtendHoldBlank"><v-text-field density="compact" hide-details="auto" v-model="chartModExtendHoldBlank" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-chart-mod-copy" :label="t('chart-mod-copy')" :tip="t('chart-mod-copy-tip')" :badge="chartModIndex('copy')" v-model="chartModCopy">
+          <PhiSubMenu field="chartModCopy" :default-value="DEFAULT_RENDER_CONFIG.chartModCopy" id="sec3-chart-mod-copy" :label="t('chart-mod-copy')" :tip="t('chart-mod-copy-tip')" :badge="chartModIndex('copy')" v-model="chartModCopy">
             <div class="cfg-grid">
               <CfgField field="chartModCopyTimes"><v-text-field density="compact" hide-details="auto" v-model="chartModCopyTimes" type="number" :rules="[RULES.notEmpty, RULES.int, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="chartModCopyOffset"><v-text-field density="compact" hide-details="auto" :disabled="!chartModCopy" v-model="chartModCopyOffset" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
@@ -1345,85 +1352,89 @@ defineExpose({
           <CfgSwitch field="preserveFramebuffer" v-model="preserveFramebuffer" />
           <!-- 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右 + 上下 = 转 180°），
                概率收在这一行的齿轮弹窗里；「打击特效」关掉时没有东西可翻，整行跟着禁用。 -->
-          <PhiSubMenu id="sec3-hit-fx-flip" :label="t('hit-fx-random-flip')" :tip="t('hit-fx-random-flip-tip')" :disabled="!particle" v-model="hitFxRandomFlip">
+          <PhiSubMenu field="hitFxRandomFlip" :default-value="DEFAULT_RENDER_CONFIG.hitFxRandomFlip" id="sec3-hit-fx-flip" :label="t('hit-fx-random-flip')" :tip="t('hit-fx-random-flip-tip')" :disabled="!particle" v-model="hitFxRandomFlip">
             <div class="cfg-grid">
-              <CfgField :label="t('hit-fx-random-flip-chance')" :tip="t('hit-fx-random-flip-chance-tip')"><v-text-field density="compact" hide-details="auto" v-model="hitFxRandomFlipChance" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="hitFxRandomFlipChance" :label="t('hit-fx-random-flip-chance')" :tip="t('hit-fx-random-flip-chance-tip')"><v-text-field density="compact" hide-details="auto" v-model="hitFxRandomFlipChance" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 打击特效跟随按键旋转：总开关，开着时贴图跟着按键的判定线旋转角一起转；
                关掉时仍沿用资源包 `info.yml` 里的 `hitFxRotate`。 -->
           <CfgSwitch field="hitFxFollowRotation" v-model="hitFxFollowRotation" />
-          <PhiSubMenu id="sec3-chart-water" :label="t('title.chart-water')" :tip="t('water-screen-tip')" v-model="waterScreen">
-            <WaterScreenSettings
-                    v-model:water-screen="waterScreen"
-                    v-model:water-opacity="waterOpacity"
-                    v-model:water-flow-speed="waterFlowSpeed"
-                    v-model:water-cell-scale="waterCellScale"
-                    v-model:water-hp="waterHp"
-                    v-model:water-drown-delay="waterDrownDelay"
-                    v-model:water-damage="waterDamage"
-                    v-model:water-damage-interval="waterDamageInterval"
-                    v-model:water-death-time="waterDeathTime"
-                    v-model:water-death-particles="waterDeathParticles"
-                    v-model:water-sfx-volume="waterSfxVolume"
-                    v-model:water-sfx-max="waterSfxMax"
-                  ></WaterScreenSettings>
+          <PhiSubMenu field="waterScreen" :default-value="DEFAULT_RENDER_CONFIG.waterScreen" id="sec3-chart-water" :label="t('title.chart-water')" :tip="t('water-screen-tip')" v-model="waterScreen">
+            <div class="cfg-grid">
+              <!-- 总开关就是本行的 ✅/❌（`v-model="waterScreen"`），关掉时整栏收起；
+                   `:disabled` 保留，齿轮弹窗在关掉时打开也照样是灰的。 -->
+              <CfgField field="waterOpacity" :label="t('water-opacity')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterOpacity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="waterFlowSpeed" :label="t('water-flow-speed')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterFlowSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterCellScale" :label="t('water-cell-scale')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterCellScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="waterHp" :label="t('water-hp')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterHp" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="waterDrownDelay" :label="t('water-drown-delay')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDrownDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterDamage" :label="t('water-damage')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDamage" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterDamageInterval" :label="t('water-damage-interval')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDamageInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="waterDeathTime" :label="t('water-death-time')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDeathTime" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterDeathParticles" :label="t('water-death-particles')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDeathParticles" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterSfxVolume" :label="t('water-sfx-volume')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterSfxVolume" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="waterSfxMax" :label="t('water-sfx-max')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterSfxMax" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+            </div>
           </PhiSubMenu>
           <!-- 「谱面进岩浆」：与「谱面进水」并排的材质玩法，✅/❌ 就是 `lavaFall`。
                每个被打击的按键会在屏幕上缘垂下一块岩浆，往下蔓延到出界为止；碰到岩浆的按键
                开始灼烧、按间隔扣血，烧完播死亡动画并判 MISS。
                入口暂时隐藏（功能尚未启用）：`v-if="false"` 把整套界面与配置留在代码里，
                但不显示给用户；要重新启用时删掉这一句即可。 -->
-          <PhiSubMenu v-if="false" id="sec3-chart-lava" :label="t('title.chart-lava')" :tip="t('lava-fall-tip')" v-model="lavaFall">
-            <LavaFallSettings
-                    v-model:lava-fall="lavaFall"
-                    v-model:lava-opacity="lavaOpacity"
-                    v-model:lava-flow-speed="lavaFlowSpeed"
-                    v-model:lava-blob-size="lavaBlobSize"
-                    v-model:lava-length="lavaLength"
-                    v-model:lava-hp="lavaHp"
-                    v-model:lava-burn-delay="lavaBurnDelay"
-                    v-model:lava-damage="lavaDamage"
-                    v-model:lava-damage-interval="lavaDamageInterval"
-                    v-model:lava-death-time="lavaDeathTime"
-                    v-model:lava-death-particles="lavaDeathParticles"
-                    v-model:lava-sfx-volume="lavaSfxVolume"
-                    v-model:lava-sfx-max="lavaSfxMax"
-                  ></LavaFallSettings>
+          <PhiSubMenu field="lavaFall" :default-value="DEFAULT_RENDER_CONFIG.lavaFall" v-if="false" id="sec3-chart-lava" :label="t('title.chart-lava')" :tip="t('lava-fall-tip')" v-model="lavaFall">
+            <div class="cfg-grid">
+              <!-- 总开关就是本行的 ✅/❌（`v-model="lavaFall"`），关掉时整栏收起；
+                   `:disabled` 保留，齿轮弹窗在关掉时打开也照样是灰的。 -->
+              <CfgField field="lavaOpacity" :label="t('lava-opacity')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="lavaFlowSpeed" :label="t('lava-flow-speed')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaFlowSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="lavaBlobSize" :label="t('lava-blob-size')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaBlobSize" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="lavaLength" :label="t('lava-length')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaLength" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="lavaHp" :label="t('lava-hp')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaHp" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="lavaBurnDelay" :label="t('lava-burn-delay')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaBurnDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="lavaDamage" :label="t('lava-damage')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDamage" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="lavaDamageInterval" :label="t('lava-damage-interval')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDamageInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="lavaDeathTime" :label="t('lava-death-time')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDeathTime" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="lavaDeathParticles" :label="t('lava-death-particles')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDeathParticles" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="lavaSfxVolume" :label="t('lava-sfx-volume')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaSfxVolume" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="lavaSfxMax" :label="t('lava-sfx-max')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaSfxMax" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+            </div>
           </PhiSubMenu>
           <!-- 下面这一整块（判定范围三级菜单 + 判定模式 + 判定偏移）都在本分区，
                `:disabled` / 依赖关系见各条自己的说明。 -->
-          <PhiSubMenu id="sec3-judge-range" :label="t('render-judge-range')" :tip="t('render-judge-range-tips')" v-model="renderJudgeRange">
+          <PhiSubMenu field="renderJudgeRange" :default-value="DEFAULT_RENDER_CONFIG.renderJudgeRange" id="sec3-judge-range" :label="t('render-judge-range')" :tip="t('render-judge-range-tips')" v-model="renderJudgeRange">
             <div class="cfg-grid">
               <!-- 噪域遮蔽：只在噪域本身开着的时候才有意义（判定范围要在噪域那块矩形处淡出），
                    所以跟着「噪域」分区总开关一起禁用。按一行两个的排布排在最前。 -->
               <CfgSwitch field="judgeRangeNoiseOcclusion" v-model="judgeRangeNoiseOcclusion" />
-              <CfgField :label="t('judge-range-time')"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-time-tip')" :model-value="String(judgeRangeTime)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeTime = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField field="judgeRangeAlpha"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-alpha-tip')" v-model="judgeRangeAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-              <CfgField :label="t('judge-range-transition')"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-transition-tip')" v-model="judgeRangeTransition" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-              <CfgField :label="t('judge-range-width')"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-width-tip')" :model-value="String(judgeRangeWidth)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeWidth = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField :label="t('judge-range-width-flick')"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-width-flick-tip')" :model-value="String(judgeRangeWidthFlick)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeWidthFlick = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField :label="t('judge-range-length')"><v-text-field density="compact" hide-details="auto" :title="t('judge-range-length-tip')" :model-value="String(judgeRangeLength)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeLength = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField field="judgeRangeColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('judge-range-color-tip')" v-model="judgeRangeColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="judgeRangeTime" :label="t('judge-range-time')"><v-text-field density="compact" hide-details="auto" :model-value="String(judgeRangeTime)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeTime = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="judgeRangeAlpha"><v-text-field density="compact" hide-details="auto" v-model="judgeRangeAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <!-- 「过渡时间」不是 RenderConfig 的键，是 judgeRangeFadeTime 的界面投影
+                   （见 fields.ts 里那条 uiKey），所以 :default 要自己算：总时长 - 淡出时长。 -->
+              <CfgField field="judgeRangeTransition" :label="t('judge-range-transition')" :default="DEFAULT_RENDER_CONFIG.judgeRangeTime - DEFAULT_RENDER_CONFIG.judgeRangeFadeTime"><v-text-field density="compact" hide-details="auto" v-model="judgeRangeTransition" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="judgeRangeWidth" :label="t('judge-range-width')"><v-text-field density="compact" hide-details="auto" :model-value="String(judgeRangeWidth)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeWidth = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="judgeRangeWidthFlick" :label="t('judge-range-width-flick')"><v-text-field density="compact" hide-details="auto" :model-value="String(judgeRangeWidthFlick)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeWidthFlick = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="judgeRangeLength" :label="t('judge-range-length')"><v-text-field density="compact" hide-details="auto" :model-value="String(judgeRangeLength)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeLength = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="judgeRangeColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="judgeRangeColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 待判按键：把最近一个将要判定的按键染色再画一遍。它画在噪域那一趟之后，
                所以压得住噪域（不受「判定范围是否让位给噪域」影响）；没有音符可画时自然不显示。
                染色颜色收进这一行的**齿轮弹窗**里（齿轮的三级菜单形态见 `PhiSubMenu.vue`）。 -->
-          <PhiSubMenu id="sec3-pending-note" :label="t('render-pending-note')" :tip="t('render-pending-note-tip')" :disabled="!renderNote" v-model="renderPendingNote">
+          <PhiSubMenu field="renderPendingNote" :default-value="DEFAULT_RENDER_CONFIG.renderPendingNote" id="sec3-pending-note" :label="t('render-pending-note')" :tip="t('render-pending-note-tip')" :disabled="!renderNote" v-model="renderPendingNote">
             <div class="cfg-grid">
-              <CfgField :label="t('pending-note-color')"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('pending-note-color-tip')" v-model="pendingNoteColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="pendingNoteColor" :label="t('pending-note-color')"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="pendingNoteColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
           <!-- 正弦轨迹：轨迹是正弦 A · sin(ω t + φ)（t = 谱面时间），勾「整体绝对值」就取 |sin|。
                纯视觉（只动模型矩阵），判定用的时刻与高度一个字节都不动；判定时刻起偏移严格归零
                （`Note::bounce_offset`），于是「打中的那一刻」按键还画在原判定坐标上。 -->
-          <PhiSubMenu id="sec3-note-bounce" :label="t('note-bounce')" :tip="t('note-bounce-tip')" :suffix="noteBounceFormula" :disabled="!renderNote" v-model="noteBounce">
+          <PhiSubMenu field="noteBounce" :default-value="DEFAULT_RENDER_CONFIG.noteBounce" id="sec3-note-bounce" :label="t('note-bounce')" :tip="t('note-bounce-tip')" :suffix="noteBounceFormula" :disabled="!renderNote" v-model="noteBounce">
             <div class="cfg-grid">
               <CfgField field="noteBounceAmplitude"><v-text-field density="compact" hide-details="auto" v-model="noteBounceAmplitude" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
               <CfgField field="noteBouncePhase"><v-text-field density="compact" hide-details="auto" v-model="noteBouncePhase" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
-              <CfgField :label="t('note-bounce-frequency')" :tip="t('note-bounce-frequency-tip')"><v-text-field density="compact" hide-details="auto" :model-value="noteBounceFrequency" @update:model-value="commitNoteBounceFrequency" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-              <CfgField :label="t('note-bounce-period')" :tip="t('note-bounce-period-tip')"><v-text-field density="compact" hide-details="auto" :model-value="noteBouncePeriod" @update:model-value="commitNoteBouncePeriod" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-frequency')" :tip="t('note-bounce-frequency-tip')" :default="2"><v-text-field density="compact" hide-details="auto" :model-value="noteBounceFrequency" @update:model-value="commitNoteBounceFrequency" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField :label="t('note-bounce-period')" :tip="t('note-bounce-period-tip')" :default="0.5"><v-text-field density="compact" hide-details="auto" :model-value="noteBouncePeriod" @update:model-value="commitNoteBouncePeriod" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
               <CfgField field="noteBounceOmega"><v-text-field density="compact" hide-details="auto" v-model="noteBounceOmega" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
               <CfgSwitch field="noteBounceAbsolute" v-model="noteBounceAbsolute" />
             </div>
@@ -1440,7 +1451,7 @@ defineExpose({
                 排在「颠倒界面」之前；不受「噪域」总开关管，勾上就一定出画面。
                 「按键染色」收进这一行的齿轮弹窗：勾上就把按键那块噪域方块染成「按键」分区里
                 「按键染色」那个颜色（留空则保持噪域原本的红色）。 -->
-          <PhiSubMenu id="sec3-noise-note" :label="t('noise-note')" :tip="t('noise-note-tip')" :disabled="!renderNote" v-model="noiseNote">
+          <PhiSubMenu field="noiseNote" :default-value="DEFAULT_RENDER_CONFIG.noiseNote" id="sec3-noise-note" :label="t('noise-note')" :tip="t('noise-note-tip')" :disabled="!renderNote" v-model="noiseNote">
             <div class="cfg-grid">
               <CfgSwitch field="noiseNoteTint" v-model="noiseNoteTint" />
             </div>
@@ -1448,38 +1459,36 @@ defineExpose({
           <!-- 噪域判定线：紧跟「噪域按键」，判定线本体不再画直线，改用噪域材质画；
                 只对线段判定线生效（贴图 / gif / 文字 / 画笔判定线不是一块矩形，仍按原样画）。
                 「判定线染色」同样收进齿轮：颜色取自「判定线」分区里的「判定线染色」。 -->
-          <PhiSubMenu id="sec3-noise-line" :label="t('noise-line')" :tip="t('noise-line-tip')" :disabled="!renderLine" v-model="noiseLine">
+          <PhiSubMenu field="noiseLine" :default-value="DEFAULT_RENDER_CONFIG.noiseLine" id="sec3-noise-line" :label="t('noise-line')" :tip="t('noise-line-tip')" :disabled="!renderLine" v-model="noiseLine">
             <div class="cfg-grid">
               <CfgSwitch field="noiseLineTint" v-model="noiseLineTint" />
             </div>
           </PhiSubMenu>
           <!-- 颠倒界面：✅/❌ 是总开关（两个一起开关），齿轮弹窗里分别控制谱面与界面；
                谱面颠倒 = 沿屏幕水平中线镜像，界面颠倒 = 文字与贴图原地转 180°（位置不变）。 -->
-          <PhiSubMenu id="sec3-flip-screen" :label="t('flip-screen')" :tip="t('flip-screen-tip')" v-model="flipScreen">
+          <PhiSubMenu id="sec3-flip-screen" :label="t('flip-screen')" :tip="t('flip-screen-tip')" :default-value="false" v-model="flipScreen">
             <div class="cfg-grid">
               <CfgSwitch field="flipChart" v-model="flipChart" />
               <CfgSwitch field="flipUi" v-model="flipUi" />
             </div>
           </PhiSubMenu>
-          <PhiSubMenu id="sec3-force-position" :label="t('block-area-force-position')" :tip="t('block-area-force-position-tip')" :disabled="!renderBlockArea" v-model="blockAreaForcePosition">
+          <PhiSubMenu field="blockAreaForcePosition" :default-value="DEFAULT_RENDER_CONFIG.blockAreaForcePosition" id="sec3-force-position" :label="t('block-area-force-position')" :tip="t('block-area-force-position-tip')" :disabled="!renderBlockArea" v-model="blockAreaForcePosition">
             <div class="cfg-grid">
               <CfgSwitch field="blockAreaForceShow" v-model="blockAreaForceShow" />
               <CfgSwitch field="blockAreaForceInvert" v-model="blockAreaForceInvert" />
               <CfgSwitch field="blockAreaForceKeepNoise" v-model="blockAreaForceKeepNoise" />
-              <CfgField field="blockAreaForceHeight"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-force-height-tip')" v-model="blockAreaForceHeight" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField field="blockAreaForceWidth"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-force-width-tip')" v-model="blockAreaForceWidth" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField field="blockAreaForceTime"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-force-time-tip')" v-model="blockAreaForceTime" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-              <CfgField field="blockAreaForceDelay"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" :title="t('block-area-force-delay-tip')" v-model="blockAreaForceDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+              <CfgField field="blockAreaForceHeight"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaForceHeight" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="blockAreaForceWidth"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaForceWidth" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="blockAreaForceTime"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaForceTime" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+              <CfgField field="blockAreaForceDelay"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaForceDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
-          <CfgField :label="t('judge-mode')" :tip="t('judge-mode-tip')"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('judge-modes').split(',')" v-model="judgeMode"></v-autocomplete></CfgField>
-          <CfgField :label="t('judgeOffset')" :tip="t('judgeOffset-tip')"><v-text-field density="compact" hide-details="auto" v-model="judgeOffset" type="number" :rules="[RULES.notEmpty]"></v-text-field></CfgField>
-          <!-- 速度与上/下隐在本分区（谱面组的「更多」），取值与校验规则见下。 -->
+          <CfgField :label="t('judge-mode')" :tip="t('judge-mode-tip')" :default="t('judge-modes').split(',')[0]"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('judge-modes').split(',')" v-model="judgeMode"></v-autocomplete></CfgField>
+          <!-- 速度在本分区（谱面组的「更多」）：判定偏移与上隐 / 下隐窗口在谱面组的「界面」分区。 -->
           <CfgField field="speed"><v-combobox density="compact" hide-details="auto" v-model="speed" type="number" :items="speedList" :rules="[RULES.notEmpty, RULES.positive, RULES.less100, RULES.greater0_01]"></v-combobox></CfgField>
-          <CfgField field="fade"><v-text-field density="compact" hide-details="auto" :title="t('fade-tip')" v-model="fade" type="number" :rules="[RULES.notEmpty]"></v-text-field></CfgField>
           <!-- 镜像角度：直接填角度，0（或 360 的整数倍）就是不镜像；镜线与屏幕水平线的夹角、
                顺时针为正，自动对 360 取余，叠加在颠倒界面之后。 -->
-          <CfgField :label="t('mirror-angle')" :tip="t('mirror-angle-tip')">
+          <CfgField field="mirrorAngle" :label="t('mirror-angle')" :tip="t('mirror-angle-tip')">
             <v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.notEmpty, RULES.number]" :model-value="String(mirrorAngle)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) mirrorAngle = n; }"></v-text-field>
           </CfgField>
         </div>
@@ -1498,7 +1507,7 @@ defineExpose({
                轨道上（正中那条固定给 Flick / Drag，常规单侧两条、拥挤时才启用第三条）。
                它是「谱面修改」六类里的一类：与纯配置谱面 / 隐藏按键 / 陈列按键 / 固定流速 / 按键那
                一类互斥，所以不用序号。 -->
-          <PhiSubMenu id="sec3-fixed-lane" :label="t('fixed-lane-chart')" :tip="t('fixed-lane-chart-tip')" v-model="fixedLaneChart">
+          <PhiSubMenu field="fixedLaneChart" :default-value="DEFAULT_RENDER_CONFIG.fixedLaneChart" id="sec3-fixed-lane" :label="t('fixed-lane-chart')" :tip="t('fixed-lane-chart-tip')" v-model="fixedLaneChart">
             <div class="cfg-grid">
               <CfgField field="fixedLaneGap"><v-text-field density="compact" hide-details="auto" v-model="fixedLaneGap" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
               <CfgField field="fixedLaneSpeed"><v-text-field density="compact" hide-details="auto" v-model="fixedLaneSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
@@ -1510,7 +1519,7 @@ defineExpose({
           </PhiSubMenu>
           <!-- 固定流速：整张谱面的下落节奏钉成一个值，谱面自带的变速事件全部失效。它整张谱面一起改，
                和别的谱面修改叠在一起没有意义，所以同样不进落地顺序、与其余各类互斥。 -->
-          <PhiSubMenu id="sec3-chart-mod-fixed-speed" :label="t('chart-mod-fixed-speed')" :tip="t('chart-mod-fixed-speed-tip')" v-model="chartModFixedSpeed">
+          <PhiSubMenu field="chartModFixedSpeed" :default-value="DEFAULT_RENDER_CONFIG.chartModFixedSpeed" id="sec3-chart-mod-fixed-speed" :label="t('chart-mod-fixed-speed')" :tip="t('chart-mod-fixed-speed-tip')" v-model="chartModFixedSpeed">
             <div class="cfg-grid">
               <CfgField field="chartModFixedSpeedValue"><v-text-field density="compact" hide-details="auto" v-model="chartModFixedSpeedValue" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
@@ -1518,7 +1527,7 @@ defineExpose({
           <!-- 卡顿变速：整张谱面的滚动速度按固定周期「冻结 + 冲刺」，像原谱开头那种瞬间变速。
                它改的是速度曲线（按键高度按新曲线重新烘焙），不是纯视觉；也不属于「谱面修改」，
                所以和谱面修改可以同时开（引擎侧见 `core::stutter_speed`）。 -->
-          <PhiSubMenu id="sec3-stutter-speed" :label="t('stutter-speed')" :tip="t('stutter-speed-tip')" v-model="stutterSpeed">
+          <PhiSubMenu field="stutterSpeed" :default-value="DEFAULT_RENDER_CONFIG.stutterSpeed" id="sec3-stutter-speed" :label="t('stutter-speed')" :tip="t('stutter-speed-tip')" v-model="stutterSpeed">
             <div class="cfg-grid">
               <CfgField field="stutterSpeedInterval"><v-text-field density="compact" hide-details="auto" v-model="stutterSpeedInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="stutterSpeedFreeze"><v-text-field density="compact" hide-details="auto" v-model="stutterSpeedFreeze" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
@@ -1527,7 +1536,7 @@ defineExpose({
           <!-- 落点模拟：AUTOPLAY 下不再无条件 Perfect —— 每颗按键由一根合成的手指自动点击，
                判定走真实游玩那条链路，判定线把按键带离固定落点太远就断连。
                「落点宽度」（方框半宽，0 = 跟随判定范围）收在这一行的齿轮弹窗里。 -->
-          <PhiSubMenu id="sec3-touch-sim" :label="t('touch-sim')" :tip="t('touch-sim-tip')" v-model="touchSim">
+          <PhiSubMenu field="touchSim" :default-value="DEFAULT_RENDER_CONFIG.touchSim" id="sec3-touch-sim" :label="t('touch-sim')" :tip="t('touch-sim-tip')" v-model="touchSim">
             <div class="cfg-grid">
               <CfgField field="touchSimWidth"><v-text-field density="compact" hide-details="auto" v-model="touchSimWidth" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
             </div>
@@ -1592,14 +1601,14 @@ defineExpose({
               <CfgField field="baoyingSpDiffSqueeze"><v-text-field density="compact" hide-details="auto" v-model="baoyingSpDiffSqueeze" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="baoyingSpDiffOffsetX"><v-text-field density="compact" hide-details="auto" v-model="baoyingSpDiffOffsetX" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
               <CfgField field="baoyingSpDiffOffsetY"><v-text-field density="compact" hide-details="auto" v-model="baoyingSpDiffOffsetY" type="number" :rules="[RULES.notEmpty, RULES.number]"></v-text-field></CfgField>
-              <CfgField :label="t('baoying-sp-switches')" :tip="t('baoying-sp-switches-tip')"><v-btn icon="mdi-cog-outline" variant="text" density="comfortable" @click="openBaoyingSpSwitchDialog" /></CfgField>
+              <CfgField :label="t('baoying-sp-switches')" :tip="t('baoying-sp-switches-tip')" :default="null"><v-btn icon="mdi-cog-outline" variant="text" density="comfortable" @click="openBaoyingSpSwitchDialog" /></CfgField>
               <CfgField field="baoyingSpHitFxScale"><v-text-field density="compact" hide-details="auto" v-model="baoyingSpHitFxScale" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
               <CfgField field="baoyingSpParticleCount"><v-text-field density="compact" hide-details="auto" v-model="baoyingSpParticleCount" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
           <PhiSubMenu id="sec3-rr" :label="t('rr-group')" :tip="t('rr-group-tip')" v-model="rrDebug" no-toggle>
             <div class="cfg-grid">
-              <CfgField field="rrHitFxColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('rr-hit-fx-color-tip')" v-model="rrHitFxColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="rrHitFxColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="rrHitFxColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
               <CfgField field="rrHitFxScale"><v-text-field density="compact" hide-details="auto" v-model="rrHitFxScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="rrHitFxSpeed"><v-text-field density="compact" hide-details="auto" v-model="rrHitFxSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
             </div>
@@ -1623,8 +1632,8 @@ defineExpose({
           </PhiSubMenu>
           <PhiSubMenu id="sec3-mopemope-sp" :label="t('mopemope-sp-group')" :tip="t('mopemope-sp-group-tip')" v-model="mopemopeSpDebug" no-toggle>
             <div class="cfg-grid">
-              <CfgField field="mopemopeSpColorA"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('mopemope-sp-color-a-tip')" v-model="mopemopeSpColorA" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-              <CfgField field="mopemopeSpColorB"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :title="t('mopemope-sp-color-b-tip')" v-model="mopemopeSpColorB" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="mopemopeSpColorA"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="mopemopeSpColorA" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+              <CfgField field="mopemopeSpColorB"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="mopemopeSpColorB" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
           <PhiSubMenu id="sec3-xuejiang-sp" :label="t('xuejiang-sp-group')" :tip="t('xuejiang-sp-group-tip')" v-model="xuejiangSpDebug" no-toggle>
@@ -1689,8 +1698,8 @@ defineExpose({
       </div>
       <v-card-text class="config-root phi-config-dialog__body">
         <div class="cfg-grid">
-          <CfgField :label="t('baoying-sp-digits-rtl')" :tip="t('baoying-sp-digits-rtl-tip')"><CfgSwitch field="baoyingSpDigitsRtl" v-model="baoyingSpDigitsRtl" /></CfgField>
-          <CfgField :label="t('baoying-sp-hit-fx-rotate')" :tip="t('baoying-sp-hit-fx-rotate-tip')"><CfgSwitch field="baoyingSpHitFxRotate" v-model="baoyingSpHitFxRotate" /></CfgField>
+          <CfgField :label="t('baoying-sp-digits-rtl')" :tip="t('baoying-sp-digits-rtl-tip')" field="baoyingSpDigitsRtl"><CfgSwitch field="baoyingSpDigitsRtl" v-model="baoyingSpDigitsRtl" /></CfgField>
+          <CfgField :label="t('baoying-sp-hit-fx-rotate')" :tip="t('baoying-sp-hit-fx-rotate-tip')" field="baoyingSpHitFxRotate"><CfgSwitch field="baoyingSpHitFxRotate" v-model="baoyingSpHitFxRotate" /></CfgField>
         </div>
       </v-card-text>
     </v-card>
@@ -1713,7 +1722,7 @@ defineExpose({
       </div>
       <v-card-text class="config-root phi-config-dialog__body">
         <div class="cfg-grid">
-          <CfgField :label="t('file-name-format')" :tip="fileNameFormat" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]"></v-text-field></CfgField>
+          <CfgField field="fileNameFormat" :label="t('file-name-format')" :tip="t('file-name-format-tip')" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]"></v-text-field></CfgField>
         </div>
         <pre class="file-name-format-tip">{{ t('file-name-format-tip') }}</pre>
       </v-card-text>
@@ -1731,7 +1740,7 @@ defineExpose({
       </div>
       <v-card-text class="config-root phi-config-dialog__body">
         <div class="cfg-grid">
-          <CfgField :label="t('preset-create-title')" full>
+          <CfgField :label="t('preset-create-title')" :tip="t('preset-create-title-tip')" full :default="''">
             <!-- autofocus：弹出时光标要直接落在输入框里（与原生 prompt() 的行为一致） -->
             <v-text-field autofocus density="compact" hide-details="auto" v-model="createName" type="text"
               :rules="[RULES.notEmpty, RULES.notNull]" @keyup.enter="confirmCreatePreset"></v-text-field>

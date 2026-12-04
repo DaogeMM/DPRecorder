@@ -207,9 +207,16 @@ function measurePresetDialogWidth() {
   const base = content?.clientWidth || window.innerWidth;
   presetDialogWidth.value = Math.max(480, base);
 }
-const disSelectStartRender = useStorage<boolean>(storageKey('BatchView.disSelectStartRender'), true);
-const removeStartRender = useStorage<boolean>(storageKey('BatchView.removeStartRender'), false);
-const removeAfterRender = useStorage<boolean>(storageKey('BatchView.removeAfterRender'), false);
+/** 批量渲染三条处理选项的出厂值（同时喂 useStorage 与悬停提示里的默认值格） */
+const BATCH_DEFAULTS = {
+  disSelectStartRender: true,
+  removeStartRender: false,
+  removeAfterRender: false,
+};
+
+const disSelectStartRender = useStorage<boolean>(storageKey('BatchView.disSelectStartRender'), BATCH_DEFAULTS.disSelectStartRender);
+const removeStartRender = useStorage<boolean>(storageKey('BatchView.removeStartRender'), BATCH_DEFAULTS.removeStartRender);
+const removeAfterRender = useStorage<boolean>(storageKey('BatchView.removeAfterRender'), BATCH_DEFAULTS.removeAfterRender);
 
 async function loadCharts(files: string[]) {
   loadingParsingChart.value = true;
@@ -819,9 +826,9 @@ onUnmounted(() => {
 
         <v-spacer />
 
-        <CfgSwitch small :label="t('dis-select-start-render')" v-model="disSelectStartRender" />
-        <CfgSwitch small :label="t('remove-start-render')" v-model="removeStartRender" />
-        <CfgSwitch small :label="t('remove-after-render')" v-model="removeAfterRender" />
+        <CfgSwitch small :label="t('dis-select-start-render')" :tip="t('dis-select-start-render-tip')" v-model="disSelectStartRender" :default="BATCH_DEFAULTS.disSelectStartRender" />
+        <CfgSwitch small :label="t('remove-start-render')" :tip="t('remove-start-render-tip')" v-model="removeStartRender" :default="BATCH_DEFAULTS.removeStartRender" />
+        <CfgSwitch small :label="t('remove-after-render')" :tip="t('remove-after-render-tip')" v-model="removeAfterRender" :default="BATCH_DEFAULTS.removeAfterRender" />
       </div>
 
       <div class="batch-view__bar batch-view__bar--foot">

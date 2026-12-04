@@ -1,4 +1,4 @@
-use crate::{info::ChartInfo};
+use crate::{config::Config, info::ChartInfo};
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use chardetng::EncodingDetector;
@@ -883,6 +883,65 @@ pub async fn load_info(fs: &mut dyn FileSystem) -> Result<ChartInfo> {
     split_difficulty(&mut info);
 
     Ok(info)
+}
+
+/// 谱面包根上的 `config.toml`：DPE「生成谱面」把谱面修改写在这里，读谱时盖到工作配置上，
+/// 改过的谱面才会按改后的样子游玩。没有这份文件是常态。
+const CHART_CONFIG_FILE: &str = "config.toml";
+
+/// 只认谱面修改那一类键（`pureConfig*` / `fixedLane*` / `rotaryChart*` / `sweepChart*` /
+/// `chartMod*`）：画面构成、出片尺寸之类是出片配置，游玩时用玩家自己的设置。
+fn is_chart_config_key(key: &str) -> bool {
+    ["pureConfig", "fixedLane", "rotaryChart", "sweepChart", "chartMod"]
+        .iter()
+        .any(|prefix| key.starts_with(prefix))
+}
+
+/// 把谱面包里的谱面修改盖到 `config` 上，返回是否真的盖了东西。
+///
+/// 没有 `config.toml`、里面没有谱面修改类键、或解析失败都返回 `false` 并把 `config`
+/// 原样留着 —— 一个改坏的包不该让整张谱面进不去。
+///
+/// 为什么转成 JSON 再合并：`Config` 里有 `Option` 字段，TOML 没有 `null`，序列化不回去；
+/// JSON 的 `null` 正好对得上，键名与 `Config` 的 `camelCase` 一致，类型由 `serde` 校验。
+pub async fn apply_chart_config(fs: &mut dyn FileSystem, config: &mut Config) -> bool {
+    let Ok(bytes) = fs.load_file(CHART_CONFIG_FILE).await else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        warn!("{CHART_CONFIG_FILE} 不是 UTF-8，谱面修改已忽略");
+        return false;
+    };
+    let Ok(table) = toml::from_str::<toml::Table>(text) else {
+        warn!("{CHART_CONFIG_FILE} 不是合法 TOML，谱面修改已忽略");
+        return false;
+    };
+    let patch = table
+        .into_iter()
+        .filter(|(key, _)| is_chart_config_key(key))
+        .collect::<toml::Table>();
+    if patch.is_empty() {
+        return false;
+    }
+    let Ok(Value::Object(patch)) = serde_json::to_value(patch) else {
+        warn!("{CHART_CONFIG_FILE} 转不成 JSON，谱面修改已忽略");
+        return false;
+    };
+    let Ok(Value::Object(mut merged)) = serde_json::to_value(&*config) else {
+        warn!("工作配置转不成 JSON，谱面修改已忽略");
+        return false;
+    };
+    merged.extend(patch);
+    match serde_json::from_value::<Config>(Value::Object(merged)) {
+        Ok(applied) => {
+            *config = applied;
+            true
+        }
+        Err(err) => {
+            warn!("{CHART_CONFIG_FILE} 里有类型不对的键，谱面修改已忽略：{err}");
+            false
+        }
+    }
 }
 
 /// 把整串难度文本拆成档位与定数：`AT Lv.18.0` → `diff = AT`、`lvl = 18.0`。

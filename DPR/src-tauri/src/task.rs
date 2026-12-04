@@ -281,7 +281,8 @@ pub fn generate_filename(info: &ChartInfo, config: &RenderConfig, source: Option
             "play_end_time" => config
                 .play_end_time
                 .map_or_else(String::new, |v| v.to_string()),
-            "fade" => config.fade.to_string(),
+            "fade_above" => config.fade_above.to_string(),
+            "fade_below" => config.fade_below.to_string(),
             "alpha_tint" => config.alpha_tint.to_string(),
             _ => key.to_string(),
         }

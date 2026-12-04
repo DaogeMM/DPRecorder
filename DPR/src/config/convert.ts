@@ -109,6 +109,34 @@ export function defaultUiValue(key: keyof RenderConfig, field: FieldSpec, value:
 }
 
 /**
+ * 规格表里这个键的**默认值**，写成悬停提示里那一行（`默认: 5 (秒，> 0)`）括号左边的部分。
+ *
+ * 取的是配置默认值（`DEFAULT_RENDER_CONFIG` / 后端 `RenderConfig::default()`）而不是界面上的当前值：
+ * 这行说明的是「出厂是多少」。颜色写成 HEX、分辨率写成 `1920x1080`；
+ * 空串 / 空数组 / `null` 这类「默认就是没有」的值也写成 `空` / `无`，
+ * 免得那一格空着让人以为是提示少了一块。
+ *
+ * 括号里是规格表写的单位、取值范围、格式（`unit` / `range` / `format`），有几样写几样。
+ */
+export function formatDefaultValue(spec: FieldSpec | undefined, value: unknown): string | null {
+  if (value === undefined) return null;
+  const detail = [spec?.unit, spec?.range, spec?.format].filter(Boolean).join('，');
+  const withDetail = (text: string) => (detail ? `${text} (${detail})` : text);
+  if (value === null) return withDetail('无');
+  if (typeof value === 'boolean') return withDetail(value ? '开' : '关');
+  if (typeof value === 'number') return withDetail(String(roundFloat(value)));
+  if (typeof value === 'string') return withDetail(value.trim() || '空');
+  if (Array.isArray(value)) {
+    if (value.length === 0) return withDetail('空');
+    // 颜色在配置里也是 [r, g, b]（0~1），跟分辨率的 [宽, 高] 靠长度区分开
+    const isColor = spec?.widget === 'color'
+      || (value.length === 3 && value.every((it) => typeof it === 'number' && it >= 0 && it <= 1));
+    return withDetail(isColor ? rgbToHex(value as number[]) : value.join('x'));
+  }
+  return withDetail(JSON.stringify(value));
+}
+
+/**
  * 规格表里这个键的默认配置值（该键没写 toConfig 时用）。
  * 与 defaultUiValue 对称：按配置默认值的类型解读界面槽位。
  */

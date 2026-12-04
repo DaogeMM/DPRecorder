@@ -7,7 +7,7 @@
 import { useI18n } from 'vue-i18n';
 
 // `CfgSwitch` 必须显式 import：`<script setup>` 里没注册的 PascalCase 标签会被当成未知原生标签，
-// `.cfg-item` 那三层壳就没了（同 `WaterScreenSettings.vue` 里的说明）。
+// `.cfg-item` 那三层壳就没了。
 import CfgSwitch from './CfgSwitch.vue';
 
 const props = defineProps<{
@@ -57,6 +57,7 @@ function tip(name: string): string | undefined {
       :key="name"
       :label="t(`${props.prefix}-${name}`)"
       :tip="tip(name)"
+      :default="false"
       :model-value="has(name)"
       @update:model-value="(value: boolean) => toggle(name, value)"
     />

@@ -126,6 +126,7 @@ impl Page for SettingsPage {
                     if pos == 1 {
                         let data = get_data_mut();
                         data.config = Default::default();
+                        #[cfg(any(target_os = "windows", target_os = "linux"))]
                         macroquad::window::set_fullscreen(data.config.fullscreen_mode);
                         BGM_VOLUME_UPDATED.store(true, Ordering::Relaxed);
                         if let Err(err) = save_data() {
@@ -690,7 +691,8 @@ struct OtherList {
     chart_debug_note_slider: Slider,
     touch_debug_btn: DRectButton,
     chart_ratio_slider: Slider,
-    fade_slider: Slider,
+    fade_above_slider: Slider,
+    fade_below_slider: Slider,
     watermark: DRectButton,
     combo_btn: DRectButton,
     roman_btn: DRectButton,
@@ -709,7 +711,8 @@ impl OtherList {
             chart_debug_note_slider: Slider::new(0.0..1.0, 0.05),
             touch_debug_btn: DRectButton::new(),
             chart_ratio_slider: Slider::new(0.05..1.0, 0.05),
-            fade_slider: Slider::new(-2.0..2.0, 0.05),
+            fade_above_slider: Slider::new(0.0..2.0, 0.05),
+            fade_below_slider: Slider::new(0.0..2.0, 0.05),
             watermark: DRectButton::new(),
             combo_btn: DRectButton::new(),
             roman_btn: DRectButton::new(),
@@ -742,7 +745,10 @@ impl OtherList {
         if let wt @ Some(_) = self.chart_ratio_slider.touch(touch, t, &mut config.chart_ratio) {
             return Ok(wt);
         }
-        if let wt @ Some(_) = self.fade_slider.touch(touch, t, &mut config.fade) {
+        if let wt @ Some(_) = self.fade_above_slider.touch(touch, t, &mut config.fade_above) {
+            return Ok(wt);
+        }
+        if let wt @ Some(_) = self.fade_below_slider.touch(touch, t, &mut config.fade_below) {
             return Ok(wt);
         }
         if self.watermark.touch(touch, t) {
@@ -866,8 +872,12 @@ impl OtherList {
             self.chart_ratio_slider.render(ui, wide(w), t,c, config.chart_ratio, format!("{:.2}", config.chart_ratio));
         }
         item! {
-            render_title(ui, c, tl!("item-fade"), Some(tl!("item-fade-sub")));
-            self.fade_slider.render(ui, wide(w), t,c, config.fade, format!("{:.2}", config.fade));
+            render_title(ui, c, tl!("item-fade-above"), Some(tl!("item-fade-above-sub")));
+            self.fade_above_slider.render(ui, wide(w), t,c, config.fade_above, format!("{:.2}", config.fade_above));
+        }
+        item! {
+            render_title(ui, c, tl!("item-fade-below"), Some(tl!("item-fade-below-sub")));
+            self.fade_below_slider.render(ui, wide(w), t,c, config.fade_below, format!("{:.2}", config.fade_below));
         }
         item! {
             render_title(ui, c, tl!("item-watermark"), Some(tl!("item-watermark-sub")));

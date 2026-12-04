@@ -823,6 +823,10 @@ pub struct RenderConfig {
     pub sweep_chart_fade: f32,
     /// 「扫线式谱面」未轮到这一趟的按键（提前露出、属于另一个扫向的）的不透明度（1 = 不透明，0.5 = 半透明）
     pub sweep_chart_early_alpha: f32,
+    /// 「扫线式谱面 · 双押提示方向」：按键皮肤是否跟着扫向走 —— 开启时从下往上扫的那一趟用单押版、
+    /// 掉头往下扫的那一趟用多押版（把多押版皮肤当扫向提示）；关闭时与普通谱面一样，只看「多押提示」
+    /// 与按键自己的 `multipleHint`。默认开启，保持加这个开关之前的样子。
+    pub sweep_chart_hint_direction: bool,
     /// 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立，默认关闭
     pub chart_mod_replace: bool,
     /// 按键替换：`TAP` 换成哪种键型（`tap` / `drag` / `hold` / `flick`，换成它自己等于不动）
@@ -889,7 +893,19 @@ pub struct RenderConfig {
     pub play_start_time: f64,
     pub play_end_time: Option<f64>,
 
-    pub fade: f32,
+    /// 「上隐窗口」：判定前**超过**这么多秒的按键不画（单位秒，`0` = 这一侧不裁剪）。
+    /// 按键在窗口边缘自己淡出，只跟「还差多少秒判定」有关，与它离判定线多远无关；
+    /// 长按条身跨过边界时按流速换算成局部纵坐标再截断。
+    pub fade_above: f32,
+    /// 「下隐窗口」：判定前**不到**这么多秒（判定后也算）的按键不画（单位秒，`0` = 这一侧不裁剪）。
+    pub fade_below: f32,
+    /// 旧版单值「上隐 / 下隐」（正 = 上隐、负 = 下隐）。只在读旧预设 / 旧任务时出现，
+    /// 由 [`RenderConfig::migrate_fade`] 换算进上面两个窗口，新配置不再写这个键。
+    /// 旧值按半屏距离存的，换算时数值原样搬成秒，观感以默认流速为准。
+    ///
+    /// 不写出去：预设与工作配置文件是 TOML，表示不了 `None`，而且新配置本来就不该再带它。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade: Option<f32>,
     pub alpha_tint: bool,
 }
 
@@ -934,8 +950,32 @@ impl RenderConfig {
     /// `chart.offset + info.offset + config.offset` —— 这里再写一份就会**叠加两次**。
     const CONFIG_INFO_ONLY: [&str; 1] = ["offset"];
 
+    /// 从旧版单值「上隐 / 下隐」换算成两个窗口；两个窗口已设过任何一侧时不换算。
+    ///
+    /// 旧版下隐的裁切点是 `0.8 * |fade|`（它的渐隐带是 `[0.8|fade|, |fade|]`），所以旧值 `-f`
+    /// 对应「下隐窗口 = 0.8f、上隐窗口 = 0」，旧值 `+f` 对应「上隐窗口 = f、下隐窗口 = 0」。
+    /// 旧值是按半屏距离存的，换算后数值原样当成秒用（默认流速下两者大致相当）。
+    /// 换完把旧值清掉，同一份配置不会再换一次。
+    pub fn migrate_fade(&mut self) {
+        let Some(fade) = self.fade.take() else {
+            return;
+        };
+        if self.fade_above > 0. || self.fade_below > 0. {
+            return;
+        }
+        if fade > 0. {
+            self.fade_above = fade;
+        } else if fade < 0. {
+            self.fade_below = -fade * 0.8;
+        }
+    }
+
     pub fn to_config(&self) -> Config {
-        let mut value = serde_json::to_value(self).expect("渲染配置序列化");
+        // 「上隐 / 下隐」的旧值在这里换算一次：这是配置进引擎的唯一入口，前端、旧预设、
+        // 旧任务与 CLI 配置都从这儿过，所以迁移只写这一处。
+        let mut this = self.clone();
+        this.migrate_fade();
+        let mut value = serde_json::to_value(this).expect("渲染配置序列化");
         let map = value.as_object_mut().expect("渲染配置是对象");
         for (from, to) in Self::CONFIG_ALIASES {
             if let Some(it) = map.remove(from) {
@@ -1394,6 +1434,7 @@ impl Default for RenderConfig {
             sweep_chart_window: 0.4,
             sweep_chart_fade: 0.5,
             sweep_chart_early_alpha: 1.0,
+            sweep_chart_hint_direction: true,
             // 谱面修改：七个功能默认全关（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
             chart_mod_replace: false,
             chart_mod_replace_tap: "tap".to_owned(),
@@ -1429,7 +1470,9 @@ impl Default for RenderConfig {
             play_start_time: 0.0,
             play_end_time: None,
 
-            fade: 0.0,
+            fade_above: 0.0,
+            fade_below: 0.0,
+            fade: None,
             alpha_tint: false,
         }
     }

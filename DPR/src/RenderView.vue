@@ -750,15 +750,15 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
                偏移 0、总分 1）。这里不放提示：以谱面配置为准的是发给后端的参数
                （`buildParams()` 里盖在工作配置上），下面输入框照旧显示用户自己的值。 -->
           <div class="cfg-grid cfg-grid--two">
-            <CfgField :label="t('info.name')">              <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.name"></v-textarea>
+            <CfgField :label="t('info.name')" :tip="t('info.name-tip')" :default="''">              <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.name"></v-textarea>
             </CfgField>
-            <CfgField :label="t('info.composer')">
+            <CfgField :label="t('info.composer')" :tip="t('info.composer-tip')" :default="''">
               <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.composer"></v-textarea>
             </CfgField>
-            <CfgField :label="t('info.charter')">
+            <CfgField :label="t('info.charter')" :tip="t('info.charter-tip')" :default="''">
               <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.charter"></v-textarea>
             </CfgField>
-            <CfgField :label="t('info.illustrator')">
+            <CfgField :label="t('info.illustrator')" :tip="t('info.illustrator-tip')" :default="''">
               <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.illustrator"></v-textarea>
             </CfgField>
             <!-- 谱面文件 / 音乐文件 / 曲绘文件 + 难度标识 / 定数 / 难度文本 / 偏移 / 总分：紧接在上面那四个后面，同属**一个**网格
@@ -767,31 +767,31 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
                  「偏移」「总分」是**配置项**（`RenderConfig.offset` / `scoreTotal`，随预设存），
                  但它们的值每谱面都要调，所以控件留在这里、值由 RenderView 与 ConfigView 互通
                  （见下面的 watch 与 `setChartInfoSlots`）。 -->
-            <CfgField :label="t('info.chart')">
+            <CfgField :label="t('info.chart')" :tip="t('info.chart-tip')" :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.chart"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.music')">
+            <CfgField :label="t('info.music')" :tip="t('info.music-tip')" :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.music"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.illustration')">
+            <CfgField :label="t('info.illustration')" :tip="t('info.illustration-tip')" :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.illustration"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.diff')">
+            <CfgField :label="t('info.diff')" :tip="t('info.diff-tip')" :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.diff"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.lvl')">
+            <CfgField :label="t('info.lvl')" :tip="t('info.lvl-tip')" :default="''">
               <!-- 定数可以是 0 / 空（官谱里常见 `Lv.0.0`、也可能没写）：只拦负数和乱写，不拦空 -->
               <v-text-field type="number" density="compact" hide-details="auto" :rules="[RULES.positiveOrNull]" v-model="lvlText" @blur="normalizeLvl"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.difficulty')">
+            <CfgField :label="t('info.difficulty')" :tip="t('info.difficulty-tip')" :default="''">
               <v-textarea rows="1" auto-grow density="compact" hide-details="auto" v-model="chartInfo.difficulty"></v-textarea>
             </CfgField>
             <!-- 偏移（毫秒）与总分：值住在渲染配置里，控件在这里。
                  偏移的「调整偏移」按钮在整页底部（`loadingTweakoffset` 也是那边的本地状态） -->
-            <CfgField :label="t('info.offset')">
+            <CfgField :label="t('info.offset')" :tip="t('info.offset-tip')" :default="DEFAULT_RENDER_CONFIG.offset">
               <v-text-field type="number" density="compact" hide-details="auto" :rules="[RULES.notEmpty]" v-model="offsetText"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.score-total')">
+            <CfgField :label="t('info.score-total')" :tip="t('info.score-total-tip')" :default="DEFAULT_RENDER_CONFIG.scoreTotal">
               <v-text-field type="number" density="compact" hide-details="auto" :rules="[RULES.less4000000000, RULES.positive]" v-model="scoreTotalText"></v-text-field>
             </CfgField>
           </div>
@@ -801,10 +801,10 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
                Tip 排在简介正下方。
                这个网格里全是 `full` 条目，`design/config.css:55-60` 的 `:has()` 规则会给它去掉栏间竖线。 -->
           <div class="cfg-grid">
-            <CfgField :label="t('info.intro')" class="cfg-item--intro" full>
+            <CfgField :label="t('info.intro')" :tip="t('info.intro-tip')" class="cfg-item--intro" full :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.intro"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.tip')" class="cfg-item--tip" full>
+            <CfgField :label="t('info.tip')" :tip="t('info.tip-tip')" class="cfg-item--tip" full :default="''">
               <v-textarea rows="1" auto-grow density="compact" hide-details="auto" :placeholder="t('info.tip-placeholder')" v-model="chartTip"></v-textarea>
             </CfgField>
           </div>

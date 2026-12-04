@@ -533,6 +533,9 @@ onUnmounted(() => {
                 :min="1"
                 :max="100"
                 :step="1"
+                :default="DEFAULTS.densityPct"
+                unit="%"
+                range="1~100"
               ></CfgSlider>
               <CfgSlider
                 v-model="params.rate"
@@ -541,6 +544,9 @@ onUnmounted(() => {
                 :min="1"
                 :max="maxRate"
                 :step="1"
+                :default="DEFAULTS.rate"
+                unit="帧/秒"
+                :range="'1~' + maxRate"
               ></CfgSlider>
               <CfgSlider
                 v-model="params.tolerance"
@@ -549,6 +555,8 @@ onUnmounted(() => {
                 :min="0"
                 :max="64"
                 :step="1"
+                :default="DEFAULTS.tolerance"
+                range="0~64"
               ></CfgSlider>
             </div>
           </PhiSection>
@@ -556,7 +564,7 @@ onUnmounted(() => {
           <PhiSection id="sec-vn-output" :title="t('vn-output-config')">
             <!-- 六项挤进同一个 cfg-grid：中途换 grid 会让 1/3、2/3 处的竖线断开 -->
             <div class="cfg-grid">
-              <CfgField :label="t('vn-aspect')" :tip="t('vn-aspect-tip')">
+              <CfgField :label="t('vn-aspect')" :tip="t('vn-aspect-tip')" :default="t('vn-aspect-original')">
                 <v-select
                   density="compact"
                   hide-details="auto"
@@ -566,16 +574,16 @@ onUnmounted(() => {
                   v-model="params.aspect"
                 ></v-select>
               </CfgField>
-              <CfgField :label="t('vn-start')">
+              <CfgField :label="t('vn-start')" :tip="t('vn-start-tip')" :default="'0 秒'">
                 <v-text-field density="compact" hide-details="auto" type="number" v-model.number="params.start"></v-text-field>
               </CfgField>
-              <CfgField :label="t('vn-end')">
+              <CfgField :label="t('vn-end')" :tip="t('vn-end-tip')" :default="'0 秒'">
                 <v-text-field density="compact" hide-details="auto" type="number" v-model.number="params.end"></v-text-field>
               </CfgField>
-              <CfgField :label="t('vn-name')">
+              <CfgField :label="t('vn-name')" :tip="t('vn-name-tip')" :default="''">
                 <v-text-field density="compact" hide-details="auto" v-model="params.name"></v-text-field>
               </CfgField>
-              <CfgSwitch :label="t('vn-keep-audio')" v-model="params.keepAudio"></CfgSwitch>
+              <CfgSwitch :label="t('vn-keep-audio')" :tip="t('vn-keep-audio-tip')" v-model="params.keepAudio" :default="DEFAULTS.keepAudio"></CfgSwitch>
             </div>
           </PhiSection>
         </PhiGroup>

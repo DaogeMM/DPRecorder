@@ -442,7 +442,6 @@ pub struct Slider {
 
     touch: Option<(u64, f32, bool)>,
     rect: Rect,
-    pos: f32,
 }
 
 impl Slider {
@@ -455,11 +454,22 @@ impl Slider {
 
             touch: None,
             rect: Rect::default(),
-            pos: f32::INFINITY,
         }
     }
 
+    /// 轨道上某个 x 对应的取值。
+    fn value_at(rect: Rect, range: &Range<f32>, step: f32, x: f32) -> f32 {
+        let p = (x - rect.x) / rect.w.max(f32::EPSILON);
+        let p = p.clamp(0., 1.);
+        let p = range.start + (range.end - range.start) * p;
+        let val = (p / step).round() * step;
+        round_to_step(val, step)
+    }
+
     pub fn touch(&mut self, touch: &Touch, _t: f32, dst: &mut f32) -> Option<bool> {
+        let rect = self.rect;
+        let range = self.range.clone();
+        let step = self.step;
         if let Some((id, start_pos, unlocked)) = &mut self.touch {
             if touch.id == *id {
                 match touch.phase {
@@ -468,11 +478,7 @@ impl Slider {
                             *unlocked = true;
                         }
                         if *unlocked {
-                            let p = (touch.position.x - self.rect.x) / self.rect.w;
-                            let p = p.clamp(0., 1.);
-                            let p = self.range.start + (self.range.end - self.range.start) * p;
-                            let val = (p / self.step).round() * self.step;
-                            *dst = round_to_step(val, self.step);
+                            *dst = Self::value_at(rect, &range, step, touch.position.x);
                             return Some(true);
                         }
                     }
@@ -483,10 +489,13 @@ impl Slider {
                 return Some(false);
             }
         } else if touch.phase == TouchPhase::Started {
-            let pos = (self.pos, self.rect.center().y);
-            if (touch.position.x - pos.0).hypot(touch.position.y - pos.1) <= 0.03 {
-                self.touch = Some((touch.id, touch.position.x, false));
-                return Some(false);
+            // 轨道只有 0.005 高、滑块只有 0.016 宽，手机上按准滑块的命中区太小，几乎抓不住。
+            // 整条轨道（上下各放宽 0.032，仍在行高 0.078 以内）都算命中，按在哪就跳到哪；
+            // 松手前继续拖动就按手指的 x 走，和抓住滑块的效果一样。
+            if rect.w > 0. && rect.feather(0.032).contains(touch.position) {
+                *dst = Self::value_at(rect, &range, step, touch.position.x);
+                self.touch = Some((touch.id, touch.position.x, true));
+                return Some(true);
             }
         }
         None
@@ -507,7 +516,6 @@ impl Slider {
         let p = ((p - self.range.start) / (self.range.end - self.range.start)).clamp(0., 1.);
         let pos = track.x + track.w * p;
         self.rect = ui.rect_to_global(track);
-        self.pos = ui.to_global((pos, cy)).0;
         // 没拉过的那段不填色（DPR 的滑条轨道是透明的），只画出已拉过的一段。
         ui.fill_rect(Rect::new(track.x, track.y, track.w * p, track.h), theme::with_alpha(theme::TRACK_FILL, c.a));
         let s = 0.016;

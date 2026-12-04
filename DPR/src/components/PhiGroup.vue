@@ -13,6 +13,7 @@
 // 折叠状态写进 localStorage（键 `phi.group.<id>`），与 PhiSection 的 `phi.section.<id>` 分开存。
 import { computed } from 'vue';
 import { useStorage } from '@vueuse/core';
+import CfgHint from './CfgHint.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -43,14 +44,17 @@ function toggle() {
 
 <template>
   <section :id="id" class="phi-group" :class="{ 'phi-group--collapsed': !open, 'phi-group--plain': plain }">
-    <header class="phi-group__head" :class="{ 'phi-group__head--static': !canCollapse }" :title="tip || undefined" @click="toggle">
-      <span class="phi-group__title">{{ title }}</span>
-      <v-spacer></v-spacer>
-      <!-- 标题右侧的动作槽：设置页把「重置 / 保存」挂在这里（按钮在「设置」右边）。
-           靠右的位置由上面那个 v-spacer 撑出来，槽本身不放样式。 -->
-      <slot name="actions"></slot>
-      <v-icon v-if="canCollapse" size="small" class="phi-group__chevron">{{ open ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
-    </header>
+    <!-- 标题行的提示走 `CfgHint` 的气泡（与配置条目一致），不再用原生 `title`。 -->
+    <CfgHint :text="tip">
+      <header class="phi-group__head" :class="{ 'phi-group__head--static': !canCollapse }" @click="toggle">
+        <span class="phi-group__title">{{ title }}</span>
+        <v-spacer></v-spacer>
+        <!-- 标题右侧的动作槽：设置页把「重置 / 保存」挂在这里（按钮在「设置」右边）。
+             靠右的位置由上面那个 v-spacer 撑出来，槽本身不放样式。 -->
+        <slot name="actions"></slot>
+        <v-icon v-if="canCollapse" size="small" class="phi-group__chevron">{{ open ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+      </header>
+    </CfgHint>
     <v-expand-transition>
       <div v-show="open" class="phi-group__body">
         <slot></slot>

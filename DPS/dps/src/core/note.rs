@@ -101,6 +101,10 @@ pub struct RenderConfig<'a> {
     pub appear_before: f64,
     pub invisible_time: f64,
     pub draw_below: bool,
+    /// 「上隐窗口」与「下隐窗口」（单位秒，`0` = 这一侧不裁剪），从引擎配置抄一份过来；
+    /// 透明度只看「还差多少秒判定」，见 [`FadeWindow`]。
+    pub fade_above: f32,
+    pub fade_below: f32,
     pub incline_sin: f32,
     /// 判定线在这一帧的旋转角（度），只给按键调试文本用。
     pub line_angle: f32,
@@ -218,6 +222,75 @@ fn debug_note_text(res: &Resource, note: &Note, line_id: usize, base: f64, angle
     text
 }
 
+/// 「上隐窗口 / 下隐窗口」：按键只在 `[below, above]` 这段时间里可见。
+///
+/// 两个边界都是**秒**，`dt = 判定时刻 - 当前时刻`（正 = 还没判定）：`dt > above` 或
+/// `dt < below` 的按键整颗不画，`0` 表示这一侧不设边界。透明度只看 `dt`，与按键离判定线
+/// 多远、判定线在屏幕的哪个位置都无关 —— 判定线在动、流速在变，淡入淡出的时刻都不变。
+/// 两个边界各带一段渐隐带：`above` 往窗口内 20%（`dt` 从 `above` 到 `0.8*above` 由 0 淡到 1），
+/// `below` 往窗口外 25%（`dt` 从 `below` 到 `below/0.8` 由 1 淡到 0）—— 这两个比例沿用旧版
+/// 单值「上隐 / 下隐」的算法（`over = |fade| * 0.8`）。
+///
+/// 普通长按的条身是一段连续的时间，跨过边界时只把越界的那一段裁掉；裁剪要落到局部纵坐标上，
+/// 所以 [`FadeWindow::bounds`] 会按这颗按键的流速把秒换成距离，但「整根是否可见」仍由 `alpha` 决定。
+#[derive(Clone, Copy)]
+struct FadeWindow {
+    above: f32,
+    below: f32,
+}
+
+impl FadeWindow {
+    fn from_bounds(fade_above: f32, fade_below: f32) -> Self {
+        Self { above: fade_above, below: fade_below }
+    }
+
+    /// 两侧都没设（默认）。这种情况直接走原来的绘制路径，一点额外开销都没有。
+    fn is_off(&self) -> bool {
+        self.above <= 0. && self.below <= 0.
+    }
+
+    /// 单颗按键：时间落在窗口外就整颗不画（`None`），落在渐隐带里按比例淡出。
+    fn alpha(&self, dt: f64) -> Option<f32> {
+        let mut alpha = self.alpha_above(dt)? as f64;
+        let below = self.below as f64;
+        if below > 0. && dt < below {
+            return None;
+        }
+        if below > 0. && dt < below / 0.8 {
+            alpha *= (dt - below) / (below / 0.8 - below);
+        }
+        Some(alpha.clamp(0., 1.) as f32)
+    }
+
+    /// 只看上隐那一侧（判定还早的淡入）。普通长按的条身用它：下隐那一侧由条身的几何截断
+    /// 负责，否则头部快到时整条会先消失、判定一开始又冒出来。
+    fn alpha_above(&self, dt: f64) -> Option<f32> {
+        let above = self.above as f64;
+        if above > 0. && dt > above {
+            return None;
+        }
+        let mut alpha = 1.;
+        if above > 0. && dt > above * 0.8 {
+            alpha *= (above - dt) / (above * 0.2);
+        }
+        Some(alpha.clamp(0., 1.) as f32)
+    }
+
+    /// 长按条身截断用的局部纵坐标边界 `(lo, hi)`：把两个时间边界按这颗按键的流速换成距离。
+    ///
+    /// 流速为 0（判定线停住、按键已经贴在判定线上）时换不出来，这时不裁几何 —— 整根是否
+    /// 可见交给 `alpha`，不会因为除法而整条消失。
+    fn bounds(&self, rate: f64) -> (f32, f32) {
+        if rate <= 0. {
+            return (f32::NEG_INFINITY, f32::INFINITY);
+        }
+        (
+            if self.below > 0. { (self.below as f64 * rate) as f32 } else { f32::NEG_INFINITY },
+            if self.above > 0. { (self.above as f64 * rate) as f32 } else { f32::INFINITY },
+        )
+    }
+}
+
 fn draw_tex(res: &Resource, texture: Texture2D, order: i8, x: f32, y: f32, color: Color, mut params: DrawTextureParams, clip: bool) {
     let Vec2 { x: w, y: h } = params.dest_size.unwrap();
     if h < 0. {
@@ -270,6 +343,68 @@ fn draw_tex_pts(res: &Resource, texture: Texture2D, order: i8, p: [Point; 4], co
     res.note_buffer
         .borrow_mut()
         .push((order, texture.raw_miniquad_texture_handle().gl_internal_id()), vertices);
+}
+
+/// 把一段贴图裁到上隐 / 下隐窗口换算出的局部纵坐标区间 `[lo, hi]` 里再画；整段都在区间外就什么都不画。
+///
+/// `y` / `h` 是这段在局部纵坐标里的两端（`h` 可以为负：负长度长条那一支会整段朝反方向铺），
+/// `flip_v` 与 [`draw_tex`] 的 `flip_y` 同义（`true` = 贴图顶端贴在 `y` 这一端）。
+fn draw_tex_window(
+    res: &Resource,
+    lo: f32,
+    hi: f32,
+    texture: Texture2D,
+    order: i8,
+    x: f32,
+    w: f32,
+    y: f32,
+    h: f32,
+    color: Color,
+    source: Rect,
+    flip_v: bool,
+) {
+    let Some((y, h, source)) = clip_tex_y(lo, hi, y, h, source, flip_v) else {
+        return;
+    };
+    draw_tex(
+        res,
+        texture,
+        order,
+        x,
+        y,
+        color,
+        DrawTextureParams {
+            source: Some(source),
+            dest_size: Some(vec2(w, h)),
+            flip_y: flip_v,
+            ..Default::default()
+        },
+        false,
+    );
+}
+
+/// 把一段贴图在局部纵坐标里跨的区间 `[y, y + h]` 裁到 `[lo, hi]`，返回剩下的那一段
+/// 与对应的纹理矩形。
+///
+/// 纹理矩形要按同样的比例截短：[`draw_tex`] 自带的 `clip` 只挪 `source.y`、不缩 `source.h`，
+/// 那是「贴着判定线把整段压扁」的用法，用在窗口边界上会把长条贴图拉花。
+fn clip_tex_y(lo: f32, hi: f32, y: f32, h: f32, source: Rect, flip_v: bool) -> Option<(f32, f32, Rect)> {
+    if h <= 0. {
+        return None;
+    }
+    if lo == f32::NEG_INFINITY && hi == f32::INFINITY {
+        return Some((y, h, source));
+    }
+    let lo = y.max(lo);
+    let hi = (y + h).min(hi);
+    if hi <= lo {
+        return None;
+    }
+    let (t0, t1) = ((lo - y) / h, (hi - y) / h);
+    let mut source = source;
+    source.y += source.h * if flip_v { t0 } else { 1. - t1 };
+    source.h *= t1 - t0;
+    Some((lo, hi - lo, source))
 }
 
 /// 「旋转式谱面」的弧线长按：把条身沿圆周拆成多段，每段贴着弧画一个四边形。
@@ -1384,10 +1519,11 @@ impl Note {
 
     /// 这颗按键该用「多押版」皮肤吗。
     ///
-    /// 平时只看 `multiple_hint`（并且要开着「多押提示」）；「扫线式谱面」里不按多押判定，改按判定线
-    /// 扫到它时的方向：从下往上扫的那一趟用单押版，掉头往下扫的那一趟用多押版。
+    /// 平时只看 `multiple_hint`（并且要开着「多押提示」）；「扫线式谱面」里可以改成按扫向提示
+    /// （`sweep_chart_hint_direction`，默认开启）：判定线扫到它时从下往上扫的那一趟用单押版，
+    /// 掉头往下扫的那一趟用多押版。关掉那个开关就退回普通谱面的判据。
     fn use_multi_style(&self, res: &Resource) -> bool {
-        if res.config.sweep_chart {
+        if res.config.sweep_chart && res.config.sweep_chart_hint_direction {
             let sweep = crate::core::sweep::Sweep {
                 speed: res.config.sweep_chart_speed,
                 safe: res.config.sweep_chart_safe,
@@ -1605,22 +1741,59 @@ impl Note {
         if line_set_debug_alpha {
             color.a *= 0.4;
         }
-        if res.config.fade > 0. && self.danger_death().0 <= 0. {
-            let base = base as f32;
-            let over = res.config.fade * 0.8;
-            if base > res.config.fade {
-                return;
-            } else if base > over {
-                color.a *= (res.config.fade - base) / (res.config.fade - over);
+        // 上隐 / 下隐窗口：按键只在 `[fade_below, fade_above]` 这段时间里可见，淡入淡出只看
+        // `dt = 判定时刻 - 当前时刻`，与它离判定线多远无关（见 `FadeWindow`）。
+        //
+        // 普通长按的条身是一根竖直的矩形，它跨过边界时只该截断（见下面 `draw_tex_window` 那几处），
+        // 所以不在这里整根隐掉；扫线式 / 旋转式 / 曲线长条（`hold_path`）的条身不是一根矩形，
+        // 截断无从下手，它们仍然按单颗按键处理 —— 整个条身越界就不画。
+        //
+        // `rate` 是这颗按键的瞬时流速（半屏/秒），只给长按条身的几何截断用：把两个时间边界
+        // 换成局部纵坐标。流速为 0 时 `bounds` 不裁几何，整根是否可见交给 `alpha`。
+        let dt = self.time - res.time;
+        // 判定那一刻 `base` 与 `dt` 一起趋近 0：`base / dt` 会退化成 0，而 0 会让
+        // `bounds` 返回 `±∞`（不裁几何），整根长条在那一帧按全长画出来、下一帧又恢复 ——
+        // 成片里每个长条判定时闪一下就是这个。长条的流速不必经过这个比值：条身长度除以
+        // 时长就是它自己的纵向速度，判定时刻也稳定。
+        let rate = if dt.abs() > 1e-6 {
+            base / dt
+        } else if let NoteKind::Hold { end_time, end_height, .. } = self.kind {
+            let span = end_time.max(self.time) - self.time;
+            let body = (end_height - self.height) * spd / aspect_ratio;
+            if span.abs() > 1e-6 { body / span } else { 0. }
+        } else {
+            0.
+        };
+        let window = FadeWindow::from_bounds(config.fade_above, config.fade_below);
+        let (lo, hi) = window.bounds(rate);
+        let plain_hold = matches!(self.kind, NoteKind::Hold { .. })
+            && !res.config.sweep_chart
+            && self.rotary_arc.is_none()
+            && self.hold_path.is_none();
+        // 按住期间（头已判定、尾还没到）不拿头部的 `dt` 去做整根淡出：那会把正在按的长条
+        // 整条变透明。这一段是否可见由条身的几何截断决定，尾部到点后照常淡出。
+        let holding = match self.kind {
+            NoteKind::Hold { end_time, .. } => plain_hold && res.time >= self.time && res.time <= end_time,
+            _ => false,
+        };
+        if !window.is_off() && self.danger_death().0 <= 0. && !holding {
+            // 普通长按只做上隐那一侧的淡入；下隐那一侧交给条身的几何截断。
+            let alpha = if plain_hold { window.alpha_above(dt) } else { window.alpha(dt) };
+            match alpha {
+                Some(alpha) => color.a *= alpha,
+                None => return,
             }
-        } else if res.config.fade < 0. && self.danger_death().0 <= 0. {
-            let base = base as f32;
-            let fade_out = res.config.fade.abs();
-            let over = fade_out * 0.8;
-            if base < over {
-                return;
-            } else if base < fade_out {
-                color.a *= (base - over) / (fade_out - over);
+        }
+        // 普通长按整条都在窗口外时也提前返回：条身虽然按窗口截断着画，但一根都没画出来就不该
+        // 继续往下走 —— 否则「强制定位」会在没有按键的地方空出一个洞。用头部与尾部的静态端点比：
+        // 有 `end_speed` 时画出来的条身只会比这更短，不会漏判。
+        if !window.is_off() && plain_hold {
+            if let NoteKind::Hold { end_height, .. } = self.kind {
+                let end = end_height / aspect_ratio * spd - line_height;
+                let (low, high) = (base.min(end), base.max(end));
+                if high < lo as f64 || low > hi as f64 {
+                    return;
+                }
             }
         }
 
@@ -1760,9 +1933,6 @@ impl Note {
 
                     let end_height = end_height / aspect_ratio * spd;
                     let time = if res.time >= self.time { res.time } else { self.time };
-
-                    //let clip = !config.draw_below && config.settings.hold_partial_cover;
-                    let clip = false;
 
                     let h = if self.time <= res.time { line_height } else { height };
                     let bottom = h - line_height; //StartY
@@ -1909,40 +2079,29 @@ impl Note {
                     if res.config.noise_note {
                         // 「负长度长条」`body_h` 会是负的（整条朝反方向铺），取 min/max 才不会漏画。
                         let (y0, y1) = (body_y.min(body_y + body_h), body_y.max(body_y + body_h));
-                        push_note_noise_quad(res, scale, y0, y1, color, &self.kind);
+                        // 噪域方块同样只在窗口里那一段可见。
+                        let (y0, y1) = (y0.max(lo), y1.min(hi));
+                        if y1 > y0 {
+                            push_note_noise_quad(res, scale, y0, y1, color, &self.kind);
+                        }
                         return;
                     }
                     // body：溺水死亡的动画期间叠 4 遍 —— 条身贴图本身带半透明（单画一遍时红色
                     // 看着发灰、像半透明），叠 4 遍后不透明度约 97%，是一条实心的红条；活着时只画一遍。
                     let body_color = hold_body_color(color, res.config.hold_body_alpha);
                     for _ in 0..(if self.danger_death().0 > 0. { 4 } else { 1 }) {
-                        draw_tex(
-                            res,
-                            **(if res.res_pack.info.hold_repeat {
-                                style.hold_body.as_ref().unwrap()
-                            } else {
-                                tex
-                            }),
-                            order,
-                            -scale,
-                            body_y,
-                            body_color,
-                            DrawTextureParams {
-                                source: Some({
-                                    if res.res_pack.info.hold_repeat {
-                                        let hold_body = style.hold_body.as_ref().unwrap();
-                                        let width = hold_body.width();
-                                        let height = hold_body.height();
-                                        Rect::new(0., 0., 1., body_h / scale / 2. * width / height)
-                                    } else {
-                                        style.hold_body_rect()
-                                    }
-                                }),
-                                dest_size: Some(vec2(scale * 2., body_h)),
-                                flip_y,
-                                ..Default::default()
-                            },
-                            clip,
+                        let (texture, source) = if res.res_pack.info.hold_repeat {
+                            let hold_body = style.hold_body.as_ref().unwrap();
+                            let width = hold_body.width();
+                            let height = hold_body.height();
+                            (**hold_body, Rect::new(0., 0., 1., body_h / scale / 2. * width / height))
+                        } else {
+                            (**tex, style.hold_body_rect())
+                        };
+                        // 条身跨过窗口边界时只画剩下的那一段（负长度那支会把 `body_h` 取负往
+                        // 反方向铺，`clip_tex_y` 按 `flip_y` 换算贴图源矩形）。
+                        draw_tex_window(
+                            res, lo, hi, texture, order, -scale, scale * 2., body_y, body_h, body_color, source, flip_y,
                         );
                     }
 
@@ -1951,20 +2110,19 @@ impl Note {
                         let r = style.hold_head_rect();
                         let hf = vec2(scale, r.h / r.w * scale * ratio);
                         let head_y = if flip_y { bottom as f32 + hf.y * 2. } else { bottom as f32 };
-                        draw_tex(
+                        draw_tex_window(
                             res,
+                            lo,
+                            hi,
                             **tex,
                             order,
                             -scale,
+                            hf.x * 2.,
                             head_y - if res.res_pack.info.hold_compact { hf.y } else { hf.y * 2. },
+                            hf.y * 2.,
                             color,
-                            DrawTextureParams {
-                                source: Some(r),
-                                dest_size: Some(hf * 2.),
-                                flip_y,
-                                ..Default::default()
-                            },
-                            clip,
+                            r,
+                            flip_y,
                         );
                     }
                     // tail
@@ -1975,20 +2133,19 @@ impl Note {
                     let r = style.hold_tail_rect();
                     let hf = vec2(scale, r.h / r.w * scale * ratio);
                     let tail_y = if flip_y { top as f32 - hf.y * 2. } else { top as f32 };
-                    draw_tex(
+                    draw_tex_window(
                         res,
+                        lo,
+                        hi,
                         **tex,
                         order,
                         -scale,
+                        hf.x * 2.,
                         tail_y - if res.res_pack.info.hold_compact { hf.y } else { 0. },
+                        hf.y * 2.,
                         color,
-                        DrawTextureParams {
-                            source: Some(r),
-                            dest_size: Some(hf * 2.),
-                            flip_y,
-                            ..Default::default()
-                        },
-                        clip,
+                        r,
+                        flip_y,
                     );
                 });
             }

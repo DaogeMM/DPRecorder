@@ -794,6 +794,8 @@ export interface RenderConfig {
   sweepChartFade: number;
   /** 「扫线式谱面」未轮到这一趟的按键（提前露出、属于另一个扫向）的不透明度（0.5 = 半透明） */
   sweepChartEarlyAlpha: number;
+  /** 「扫线式谱面」按键皮肤是否跟着扫向提示：开启时往下扫的那一趟用多押皮肤（默认），关闭后与普通谱面一样只看多押提示 */
+  sweepChartHintDirection: boolean;
   /** 「谱面修改 · 按键替换」：按下面四组映射把按键换成另一种键型，四种源键型各自独立（谱面文件不受影响） */
   chartModReplace: boolean;
   /** 按键替换：`TAP` 换成哪种键型（tap / drag / hold / flick，换成它自己等于不动） */
@@ -862,7 +864,13 @@ export interface RenderConfig {
   playStartTime: number;
   playEndTime: number | null;
 
-  fade: number;
+  /** 「上隐窗口」：判定前超过这么多秒的按键不画，`0` = 这一侧不裁剪 */
+  fadeAbove: number;
+  /** 「下隐窗口」：判定前不到这么多秒（判定后也算）的按键不画，`0` = 这一侧不裁剪 */
+  fadeBelow: number;
+  /** 旧版单值「上隐 / 下隐」（正 = 上隐、负 = 下隐）；只用于读旧预设并换算，界面不再展示。
+   *  旧值按半屏距离存的，换算成秒时会照原数值搬过去，观感以默认流速为准。 */
+  fade?: number | null;
   alphaTint: boolean;
 }
 

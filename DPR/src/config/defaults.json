@@ -395,6 +395,7 @@
   "sweepChartWindow": 0.4,
   "sweepChartFade": 0.5,
   "sweepChartEarlyAlpha": 1.0,
+  "sweepChartHintDirection": true,
   "chartModReplace": false,
   "chartModReplaceTap": "tap",
   "chartModReplaceDrag": "drag",
@@ -427,6 +428,7 @@
   "maxParticles": 5000,
   "playStartTime": 0.0,
   "playEndTime": null,
-  "fade": 0.0,
+  "fadeAbove": 0.0,
+  "fadeBelow": 0.0,
   "alphaTint": false
 }

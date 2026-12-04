@@ -243,6 +243,18 @@ export function useRenderConfig() {
   function applyConfig(config: RenderConfig) {
     const ctx = mkCtx();
     const defaults = DEFAULT_RENDER_CONFIG as unknown as Record<string, unknown>;
+    // 旧版只有一个带符号的「上隐 / 下隐」（正 = 上隐、负 = 下隐）：读旧预设 / 旧工作配置时换算成
+    // 两个窗口，换算完就不再写回。规则与后端 `RenderConfig::migrate_fade` 一致 —— 旧下隐的裁切点
+    // 是 `0.8 * |fade|`（它的渐隐带是 `[0.8|fade|, |fade|]`），所以 `-f` 对应下隐窗口 `0.8f`。
+    // 旧值按半屏距离存的，换算后数值原样当成秒用（默认流速下两者大致相当）。
+    const legacyFade = typeof config.fade === 'number' ? config.fade : 0;
+    if (legacyFade !== 0 && !(Number(config.fadeAbove) > 0) && !(Number(config.fadeBelow) > 0)) {
+      config = {
+        ...config,
+        fadeAbove: legacyFade > 0 ? legacyFade : 0,
+        fadeBelow: legacyFade < 0 ? Math.round(-legacyFade * 800) / 1000 : 0,
+      };
+    }
     for (const [k, field] of FIELD_ENTRIES) {
       if (field.syncToUi === false) continue;
       const key = k as Key;
