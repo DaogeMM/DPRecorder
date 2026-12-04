@@ -1633,13 +1633,16 @@ impl GameScene {
         };
         // 同上：模式下的进度条是演出的一部分，关掉也照画
         if res.config.render_ui_bar || xuejiang_sp.is_some() {
-            self.chart.with_element(ui, res, UIElement::Bar, Some((-aspect_ratio, top + height / 2.)), Some((-aspect_ratio, top + height / 2.)), |ui, color| {
-                //let ct = Vector::new(0., top + height / 2.);
+            self.chart.with_element_transform(ui, res, UIElement::Bar, Some((-aspect_ratio, top + height / 2.)), Some((-aspect_ratio, top + height / 2.)), |ui, color, transform| {
                 ui.fill_rect(
                     Rect::new(-aspect_ratio, top, dest, height),
                     Color{ a: color.a * c.a, ..color },
                 );
-                ui.fill_rect(Rect::new(-aspect_ratio + dest - hw, top, hw * 2., height), Color::new(0.95, 0.95, 0.95, color.a * c.a));
+                if let Some(head) = transform.rigid_at(-aspect_ratio + dest, top + height / 2.) {
+                    ui.with(head, |ui| {
+                        ui.fill_rect(Rect::new(-hw, -height / 2., hw * 2., height), Color::new(0.95, 0.95, 0.95, color.a * c.a));
+                    });
+                }
             });
         }
         Ok(())

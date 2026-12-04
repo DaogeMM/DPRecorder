@@ -864,7 +864,7 @@ impl JudgeLine {
                         if !debug_text.is_empty() {
                             res.line_debug_labels.push(super::resource::LineDebugLabel {
                                 text: debug_text,
-                                model: *res.model_stack.last().unwrap(),
+                                model: res.chart_model() * *res.model_stack.last().unwrap(),
                                 size: res.config.chart_debug_line,
                                 color,
                             });
