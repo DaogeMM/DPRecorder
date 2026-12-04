@@ -89,32 +89,18 @@ pub struct Chart {
     pub score_strategy: Option<crate::score::ScoreStrategy>,
 }
 
-/// 绑定了某种 UI 元素的判定线在这一帧给它的变换，见 [`Chart::with_element_transform`]。
-///
-/// UI 元素整体要跟着判定线的平移、旋转、缩放一起走；但像进度条末端的白色头这种部件，
-/// 宽度不该被 X 缩放拉长（高度仍跟随 Y 缩放），所以这里把两种变换分开保存。
 pub struct ElementTransform {
-    /// 把 UI 元素本身的坐标映射到屏幕的完整变换：平移 · 旋转 · 缩放。
     pub model: Matrix,
-    /// 只含旋转（绕原点），用来在 [`Self::rigid_at`] 里拼出“位置 + 朝向”。
     pub rotation: Matrix,
-    /// 判定线这一帧给该 UI 元素的颜色（已经乘过判定线的不透明度）。
     pub color: Color,
 }
 
 impl ElementTransform {
-    /// 把 UI 元素的逻辑坐标换算成屏幕位置（已套用 `model`）。
     pub fn map_point(&self, x: f32, y: f32) -> Vector {
         let point = self.model.transform_point(&Point::new(x, y));
         Vector::new(point.x, point.y)
     }
 
-    /// 以逻辑坐标 `(x, y)` 为中心、**横向不缩放、纵向保留缩放**的矩阵。
-    ///
-    /// 位置与旋转跟判定线走；X 方向的缩放被抵消（白色头宽度固定），Y 方向的缩放保留
-    /// （头部高度仍跟着判定线变）。返回值是相对 [`Chart::with_element_transform`] 里
-    /// 已经套用的 `model` 的增量矩阵，可以直接交给 [`Ui::with`]。
-    /// `model` 退化（纵向缩放为 0）时返回 `None`。
     pub fn rigid_at(&self, x: f32, y: f32) -> Option<Matrix> {
         let col = self.model.column(1);
         let sy = (col[0] * col[0] + col[1] * col[1]).sqrt();
@@ -342,7 +328,6 @@ impl Chart {
         }
     }
 
-    /// 绑在 `element` 上的判定线这一帧的变换；没绑线时返回 `None`。
     fn element_transform(
         &self,
         res: &Resource,
@@ -385,8 +370,6 @@ impl Chart {
         self.with_element_transform(ui, res, element, scale_point, rotation_point, |ui, color, _| f(ui, color))
     }
 
-    /// 和 [`Self::with_element`] 一样，但把这一帧的变换也交给闭包，方便在同一个 UI 元素里
-    /// 画「位置跟着判定线走、尺寸不跟着缩放」的部件（进度条末端的白色头）。
     #[inline]
     pub fn with_element_transform<R>(
         &self,
@@ -834,7 +817,6 @@ mod tests {
     use super::{ElementTransform, Matrix, Object, Point, Rotation2, Vector};
     use macroquad::prelude::WHITE;
 
-    /// 进度条白色头：位置与旋转跟着绑定线走，宽度不随 X 缩放变，高度仍随 Y 缩放变。
     #[test]
     fn rigid_part_keeps_width_but_follows_y_scale() {
         let scale_point = Vector::new(-1., -0.98);
@@ -859,19 +841,16 @@ mod tests {
             Vector::new(point.x, point.y)
         };
 
-        // 中心落在判定线变换后的进度末端。
         let origin = drawn(0., 0.);
         let expected = transform.map_point(center.x, center.y);
         assert!((origin - expected).norm() < 1e-5, "{origin:?} != {expected:?}");
 
-        // 横向不缩放，纵向仍乘上绑定线的 Y 缩放。
         let half_width = (drawn(hw, 0.) - origin).norm();
         let half_height = (drawn(0., height / 2.) - origin).norm();
         assert!((half_width - hw).abs() < 1e-5, "half width {half_width} != {hw}");
         let expected_half_height = height / 2. * sy;
         assert!((half_height - expected_half_height).abs() < 1e-5, "half height {half_height} != {expected_half_height}");
 
-        // 角度还是判定线的角度。
         let axis = drawn(1., 0.) - origin;
         let expected_axis = transform.rotation.transform_vector(&Vector::new(1., 0.));
         assert!((axis - expected_axis).norm() < 1e-5, "{axis:?} != {expected_axis:?}");
