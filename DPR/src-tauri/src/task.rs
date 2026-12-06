@@ -31,6 +31,12 @@ use tokio::{
 };
 use tracing::{error, info};
 
+/// 是否有渲染子进程正在跑。
+///
+/// 关窗口的 `CloseRequested` 是同步回调，拿不到任务列表的异步锁，所以单独记一个原子量：
+/// 启动子进程前置 true、结束后置 false。为 true 时主窗口不直接退，先让前端弹确认。
+pub static RENDER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum TaskStatus {
@@ -797,6 +803,7 @@ impl TaskQueue {
                     // 任务跑完（成功/失败/取消）要把终态写回 `tasks.json`：关掉程序再打开，
                     // 列表里「已完成 / 失败」的历史也还在
                     let finished_tasks = Arc::clone(&worker_tasks);
+                    RENDER_ACTIVE.store(true, Ordering::SeqCst);
                     tokio::spawn(async move {
                         if let Err(err) = task.run().await {
                             // 失败时进度行还挂在最后一行上，先收尾，别让错误信息接在进度后面
@@ -808,6 +815,7 @@ impl TaskQueue {
                                 output: crate::common::error_chain(&err),
                             };
                         }
+                        RENDER_ACTIVE.store(false, Ordering::SeqCst);
                         drop(permit);
                         save_tasks(&finished_tasks).await;
                     });

@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
 import { VSonner } from 'vuetify-sonner';
-import { invoke,   } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 // 打开外部链接一律走 `./common` 的 `openExternal`（它转给 Rust 的 `open_external`）。
 // 不再用 `@tauri-apps/plugin-opener` 的 `openUrl`：它在 Windows 上从 Tauri 命令线程调
@@ -333,6 +333,33 @@ function appClose() {
   appWindow.close();
 }
 
+/** 渲染中关窗口的确认框：后端拦下 `CloseRequested` 后发 `close-render-confirm`，这里弹。 */
+const closeRenderDialog = ref(false);
+/** 点了「确定」之后到进程退出之间，按钮先禁掉，避免连点 */
+const closeRenderExiting = ref(false);
+
+/** 确认退出：先取消正在跑的任务（`cancel_task` 会 kill 渲染子进程），再留一点时间退出。 */
+async function confirmExitDuringRender() {
+  closeRenderExiting.value = true;
+  const active = pickActiveTask(tasks.value);
+  if (active) {
+    try {
+      await invoke('cancel_task', { id: active.id });
+    } catch (e) {
+      console.error('Error cancelling render before exit:', e);
+    }
+  }
+  // `cancel_task` 只置标志，渲染侧 50ms 轮询里才 kill 子进程 —— 给它一点时间收掉再退
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  try {
+    await invoke('exit_program', { code: 0 });
+  } catch (e) {
+    // 退不出去就把按钮放开，至少还能继续渲染或再点一次
+    closeRenderExiting.value = false;
+    console.error('Error exiting program:', e);
+  }
+}
+
 function appMinimize() {
   appWindow.minimize();
 }
@@ -365,6 +392,41 @@ const ffmpegDlPercent = computed(() => {
 
 /** 点过「取消」还没收尾的那一小段时间：按钮转圈、不让人连点 */
 const ffmpegCancelling = ref(false);
+
+// ---------------------------------------------------------------- 更新提醒
+/** GitHub 最新 release 比当前版本新时才有值；查询失败或已是最新都是 `null`。 */
+interface UpdateInfo {
+  version: string;
+  url: string;
+  notes: string;
+}
+const pendingUpdate = ref<UpdateInfo | null>(null);
+/** 更新内容弹窗：查到了新版本就自动弹出，标题栏的小标签点开也能再看。 */
+const updateDialog = ref(false);
+
+/** release 说明（GitHub 上没填说明时给一句兜底）。 */
+const updateNotes = computed(() => pendingUpdate.value?.notes.trim() || t('update-no-notes'));
+
+/**
+ * 启动时查一次最新版本。只提示、不下载：真正的自动更新要 updater 插件 + 签名 + CI，
+ * 这里只让用户知道「有新版本，去 release 页下载」。
+ */
+async function checkForUpdate() {
+  try {
+    const info = await invoke<UpdateInfo | null>('check_update');
+    if (info) {
+      pendingUpdate.value = info;
+      updateDialog.value = true;
+    }
+  } catch (error) {
+    // 查询失败按「没有更新」处理：不能因为 GitHub 连不上就让启动流程报错
+    console.error('Error checking update:', error);
+  }
+}
+
+function openUpdatePage() {
+  if (pendingUpdate.value) void openExternal(pendingUpdate.value.url);
+}
 
 /**
  * 自动下一份 FFmpeg 并放到程序目录。
@@ -461,7 +523,15 @@ onMounted(async () => {
       }
     }
   );
+  // 渲染中关主窗口：后端拦下 CloseRequested 后发这个事件，弹应用内确认框（与任务页的取消询问同款）。
+  // 确认后先取消当前任务 —— `cancel_task` 会 kill 渲染子进程；不取消的话父进程一退，
+  // 子进程会留在后台继续渲染，而它的进度再也没人接手。
+  await listen('close-render-confirm', () => {
+    closeRenderDialog.value = true;
+  });
   ensureFFmpeg();
+  // 更新检查放在后台跑，不 await：GitHub 慢或连不上时不能拖住界面
+  void checkForUpdate();
   try {
     appVersion.value = await getVersion();
   } catch (error) {
@@ -517,6 +587,15 @@ onUnmounted(() => {
         <img src="./assets/favicon.png" alt="icon" class="phi-titlebar__logo" />
         <span class="phi-titlebar__name">DPRecorder</span>
         <span v-if="appVersion" class="phi-titlebar__version">v{{ appVersion }}</span>
+        <button
+          v-if="pendingUpdate"
+          class="phi-titlebar__update"
+          type="button"
+          :title="t('update-available-title')"
+          @click="openUpdatePage"
+        >
+          {{ t('update-available', { version: pendingUpdate.version }) }}
+        </button>
       </div>
       <div class="phi-parts" role="tablist">
         <button
@@ -699,7 +778,7 @@ onUnmounted(() => {
       <v-card class="log-card-window">
         <v-card-title v-t="t('ffmpeg-not-found')"> </v-card-title>
         <v-card-text>
-          <div class="block whitespace-pre overflow-auto log-card-msg select wrap" style="max-height: 60vh; white-space: pre-wrap">{{ t('ffmpeg-not-found-detail') }}</div>
+          <div class="block whitespace-pre overflow-auto log-card-msg log-card-msg-ui select wrap" style="max-height: 60vh; white-space: pre-wrap">{{ t('ffmpeg-not-found-detail') }}</div>
         </v-card-text>
         <v-card-actions class="justify-end">
           <v-btn variant="text" @click="retryDownloadFFmpeg" :loading="ffmpegDownloading" v-t="t('try-download')"></v-btn>
@@ -717,6 +796,33 @@ onUnmounted(() => {
         </v-card-text>
         <v-card-actions class="justify-end">
           <v-btn color="btn" class="hover-scale" variant="text" @click="ffmpegDialogFilter = false" v-t="t('confirm')"></v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+    <!-- 更新提醒：格式与「未找到 FFmpeg」那个弹窗一致 —— 标题、正文、右下角两个按钮。
+         查到新版本时自动弹出；点了「稍后」之后，标题栏上的小标签还能再打开它。 -->
+    <v-dialog v-model="updateDialog" width="auto" min-width="400px" class="log-card-bg">
+      <v-card class="log-card-window">
+        <v-card-title>{{ t('update-found-title', { version: pendingUpdate?.version ?? '' }) }}</v-card-title>
+        <v-card-text>
+          <div class="block whitespace-pre overflow-auto log-card-msg log-card-msg-ui select wrap" style="max-height: 50vh; white-space: pre-wrap">{{ updateNotes }}</div>
+        </v-card-text>
+        <v-card-actions class="justify-end">
+          <v-btn variant="text" @click="updateDialog = false" v-t="t('update-later')"></v-btn>
+          <v-btn color="btn" class="hover-scale" variant="text" @click="openUpdatePage" v-t="t('update-download')"></v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+    <!-- 渲染中关窗口：后端拦下关闭请求后发 `close-render-confirm`，弹窗格式与任务页的取消询问一致 -->
+    <v-dialog v-model="closeRenderDialog" width="auto" min-width="400px" class="log-card-bg">
+      <v-card class="log-card-only-window">
+        <v-card-title v-t="t('close-render-title')"> </v-card-title>
+        <v-card-text>
+          <div class="block whitespace-pre overflow-auto">{{ t('close-render-body') }}</div>
+        </v-card-text>
+        <v-card-actions class="justify-end">
+          <v-btn class="hover-scale" variant="text" :disabled="closeRenderExiting" @click="closeRenderDialog = false" v-t="t('cancel')"></v-btn>
+          <v-btn class="hover-scale" variant="text" :loading="closeRenderExiting" @click="confirmExitDuringRender" v-t="t('confirm')"></v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -799,6 +905,28 @@ html {
   font-weight: 400;
   color: var(--phi-label-caption);
   letter-spacing: 0.02em;
+}
+
+/* 有新版本时标题栏上的小标签：点开看更新内容。
+   颜色用绿色（--phi-success）与渲染状态区分，字体与界面一致；不做位移 */
+.phi-titlebar__update {
+  margin-left: var(--phi-space-2);
+  padding: 1px 8px;
+  border: 1px solid var(--phi-success);
+  border-radius: var(--phi-radius-pill);
+  background: transparent;
+  color: var(--phi-success);
+  font-family: var(--phi-font-family);
+  /* 与标题栏左边的版本号同一号字 */
+  font-size: 0.72rem;
+  line-height: 18px;
+  cursor: pointer;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+.phi-titlebar__update:hover {
+  background: color-mix(in srgb, var(--phi-success) 14%, transparent);
 }
 
 .phi-titlebar__spacer {

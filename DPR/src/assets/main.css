@@ -1,18 +1,12 @@
 
-/* 界面字体直接用仓库根 `assets/` 里的 font.ttf —— 和引擎画面里那份是同一个文件
-   （`DPS/dps-ui` 与 `DPR/src-tauri` 都按 `font.ttf` 加载）。
-   它在 Vite 的 root 之外，所以走 `vite.config.ts` 里 `@repo-assets` 这个别名：别名会被 CSS 的
-   `url()` 解析、由 Vite 把文件打进产物，dev 与打包后都能取到（不能写 `../../..` 相对路径 ——
-   dev 下能被 `server.fs.allow` 放行，打包后那个路径根本不存在）。
-   下面的 SarasaUiSC 只作缺字回退。 */
+/* 界面字体用 `public/player/assets/font.ttf` —— wasm 播放器按 `assets/` 固定拼路径，
+   那份文件本来就要打进产物，界面再引用同一个 URL 就不再重复打包一份（否则 dist 里会有
+   两份各自 ~13 MB 的同名字体）。dev 下这个目录由 `vite.config.ts` 的中间件从仓库根
+   `assets/` 直接提供，不必先跑 `public/player/build.ps1`。
+   缺字回退交给系统字体：Phigros 只覆盖拉丁与常用符号，中文走微软雅黑 / 苹方。 */
 @font-face {
   font-family: 'Phigros';
-  src: url('@repo-assets/font.ttf');
-}
-
-@font-face {
-  font-family: 'SarasaUiSC';
-  src: url('./SarasaUiSC-Regular.ttf');
+  src: url('/player/assets/font.ttf');
 }
 
 @font-face {
@@ -22,7 +16,9 @@
 
 @layer base {
   html {
-    font-family: Phigros, SarasaUiSC, system-ui !important;
+    font-family:
+      Phigros, system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+      'Microsoft YaHei', sans-serif !important;
     transition: background-color 0.5s;
   }
 }
