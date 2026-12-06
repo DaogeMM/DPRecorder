@@ -146,11 +146,53 @@ thread_local! {
     static PAGE_CONFIG: RefCell<Option<Config>> = const { RefCell::new(None) };
 }
 
+// 谱面包自带 `config.toml` 里那几项（DPR 已经换成引擎写法、只含谱面改过的键）。
+//
+// 「谱面修改」是编进谱面里的：隐藏按键、定轨、纯配置谱面这些由 `Mods::from_config(&config)`
+// 在解析谱面时落地（见 `scene/game.rs`），而网页播放器这边只有一份预览配置，不认谱面包里的
+// 文件（只有 DPR 认识它）。所以由 DPR 读出来、转好之后从这里交进来，叠在预览配置上。
+thread_local! {
+    static CHART_CONFIG: RefCell<Option<serde_json::Map<String, serde_json::Value>>> =
+        const { RefCell::new(None) };
+}
+
+/// 把谱面自带的配置叠到引擎配置上：谱面写明的键优先，其余照旧。
+///
+/// 逐个键试而不是整份替换 —— 谱面配置是引擎写法，但值未必合引擎的胃口（旧版本留下的枚举
+/// 名、越界数字），一条坏键不该让整份预览配置作废。
+fn apply_chart_config(config: Config) -> Config {
+    let Some(patch) = CHART_CONFIG.with(|it| it.borrow().clone()) else {
+        return config;
+    };
+    if patch.is_empty() {
+        return config;
+    }
+    let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(&config) else {
+        return config;
+    };
+    for (key, value) in patch {
+        merged.insert(key.clone(), value);
+        let trial = serde_json::Value::Object(merged.clone());
+        if serde_json::from_value::<Config>(trial).is_err() {
+            merged.remove(&key);
+        }
+    }
+    match serde_json::from_value::<Config>(serde_json::Value::Object(merged)) {
+        Ok(config) => config,
+        Err(err) => {
+            set_status(format!("chart config skipped: {err}"));
+            config
+        },
+    }
+}
+
 /// 把一份配置修成网页播放器能跑的样子：强制 autoplay、关掉自动校时、时间轴铺满整张谱面。
 ///
 /// 这几项不管配置从哪儿来都得压上（见 `run()` 里那段注释），
 /// 所以首次建场景与 `wm_reload()` 都走这里，免得两处各写一遍。
-fn prepare_config(mut config: Config) -> Config {
+fn prepare_config(config: Config) -> Config {
+    // 谱面自带的配置先落进来，再压下面那几条「不管配置从哪儿来都得这样」的项。
+    let mut config = apply_chart_config(config);
     config.mods.insert(Mods::AUTOPLAY);
     // 谱面时间默认会按「音乐播放位置」纠正（`TimeManager::update` 只在 `auto_tweak_offset`
     // 打开时生效），而 wasm 的静音音频后端从来没有音频线程去推进 `MusicClock::position`，
@@ -591,10 +633,13 @@ async fn reload_now(main: &mut Main) {
         set_status("reload unavailable");
         return;
     };
-    // 页面可能在上次建场景之后又改了参数：重载要以最新那份为准。
-    if let Some(config) = PAGE_CONFIG.with(|it| it.borrow().clone()) {
-        source.config = prepare_config(config);
-    }
+    // 页面可能在上次建场景之后又改了参数（宿主给的整份配置、谱面自带的配置都可能变过）：
+    // 重载要以最新那份为准，照首次建场景同一条式子重算一遍。
+    source.config = prepare_config(
+        PAGE_CONFIG
+            .with(|it| it.borrow().clone())
+            .unwrap_or_else(dpr_preview_config),
+    );
     match GameScene::load_chart(source.fs.as_mut(), &source.info, &source.config).await {
         Ok((chart, _format)) => with_game_scene(main, |game, _| match game.reload_chart(chart) {
             Ok(()) => set_status("chart reloaded"),
@@ -620,6 +665,25 @@ pub fn wm_set_config(json: &str) {
             REQUESTS.with(|it| it.borrow_mut().push(Request::SetConfig(config)));
         },
         Err(err) => set_status(format!("config parse failed: {err}")),
+    }
+}
+
+/// 换一份**谱面自带**的渲染配置（谱面包里 `config.toml` 那几项，DPR 已按引擎写法转好、
+/// 只含谱面改过的键）。传空串 / `null` / 空对象表示这张谱面没有自带配置。
+///
+/// 与 `wm_set_config` 的分工：那份是宿主 / 用户的配置，立刻生效；这份是谱面强制的，
+/// 而谱面侧那几项（谱面修改、判定线样式、按键外观）只在解析谱面时读一次，所以改完要接着
+/// 调 `wm_reload()` 才落地。
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn wm_set_chart_config(json: &str) {
+    let text = json.trim();
+    if text.is_empty() || text == "null" || text == "{}" {
+        CHART_CONFIG.with(|it| *it.borrow_mut() = None);
+        return;
+    }
+    match serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(text) {
+        Ok(map) => CHART_CONFIG.with(|it| *it.borrow_mut() = Some(map)),
+        Err(err) => set_status(format!("chart config parse failed: {err}")),
     }
 }
 

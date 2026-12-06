@@ -190,6 +190,36 @@ unsafe impl Sync for JudgeLine {}
 unsafe impl Send for JudgeLine {}
 
 impl JudgeLine {
+    /// 沿时间轴翻转整条判定线与它的所有按键（`total` 是镜像轴的两倍）。
+    pub fn reverse(&mut self, total: f64) {
+        self.object.reverse(total);
+        self.color.reverse(total);
+        self.height.reverse(total);
+        self.incline.reverse(total);
+        self.ctrl_obj.get_mut().reverse(total);
+        for note in &mut self.notes {
+            note.reverse(total);
+        }
+        // 按键的排序键里带着 `translation.y` 的**当前值**（见 [`JudgeLineCache::new`]），
+        // 动画翻过之后这个值也变了，所以整张表重建，不能只 `reset`。
+        self.cache = JudgeLineCache::new(&mut self.notes);
+    }
+
+    /// 这条判定线（含按键）最晚的一个时间点，倒放选址用。
+    pub fn max_time(&self) -> f64 {
+        let mut max = self
+            .object
+            .max_time()
+            .max(self.color.max_time())
+            .max(self.height.max_time())
+            .max(self.incline.max_time())
+            .max(self.ctrl_obj.borrow().max_time());
+        for note in &self.notes {
+            max = max.max(note.max_time());
+        }
+        max
+    }
+
     pub fn update(&mut self, res: &mut Resource, tr: Matrix, bpm_list: &mut BpmList, index: usize) {
         // self.object.set_time(res.time); // this is done by chart, chart has to calculate transform for us
         let rot = self.object.rotation.now();

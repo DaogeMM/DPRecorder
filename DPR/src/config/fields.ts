@@ -151,7 +151,8 @@ const AUDIO = {
     tip: 'channel-gain-tip', widget: 'number', uiValue: 'number', range: '≥ 0' },
   separateTracks: { widget: 'checkbox' },
   stereoHit: { widget: 'checkbox' },
-  limitThreshold: { widget: 'slider', range: '≥ 0' },
+  // 限幅阈值就是 ffmpeg `alimiter` 的 `limit`，量程到 1 为止（1 = 不压缩）。
+  limitThreshold: { widget: 'slider', range: '0~1' },
 } satisfies Partial<FieldTable>;
 
 /* ============================= 材质包 ============================= */
@@ -223,6 +224,10 @@ const RENDER_ITEM = {
     enabled: (ui) => ui.particle, widget: 'number', unit: '倍', range: '> 0' },
   hitFxAlpha: {
     enabled: (ui) => ui.particle, widget: 'number', range: '0~1' },
+  hitFxAlphaTap: { widget: 'number', range: '0~1' },
+  hitFxAlphaDrag: { widget: 'number', range: '0~1' },
+  hitFxAlphaHold: { widget: 'number', range: '0~1' },
+  hitFxAlphaFlick: { widget: 'number', range: '0~1' },
   hitFxColorTap: { widget: 'textarea', format: '#RRGGBB' },
   hitFxColorDrag: { widget: 'textarea', format: '#RRGGBB' },
   hitFxColorHold: { widget: 'textarea', format: '#RRGGBB' },
@@ -247,8 +252,13 @@ const CHART = {
   effectChartInput: { widget: 'checkbox' },
   noteScale: { widget: 'number', unit: '倍', uiValue: 'number', range: '≥ 0' },
   noteAlpha: { widget: 'number', range: '0~1' },
+  tapAlpha: { widget: 'number', range: '0~1' },
+  holdAlpha: { widget: 'number', range: '0~1' },
+  flickAlpha: { widget: 'number', range: '0~1' },
+  dragAlpha: { widget: 'number', range: '0~1' },
   holdBodyAlpha: { widget: 'number', range: '0~1' },
   holdWidthScale: { widget: 'number', unit: '倍', range: '> 0' },
+  noteSplitStretch: { widget: 'checkbox' },
   // 「正弦轨迹」：一行齿轮（开关 + A / ω / φ / 整体绝对值），控件写在 ConfigView 的 `sec-more-chart` 里
   noteBounce: { widget: 'checkbox' },
   noteBounceAmplitude: { widget: 'number', unit: '半屏', range: '0~1' },
@@ -259,6 +269,8 @@ const CHART = {
   stutterSpeed: { widget: 'checkbox' },
   stutterSpeedInterval: { widget: 'number', unit: '秒', range: '> 0' },
   stutterSpeedFreeze: { widget: 'number', range: '0~1' },
+  // 「谱面倒放」：整张谱面与音乐都从结尾往开头放，只改时间先后、不改落点（控件写在谱面-测试里）
+  reverse: { widget: 'checkbox' },
   speed: { widget: 'combobox', unit: '倍' },
   fadeAbove: { widget: 'number', unit: '秒', range: '≥ 0' },
   fadeBelow: { widget: 'number', unit: '秒', range: '≥ 0' },

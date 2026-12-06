@@ -231,6 +231,7 @@ async function loadCharts(files: string[]) {
         id: nextChartId(),
         path: path,
         isSelect: true,
+        selectSeq: nextSelectSeq(),
         taskId: null,
         output: '',
         status: { type: 'null' },
@@ -350,7 +351,7 @@ async function postRender(chart: RenderChart) {
     toastError(e);
     return false;
   }
-  if (disSelectStartRender.value) chart.isSelect = false;
+  if (disSelectStartRender.value) markUnselect(chart);
   return true;
 }
 
@@ -483,14 +484,35 @@ async function checkInfo(chart: RenderChart) {
 
 function selectAll() {
   filteredCharts.value.forEach(chart => {
-    chart.isSelect = true
+    markSelect(chart)
   })
 }
 
 function selectInvert() {
   filteredCharts.value.forEach(chart => {
-    chart.isSelect = !chart.isSelect
+    toggleSelect(chart)
   })
+}
+
+/** 下一个勾选序号：比列表里现有的最大序号再大 1，重开程序后接着往后数，不会和旧序号撞上。 */
+function nextSelectSeq() {
+  return charts.value.reduce((max, chart) => Math.max(max, chart.selectSeq ?? 0), 0) + 1;
+}
+
+/** 勾上并记下顺序：谱面融合要拿最后勾的那张当基谱（音乐、曲绘、曲名）。 */
+function markSelect(chart: RenderChart) {
+  chart.isSelect = true;
+  chart.selectSeq = nextSelectSeq();
+}
+
+function markUnselect(chart: RenderChart) {
+  chart.isSelect = false;
+  chart.selectSeq = undefined;
+}
+
+function toggleSelect(chart: RenderChart) {
+  if (chart.isSelect) markUnselect(chart);
+  else markSelect(chart);
 }
 
 const configView = ref<typeof ConfigView>();
@@ -682,7 +704,7 @@ onUnmounted(() => {
             class="batch-item__check"
             :class="{ 'batch-item__check--on': item.isSelect, 'batch-item__check--pinned': expandAll }"
             @mousedown.prevent
-            @click.stop="item.isSelect = !item.isSelect"
+            @click.stop="toggleSelect(item)"
           >
             <v-checkbox-btn :model-value="item.isSelect" density="compact" :ripple="false"></v-checkbox-btn>
           </span>
@@ -698,7 +720,7 @@ onUnmounted(() => {
                 class="batch-item__check batch-item__check--inline"
                 :class="{ 'batch-item__check--on': item.isSelect }"
                 @mousedown.prevent
-                @click.stop="item.isSelect = !item.isSelect"
+                @click.stop="toggleSelect(item)"
               >
                 <v-checkbox-btn :model-value="item.isSelect" density="compact" :ripple="false"></v-checkbox-btn>
               </span>

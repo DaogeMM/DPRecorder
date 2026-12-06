@@ -62,10 +62,20 @@ export const PARTS: Part[] = [
       { name: 'noise-player', icon: 'mdi-movie-open-star-outline' },
       { name: 'malody-import', icon: 'mdi-file-import-outline' },
       { name: 'berry-import', icon: 'mdi-file-import-outline' },
+      { name: 'pjsk-import', icon: 'mdi-file-import-outline' },
     ],
     // 设置页与 DPR 共用同一份（标题随部分变），所以这里也要写上，
     // 不然在 DPE 里点设置就会被当成 DPR 的路由、切换器跟着弹回 DPR。
-    routes: ['chart-edit', 'chart-mod', 'score-calc', 'noise-player', 'malody-import', 'berry-import', 'settings'],
+    routes: [
+      'chart-edit',
+      'chart-mod',
+      'score-calc',
+      'noise-player',
+      'malody-import',
+      'berry-import',
+      'pjsk-import',
+      'settings',
+    ],
   },
 ];
 

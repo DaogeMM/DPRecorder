@@ -66,6 +66,8 @@ type PlayerHandle = {
   setVolume?: (volume: { music?: number; sfx?: number }) => void;
   /** 换一份谱面原地重载；旧产物里没有这一项（`softReload` 会退回整页重开）。 */
   reload?: (files: Record<string, Uint8Array>) => void;
+  /** 换谱面自带的配置（要接着调 `reload` 才落地）；旧产物里没有这一项。 */
+  setChartConfig?: (json: string | null) => void;
 };
 
 function player(): PlayerHandle | null {
@@ -291,6 +293,27 @@ async function buildFiles(): Promise<BuiltFiles | null> {
 }
 
 /**
+ * 谱面自带的强制配置：谱面包根上的 `config.toml`（「谱面修改」把隐藏按键这类改动写在这里，
+ * 渲染页导入谱面时会把它们合进工作配置）。
+ *
+ * 预览跑的是引擎本身，它不认这个文件，所以由后端读出来、转成引擎口径的差值，再挂到
+ * `__dprwPendingChartConfig` 上交给播放页。没有这个文件时返回 `null`。
+ */
+async function readChartConfigPatch(): Promise<string | null> {
+  if (!props.chartPath) return null;
+  try {
+    const patch = await invoke<Record<string, unknown>>('read_chart_config_engine', {
+      path: props.chartPath,
+    });
+    const text = JSON.stringify(patch ?? {});
+    return text === '{}' ? null : text;
+  } catch {
+    // 谱面配置坏了不该让预览黑屏：照没配置处理，渲染页那边会提示。
+    return null;
+  }
+}
+
+/**
  * 装配播放页：换轨道、第一次进来、播放页不可重载时才走这条（会整页重开）。
  *
  * 换轨道前先把播放头与播放态记下来，新页面就绪之后照原样落回去 —— 默认是停着，
@@ -317,6 +340,10 @@ async function preparePlayer() {
     }
     (window as unknown as { __dprwPendingChart?: Record<string, Uint8Array> }).__dprwPendingChart =
       built.files;
+    // 谱面自带的 `config.toml` 也一起交过去：播放页在建场景之前读它，谱面侧那几项
+    // （谱面修改、判定线样式、按键外观）才有机会落地。
+    (window as unknown as { __dprwPendingChartConfig?: string | null }).__dprwPendingChartConfig =
+      await readChartConfigPatch();
     trackDuration.value = await probeDuration(built.musicBytes);
     // `mute=1`：预览区只当画面用，播放页那条 BGM 桥不该出声（也不该被自动播放拦住）。
     // `paused=1`：打开就停在 0 秒。`r` 是每次装配的时间戳，点「重新载入」也会真的重载一次播放页。
@@ -348,6 +375,9 @@ async function softReload() {
       return;
     }
     trackDuration.value = await probeDuration(built.musicBytes);
+    // 谱面自带的配置可能跟着变了（同一个路径重新生成过），先交过去再让引擎重新解析谱面：
+    // 谱面修改是解析时落地的，只换配置不重载不会生效。
+    handle.setChartConfig?.(await readChartConfigPatch());
     handle.reload(built.files);
     loadedSignature = signatureNow();
   } catch (err) {

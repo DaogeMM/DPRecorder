@@ -99,6 +99,8 @@ mods-flip-x = X 轴反转
 mods-flip-x-sub = 在 X 轴上反转谱面
 mods-fade-out = 下隐
 mods-fade-out-sub = 音符在靠近判定线时会隐藏
+mods-strict-judge = 严判（课题模式）
+mods-strict-judge-sub = 时间范围收成 0.04 / 0.09 / 0.14 秒，再加半个帧时间
 mods-full-screen-judge = 全屏判定
 
 rate-failed = 评分失败
@@ -123,3 +125,4 @@ stabilize-approved = 已通过
 stabilize-approved-passed = 已通过，谱面已 stable
 stabilize-denied = 已拒绝
 stabilize-denied-passed = 已拒绝，谱面已打回
+upload-downloaded = 已下载的谱面无法上传

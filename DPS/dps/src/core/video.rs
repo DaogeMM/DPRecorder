@@ -115,6 +115,23 @@ impl Video {
         &self.video_file
     }
 
+    /// 「谱面倒放」：把出现时刻与淡入淡出翻到 `total - t`。
+    ///
+    /// 画面本身倒不过来（解码器只会往前往后逐帧走），所以只镜像它出现在哪一段：
+    /// 倒放视频里这段画面仍按正序播，位置和透明度与谱面其余部分对齐。
+    pub fn reverse(&mut self, total: f64) {
+        self.start_time = total - self.start_time - self.duration;
+        self.alpha.reverse(total);
+        self.dim.reverse(total);
+    }
+
+    /// 这段视频最晚的出场时刻，倒放选址用。
+    pub fn max_time(&self) -> f64 {
+        (self.start_time + self.duration)
+            .max(self.alpha.max_time())
+            .max(self.dim.max_time())
+    }
+
     pub fn update(&mut self, t: f64) -> Result<()> {
         if !(0f64..self.duration).contains(&(t - self.start_time)) {
             return Ok(());

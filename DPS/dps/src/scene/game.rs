@@ -651,6 +651,16 @@ impl GameScene {
 
         let offset = chart.offset + info_offset + res.config.offset;
 
+        // 「谱面倒放」：把整张谱面沿时间轴翻过来，之后照常正向播放（见 `Chart::reverse`）。
+        // 镜像轴默认落在半个音乐长度处：`A = L / 2 - offset` 时，翻过的按键正好落在倒过来的
+        // 音乐里原来那一下按键音上。谱面里可能有写到音乐结束之后的按键（长条尾端尤其常见），
+        // 轴要再往后让到 `max_time / 2`，否则它们翻过来是负时间、整颗消失。
+        // 渲染器为了先拿到翻过的按键（离线打击音轨按它铺）已经翻过一遍，由 `chart.reversed` 挡掉。
+        if res.config.reverse && !chart.reversed {
+            let axis = (res.music.length() / 2. - offset).max(chart.max_time() / 2.);
+            chart.reverse(axis.max(0.));
+        }
+
         // 按键（长条尾端尤其常见）可以写到音乐结束之后，而 `Resource::new` 的 `track_length` 封顶在
         // 音乐长度：照它收尾会在按键还没结束时切进结算，预览 / 录制的后半截按键直接看不到。
         // 出现这种按键时把这一局的结束时刻补到最后一个按键之后 `NOTE_TAIL_PAD` 秒。
@@ -1266,6 +1276,8 @@ impl GameScene {
         // 分数与准确率：右上角右对齐。罗马/中文数字开关沿用，其余直接显示数值，不补前导零。
         if res.config.render_ui_score {
             let value = (judge.score() / 1_000_000. * res.info.score_total as f64).round() as u32;
+            // 「谱面倒放」：分数改成扣分 —— 从满分开始往下扣，全 Perfect 就一路扣到 0。
+            let value = if res.config.reverse { res.info.score_total.saturating_sub(value) } else { value };
             let score = if res.config.roman {
                 Self::int_to_roman(value)
             } else if res.config.chinese {
@@ -1358,6 +1370,8 @@ impl GameScene {
             let offset = self.chart.offset + self.info_offset + res.config.offset;
             let range = self.exercise_range.start..self.exercise_range.end;
             let progress = ((res.time - range.start + offset) / (range.end - range.start)).clamp(0., 1.) as f32;
+            // 「谱面倒放」：进度条倒着走
+            let progress = if res.config.reverse { 1. - progress } else { progress };
             Self::draw_milthm_ui(ui, &self.chart, &self.judge, res, p, c.a, progress);
             return Ok(());
         }
@@ -1366,6 +1380,8 @@ impl GameScene {
             Some(score) => score,
             None => (self.judge.score() / 1_000_000. * res.info.score_total as f64).round() as u32,
         };
+        // 「谱面倒放」：分数改成扣分 —— 从满分开始往下扣，全 Perfect 就一路扣到 0。
+        let score_value = if res.config.reverse { res.info.score_total.saturating_sub(score_value) } else { score_value };
         let score = if res.config.roman {
             Self::int_to_roman(score_value)
         } else if res.config.chinese {
@@ -1628,7 +1644,13 @@ impl GameScene {
             Some(it) => aspect_ratio * 2. * it.bar,
             None => {
                 let dest = (res.time - self.exercise_range.start + offset) / (self.exercise_range.end - self.exercise_range.start);
-                (aspect_ratio * 2. * dest as f32).max(0.).min(aspect_ratio * 2.)
+                let dest = (aspect_ratio * 2. * dest as f32).max(0.).min(aspect_ratio * 2.);
+                // 「谱面倒放」：进度条倒着走 —— 从右往左退，和倒放的谱面同一个方向。
+                if res.config.reverse {
+                    aspect_ratio * 2. - dest
+                } else {
+                    dest
+                }
             }
         };
         // 同上：模式下的进度条是演出的一部分，关掉也照画

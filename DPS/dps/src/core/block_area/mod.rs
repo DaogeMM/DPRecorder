@@ -443,6 +443,31 @@ impl BlockArea {
         }
     }
 
+    /// 「谱面倒放」：时间窗与几条事件轨道一起沿时间轴翻过来 —— 出现 / 消失、启用 / 停用成对
+    /// 对调，事件时刻取 `total - time` 后重新按升序排好（消费侧假定事件有序）。
+    pub fn reverse(&mut self, total: f64) {
+        let (appear, enable, disable, disappear) = (
+            self.appear_time,
+            self.enable_time,
+            self.disable_time,
+            self.disappear_time,
+        );
+        self.appear_time = total - disappear;
+        self.enable_time = total - disable;
+        self.disable_time = total - enable;
+        self.disappear_time = total - appear;
+        for events in [
+            &mut self.rotate_events,
+            &mut self.move_events,
+            &mut self.scale_events,
+        ] {
+            for event in events.iter_mut() {
+                event.time = total - event.time;
+            }
+            events.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+        }
+    }
+
     /// 这块噪域在 `t` 时刻该不该按**已生效**（实心那一趟）画。
     ///
     /// 平时就是 `enable..disable` 那一段；`swap`（「激活性对调」）把两段画法互换：

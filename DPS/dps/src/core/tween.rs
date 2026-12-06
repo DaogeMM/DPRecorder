@@ -315,6 +315,23 @@ impl IntegralStaticTween {
     }
 }
 
+/// 把缓动左右翻过来：`g(x) = 1 - f(1 - x)`。
+///
+/// 「谱面倒放」把一段动画的关键帧倒序排、时间轴翻过来之后，两帧之间的缓动也要翻：
+/// 原来 `f` 描述的是「早早加速、慢慢收尾」，倒着放就得从收尾那一端起步，
+/// 否则整段动画的速度曲线会跟着反向，看起来像换了种缓动。
+pub struct ReversedTween(pub Rc<dyn TweenFunction>);
+
+impl TweenFunction for ReversedTween {
+    fn y(&self, x: f32) -> f32 {
+        1. - self.0.y(1. - x)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
 // TODO assuming monotone, but actually they're not (e.g. Back tween)
 pub struct ClampedTween(pub TweenId, pub Range<f32>, pub Range<f32>);
 impl TweenFunction for ClampedTween {

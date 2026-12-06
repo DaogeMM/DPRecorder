@@ -1453,7 +1453,6 @@ dependencies = [
  "sha2",
  "subtle",
  "symphonia",
- "sys-locale",
  "tempfile",
  "tokio",
  "toml 0.7.8",

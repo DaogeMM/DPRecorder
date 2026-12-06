@@ -26,7 +26,7 @@ item-anti-aliasing-sub = 开启多重采样，让画面边缘更平滑
 item-low-resolution = 低分辨率模式
 item-low-resolution-sub = 降低渲染分辨率以提升性能
 item-insecure = 不安全模式
-item-insecure-sub = 当无法使用在线功能时可尝试该功能。这会使得你的连接不安全！
+item-insecure-sub = 在线功能不可用时尝试；连接将不再安全
 
 item-adjust = 自动对齐时间
 item-adjust-sub = 自动调整延迟以同步音乐和谱面
@@ -41,9 +41,9 @@ item-bgm-sub = 主界面的背景音乐音量
 item-cali = 调整延迟
 item-cali-sub = 手动调整判定与音乐之间的偏移
 item-exclusive-audio = 独占音频
-item-exclusive-audio-sub = 尝试独占输出设备，可以降低音频延时，但会导致声音无法被录制
+item-exclusive-audio-sub = 独占输出设备，降低音频延迟，但声音无法被录制
 item-audio-compatibility = 音频兼容模式
-item-audio-compatibility-sub = 使用兼容的方式输出音频，解决部分设备没有声音的问题
+item-audio-compatibility-sub = 兼容方式输出音频，解决部分设备无声
 
 item-show-acc = 显示实时准度
 item-show-acc-sub = 在游玩界面显示实时准确率
@@ -52,11 +52,11 @@ item-dc-pause-sub = 双击屏幕暂停游戏
 item-dhint = 双押提示
 item-dhint-sub = 同时触线的音符将会被高亮
 item-aggressive-chart = 谱面激进优化
-item-aggressive-chart-sub = 采用激进的优化策略，提升性能但可能导致部分谱面显示出错
+item-aggressive-chart-sub = 激进优化，性能更好，部分谱面可能显示异常
 item-aggressive-note = 音符激进优化
-item-aggressive-note-sub = 采用激进的优化策略，提升性能但可能导致部分音符消失
+item-aggressive-note-sub = 激进优化，性能更好，部分音符可能消失
 item-aggressive-particle = 粒子激进优化
-item-aggressive-particle-sub = 采用激进的优化策略，提升性能但可能导致部分粒子消失
+item-aggressive-particle-sub = 激进优化，性能更好，部分粒子可能消失
 item-speed = 速度
 item-speed-sub = 谱面的下落速度
 item-note-size = 音符大小
@@ -91,7 +91,7 @@ item-chinese-sub = 判定文字使用中文显示
 item-rotation-mode = 旋转模式
 item-rotation-mode-sub = 画面随设备方向旋转
 item-rotation-flat-mode = 旋转模式 - 平放
-item-rotation-flat-mode-sub = 此模式会根据开始游戏时的方向来矫正方向。如果方向错误，可在暂停游戏页重置方位
+item-rotation-flat-mode-sub = 按开始游戏时的方向校正；方向不对可在暂停页重置
 item-shake-play-mode = 摇一摇模式
 item-shake-play-mode-sub = 摇晃设备来触发判定
 
@@ -114,3 +114,8 @@ about-content =
   Phire v{ $version }
 
   Phire 是一款玩法基于 Phigros 的非商业社区音乐游戏，使用 Rust 开发。
+item-chart-debug = 谱面调试
+item-chart-debug-sub = 显示判定线编号和朝向
+item-opt = 激进优化
+item-opt-sub = 采用激进的优化策略，提升性能但可能导致部分谱面显示出错
+item-health-mode-sub = 经典 | 连击回复 | 速度制

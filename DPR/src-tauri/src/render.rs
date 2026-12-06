@@ -177,10 +177,21 @@ pub struct RenderConfig {
     pub note_scale: f32,
     /// 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见。
     pub note_alpha: f32,
+    /// TAP 不透明度：只压暗 TAP 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样。
+    pub tap_alpha: f32,
+    /// HOLD 不透明度：只压暗 HOLD 的头尾与条身（条身还要再乘「长按条透明度」）。1 = 原样。
+    pub hold_alpha: f32,
+    /// FLICK 不透明度：只压暗 FLICK 的贴图。1 = 原样，0 = 完全看不见。
+    pub flick_alpha: f32,
+    /// DRAG 不透明度：只压暗 DRAG 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样。
+    pub drag_alpha: f32,
     /// 长按条本体不透明度：只压暗条身，头尾端帽保持原样；曲线 / 扫线 / 旋转式长条整条一起变。
     pub hold_body_alpha: f32,
     /// 长按条宽度倍率：整条（条身、头尾与噪域方块）一起加宽。1 = 原样。
     pub hold_width_scale: f32,
+    /// 拉伸按键优化：按键被横向拉伸时把贴图拆成固定片与拉伸片画，端帽与 FLICK 图标保持原比例。
+    /// 只在真的存在横向拉伸时生效；「长按条宽度」不算拉伸。
+    pub note_split_stretch: bool,
     //pub offset: f32,
     pub particle: bool,
     pub particle_square: bool,
@@ -192,15 +203,23 @@ pub struct RenderConfig {
     pub hit_fx_follow_rotation: bool,
     /// 打击特效大小倍率：叠在资源包与「Rr」的值之上。1 = 原样。
     pub hit_fx_scale: f32,
-    /// 打击特效不透明度：乘在打击特效颜色的 alpha 上。1 = 原样，0 = 完全看不见。
+    /// 打击特效不透明度：乘在打击特效染色的 alpha 上。1 = 原样，0 = 完全看不见。
     pub hit_fx_alpha: f32,
-    /// 打击特效颜色 · TAP（`#RRGGBB`，留空 = 跟随资源包 / 「打击特效染色」）
+    /// 打击特效不透明度 · TAP：只压暗 TAP 的打击特效，其余键型不变。1 = 原样。
+    pub hit_fx_alpha_tap: f32,
+    /// 打击特效不透明度 · DRAG（1 = 原样）
+    pub hit_fx_alpha_drag: f32,
+    /// 打击特效不透明度 · HOLD（头、尾与持续粒子同一条透明度）
+    pub hit_fx_alpha_hold: f32,
+    /// 打击特效不透明度 · FLICK
+    pub hit_fx_alpha_flick: f32,
+    /// 打击特效染色 · TAP（`#RRGGBB`，留空 = 跟随资源包 / 「打击特效染色」）
     pub hit_fx_color_tap: String,
-    /// 打击特效颜色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」）
+    /// 打击特效染色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」）
     pub hit_fx_color_drag: String,
-    /// 打击特效颜色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」）
+    /// 打击特效染色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」）
     pub hit_fx_color_hold: String,
-    /// 打击特效颜色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」）
+    /// 打击特效染色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」）
     pub hit_fx_color_flick: String,
     /// 「正弦轨迹」：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 `A · sin(ω t + φ)`
     pub note_bounce: bool,
@@ -218,6 +237,8 @@ pub struct RenderConfig {
     pub stutter_speed_interval: f32,
     /// 「卡顿变速」每周期里冻结的比例（0~0.99）：前 80% 停住，后 20% 冲刺
     pub stutter_speed_freeze: f32,
+    /// 「谱面倒放」：整张谱面与音乐都从结尾往开头放，按键的落点不变（进度条倒转、分数改为扣分）
+    pub reverse: bool,
     pub player_avatar: Option<String>,
     pub player_name: String,
     pub player_rks: f32,
@@ -1050,8 +1071,13 @@ impl Default for RenderConfig {
             fxaa: false,
             note_scale: 1.0,
             note_alpha: 1.0,
+            tap_alpha: 1.0,
+            hold_alpha: 1.0,
+            flick_alpha: 1.0,
+            drag_alpha: 1.0,
             hold_body_alpha: 1.0,
             hold_width_scale: 1.0,
+            note_split_stretch: false,
             particle: true,
             particle_square: true,
             hit_fx_random_flip: false,
@@ -1059,6 +1085,10 @@ impl Default for RenderConfig {
             hit_fx_follow_rotation: false,
             hit_fx_scale: 1.0,
             hit_fx_alpha: 1.0,
+            hit_fx_alpha_tap: 1.0,
+            hit_fx_alpha_drag: 1.0,
+            hit_fx_alpha_hold: 1.0,
+            hit_fx_alpha_flick: 1.0,
             hit_fx_color_tap: "".to_string(),
             hit_fx_color_drag: "".to_string(),
             hit_fx_color_hold: "".to_string(),
@@ -1071,6 +1101,7 @@ impl Default for RenderConfig {
             stutter_speed: false,
             stutter_speed_interval: 0.2,
             stutter_speed_freeze: 0.8,
+            reverse: false,
             player_name: "DaogeMM".to_string(),
             player_rks: 17.0,
             sample_count: 8,
@@ -2078,7 +2109,7 @@ fn baoying_sp_respack_path() -> Option<String> {
 /// 「Rr」演出的固定配置：纯黑背景（关掉曲绘）、关掉随机的方形扩散粒子（只留打击特效本身）、
 /// 皮肤钉在 `appendant.rr` 上、AP 打击特效染成 `#FBA373`。
 ///
-/// 打击特效颜色是「配置里的 `hitcolor` 非空就盖过资源包的 `colorPerfectFx`」，所以这里直接写死，
+/// 打击特效染色是「配置里的 `hitcolor` 非空就盖过资源包的 `colorPerfectFx`」，所以这里直接写死，
 /// 免得用户自己设过的颜色把演出改掉。
 fn apply_rr_chart(config: &mut RenderConfig) {
     apply_rr_look(config);
@@ -2376,6 +2407,18 @@ pub async fn main(cmd: bool) -> Result<()> {
         );
     }
     let offset = chart.offset + info.offset;
+
+    // 「谱面倒放」：把谱面沿时间轴翻过来，之后照常正向播放 —— 速度、按键落点、判定都不变，只是
+    // 时间顺序反了。必须排在 `track_length` 与打击音轨之前：`track_length` 按最后一个按键收尾，
+    // 翻过之后「最后一个按键」也换了位置；音轨则按 `chart` 里按键的 `time` 铺，谱面不先翻，
+    // 画面倒着走、按键音却还在原处响。镜像轴默认取半个音乐长度（`L / 2 - offset`，`offset` 是
+    // 音乐时间相对谱面时间的差），谱面写到音乐结束之后的按键再把轴往后让，免得它们翻成负时间。
+    // `GameScene::new` 看到 `Chart::reversed` 就不会再翻一次。
+    let reverse_axis = prpr_config.reverse.then(|| {
+        let axis = (music_length / 2. - offset).max(chart.max_time() / 2.).max(0.);
+        chart.reverse(axis);
+        axis
+    });
     // 谱面里可能有写到音乐结束之后的按键（长条尾端尤其常见）：成片长度若仍按音乐长度收尾，
     // 这些按键在录像里会被切断。与 `GameScene::new` 共用同一条规则，保证录像的结束时刻与
     // 场景实际收尾一致。按键时刻是谱面时间，实际响在 `time + offset`，先换算到音频时间再比。
@@ -2399,7 +2442,27 @@ pub async fn main(cmd: bool) -> Result<()> {
         sfx_drag.length()
     };
 
-    let music = Array1::from_vec(music.to_vec());
+    // 音乐倒放：按采样帧成对翻转（立体声的两个 f32 是一帧）。翻转等价于绕 `L / 2` 镜像，
+    // 谱面镜像的轴若往后让过（见上），就在开头垫 `Δ = 2A + 2*offset - L` 秒静音补回去 ——
+    // 这样倒过来的按键与倒过来的音乐仍然逐样本对齐。
+    let music = {
+        let mut samples = music.to_vec();
+        if let Some(axis) = reverse_axis {
+            let frames = samples.len() / 2;
+            for i in 0..frames / 2 {
+                let j = frames - 1 - i;
+                samples.swap(2 * i, 2 * j);
+                samples.swap(2 * i + 1, 2 * j + 1);
+            }
+            let pad = ((2. * axis + 2. * offset - music_length) * music_sample_rate as f64).ceil();
+            if pad > 0. {
+                let mut padded = vec![0.; pad as usize * 2];
+                padded.extend_from_slice(&samples);
+                samples = padded;
+            }
+        }
+        Array1::from_vec(samples)
+    };
     let ending_music = Array1::from_vec(ending_music.to_vec());
     let sfx_click = Array1::from_vec(sfx_click.to_vec());
     let sfx_drag = Array1::from_vec(sfx_drag.to_vec());
@@ -2977,9 +3040,11 @@ pub async fn main(cmd: bool) -> Result<()> {
     let mut ffmpeg_audio_filter_sfx = format!("[1:a]volume={}", volume_sfx);
 
     let ffmpeg_audio_filter_sfx_limit = if config.force_limit {
+        // `alimiter` 的 `limit` 只收 0.0625 ~ 1（界面按 0~1 卡着），
+        // 老预设 / 谱面 config.toml 里留下的越界值在这里收一下，别让整趟渲染挂掉。
         format!(
             ",alimiter=limit={}:level=false:attack=0.1:release=1",
-            config.limit_threshold
+            config.limit_threshold.clamp(0.0625, 1.0)
         )
     } else {
         String::new()
@@ -3676,9 +3741,10 @@ fn mix_water_sfx(
     }
     chain += "[1:a]";
     if force_limit {
+        // 同上：`alimiter` 的 `limit` 量程 0.0625 ~ 1。
         chain += &format!(
             "alimiter=limit={}:level=false:attack=0.1:release=1",
-            limit_threshold
+            limit_threshold.clamp(0.0625, 1.0)
         );
     } else {
         chain += "anull";

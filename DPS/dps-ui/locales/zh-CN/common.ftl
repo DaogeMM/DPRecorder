@@ -15,3 +15,6 @@ chart-special = 特殊
 chart-unstable = 未上架
 
 list-empty = 空空如也
+aa-period-restrict = 当前时段未成年人无法游玩
+aa-duration-limit = 已达到游戏时长上限
+aa-must-aa = 需要进行实名认证

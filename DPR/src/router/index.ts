@@ -12,6 +12,7 @@ import SettingsView from '../SettingsView.vue';
 import VideoNoiseView from '../VideoNoiseView.vue';
 import MalodyImportView from '../MalodyImportView.vue';
 import BerryImportView from '../BerryImportView.vue';
+import PjskImportView from '../PjskImportView.vue';
 
 import { useOnLoaded } from '../App.vue';
 import { beginPageLoad } from '../pageLoad';
@@ -35,6 +36,7 @@ const router = createRouter({
     { path: '/noise', name: 'noise-player', component: VideoNoiseView },
     { path: '/malody', name: 'malody-import', component: MalodyImportView },
     { path: '/berry', name: 'berry-import', component: BerryImportView },
+    { path: '/pjsk', name: 'pjsk-import', component: PjskImportView },
     { path: '/settings', name: 'settings', component: SettingsView },
   ],
   scrollBehavior(_to, from, savedPosition) {

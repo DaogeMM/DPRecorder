@@ -82,6 +82,8 @@ pub struct Chart {
     /// 「卡顿变速」是否已经落到这份谱面上：与 `chart_mods_applied` 同理，渲染器先改一遍、
     /// `GameScene` 再按同一份配置调一次时不能把曲线叠两层。
     stutter_speed_applied: bool,
+    /// 「谱面倒放」是否已经翻过（同一份谱面只翻一次，见 [`Self::reverse`]）。
+    pub reversed: bool,
     /// 「分数策略」：谱面包根上的 `strategy.json`（Editor 的分数计算器写进去的）。
     ///
     /// AUTOPLAY 判定时按它把点名的按键打成 Good / Bad / Miss（见 `crate::score`）；
@@ -160,6 +162,7 @@ impl Chart {
             trs,
             chart_mods_applied: false,
             stutter_speed_applied: false,
+            reversed: false,
             score_strategy: None,
         }
     }
@@ -257,6 +260,55 @@ impl Chart {
         self.stutter_speed_applied = true;
         super::stutter_speed::apply(&mut self.lines, interval, freeze, track_end);
         super::chart_mod::finish(&mut self.lines);
+    }
+
+    /// 「谱面倒放」：把整张谱面沿时间轴翻过来，`t' = axis * 2 - t`，之后照常正向播放。
+    ///
+    /// 按键的判定时刻、长按两端、判定线 / 按键的全部动画、噪域与特效的生效区间、视频的出场时刻
+    /// 都跟着镜像；按键的落点（判定线）不变 —— 倒着放的是「什么时候判」，不是「判在哪」。
+    /// 音乐要按同一个镜像轴倒过来（渲染器负责），`axis` 里的 `- offset` 就是为了让两边逐样本对齐：
+    /// 按键音在 `t + offset` 响，倒过来的音乐在 `2 * axis + 2 * offset - t` 处才是原来那段。
+    ///
+    /// 同一份谱面只翻一次：渲染器为了先拿到翻过的按键（离线打击音轨按它铺）会提前翻一遍，
+    /// `GameScene` 之后按同一份配置再调时不重复翻。
+    pub fn reverse(&mut self, axis: f64) {
+        if self.reversed {
+            return;
+        }
+        self.reversed = true;
+        let total = axis * 2.;
+        for line in &mut self.lines {
+            line.reverse(total);
+        }
+        for effect in self.extra.effects.iter_mut().chain(self.extra.global_effects.iter_mut()) {
+            effect.reverse(total);
+        }
+        for (video, _) in self.extra.videos.iter_mut() {
+            video.reverse(total);
+        }
+        for area in &mut self.block_areas {
+            area.reverse(total);
+        }
+    }
+
+    /// 谱面里最晚的一个时间点（按键、动画关键帧、特效区间、视频出场），倒放选址用。
+    ///
+    /// 镜像轴要压在它后面，否则「写到音乐结束之后的按键」翻过来会变成负时间、整颗消失。
+    pub fn max_time(&self) -> f64 {
+        let mut max = 0.0f64;
+        for line in &self.lines {
+            max = max.max(line.max_time());
+        }
+        for effect in self.extra.effects.iter().chain(self.extra.global_effects.iter()) {
+            max = max.max(effect.max_time());
+        }
+        for (video, _) in &self.extra.videos {
+            max = max.max(video.max_time());
+        }
+        for area in &self.block_areas {
+            max = max.max(area.disappear_time);
+        }
+        max
     }
 
     /// 谱面里最后一个按键结束的时刻：长条取尾端，其余取判定时刻；没有按键时为 `0`。

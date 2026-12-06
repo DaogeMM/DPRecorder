@@ -13,26 +13,12 @@ use std::{
         Mutex,
     },
 };
-use sys_locale::get_locale;
 use tracing::warn;
 
-pub static LANGS: [&str; 11] = [
-    "en-US", "fr-FR", "id-ID", "ja-JP", "ko-KR", "pl-PL", "ru-RU", "th-TH", "vi-VN", "zh-CN", "zh-TW",
-]; // this should be consistent with the macro below (create_bundles)
-pub static LANG_NAMES: [&str; 11] = [
-    "English",
-    "Français",
-    "Bahasa Indonesia",
-    "日本語",
-    "한국어",
-    "Polski",
-    "Русский",
-    "แบบไทย",
-    "Tiếng Việt",
-    "简体中文",
-    "繁體中文",
-]; // this should be consistent with the macro below (create_bundles)
-pub static LANG_IDENTS: Lazy<[LanguageIdentifier; 11]> = Lazy::new(|| LANGS.map(|lang| lang.parse().unwrap()));
+/// 界面文案只保留简体中文，`locales/` 下也只有 zh-CN 这一套 ftl。
+pub static LANGS: [&str; 1] = ["zh-CN"];
+pub static LANG_NAMES: [&str; 1] = ["简体中文"];
+pub static LANG_IDENTS: Lazy<[LanguageIdentifier; 1]> = Lazy::new(|| LANGS.map(|lang| lang.parse().unwrap()));
 
 #[macro_export]
 macro_rules! create_bundle {
@@ -54,18 +40,7 @@ macro_rules! create_bundle {
 #[macro_export]
 macro_rules! create_bundles {
     ($file:literal) => {{
-        let mut bundles = Vec::new();
-        bundles.push($crate::create_bundle!("en-US", $file));
-        bundles.push($crate::create_bundle!("fr-FR", $file));
-        bundles.push($crate::create_bundle!("id-ID", $file));
-        bundles.push($crate::create_bundle!("ja-JP", $file));
-        bundles.push($crate::create_bundle!("ko-KR", $file));
-        bundles.push($crate::create_bundle!("pl-PL", $file));
-        bundles.push($crate::create_bundle!("ru-RU", $file));
-        bundles.push($crate::create_bundle!("th-TH", $file));
-        bundles.push($crate::create_bundle!("vi-VN", $file));
-        bundles.push($crate::create_bundle!("zh-CN", $file));
-        bundles.push($crate::create_bundle!("zh-TW", $file));
+        let bundles = vec![$crate::create_bundle!("zh-CN", $file)];
         bundles
     }};
 }
@@ -84,39 +59,21 @@ impl Default for L10nGlobal {
 impl L10nGlobal {
     pub fn new() -> Self {
         let mut lang_map = HashMap::new();
-        let mut order = Vec::new();
-        let locale_lang = get_locale().unwrap_or_else(|| String::from("en-US"));
-        let locale_lang: LanguageIdentifier = locale_lang.parse().unwrap();
         for (id, lang) in LANG_IDENTS.iter().enumerate() {
             lang_map.insert(lang.clone(), id);
-            if *lang == locale_lang {
-                order.push(id);
-            }
         }
-        order.push(*lang_map.get(&langid!("en-US")).unwrap());
         Self {
             lang_map,
-            order: order.into(),
+            order: Mutex::new(vec![0]),
         }
     }
 }
 
 pub static GLOBAL: Lazy<L10nGlobal> = Lazy::new(L10nGlobal::new);
 
-pub fn set_prefered_locale(locale: Option<LanguageIdentifier>) {
-    let mut ids = Vec::new();
-    let map = &GLOBAL.lang_map;
-    if let Some(lang) = locale.and_then(|it| map.get(&it)) {
-        ids.push(*lang);
-    }
-    if let Some(lang) = get_locale()
-        .and_then(|it| it.parse::<LanguageIdentifier>().ok())
-        .and_then(|it| map.get(&it))
-    {
-        ids.push(*lang);
-    }
-    ids.push(*map.get(&langid!("en-US")).unwrap());
-    *GLOBAL.order.lock().unwrap() = ids;
+/// 只有一套文案，任何语言请求都落到 zh-CN。
+pub fn set_prefered_locale(_locale: Option<LanguageIdentifier>) {
+    *GLOBAL.order.lock().unwrap() = vec![0];
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 

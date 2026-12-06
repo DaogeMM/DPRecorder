@@ -1,5 +1,10 @@
-use super::{StaticTween, TweenFunction, TweenId, Tweenable, Vector};
+use super::{ReversedTween, StaticTween, TweenFunction, TweenId, Tweenable, Vector};
 use std::rc::Rc;
+
+/// 把一条缓动换成它的左右镜像（见 [`ReversedTween`]）。
+fn reflect_tween(tween: &Rc<dyn TweenFunction>) -> Rc<dyn TweenFunction> {
+    Rc::new(ReversedTween(Rc::clone(tween)))
+}
 
 #[derive(Clone)]
 pub struct Keyframe<T> {
@@ -131,6 +136,52 @@ impl<T: Tweenable> Anim<T> {
             },
             None => now,
         })
+    }
+
+    /// 沿时间轴翻转：`t' = total - t`，值不动、关键帧倒序。
+    ///
+    /// 两帧之间改用镜像后的缓动（[`ReversedTween`]），否则倒着放时速度曲线也跟着反了。
+    /// 原动画在最后一帧之后一直保持最后一帧的值，翻过来就是「时间 0 到第一个关键帧」这一段，
+    /// 所以在 0 补一帧同样的值，免得开局按缓动外推出别的数。
+    pub fn reverse(&mut self, total: f64) {
+        if let Some(next) = &mut self.next {
+            next.reverse(total);
+        }
+        if self.keyframes.is_empty() {
+            return;
+        }
+        let len = self.keyframes.len();
+        let last = &self.keyframes[len - 1];
+        let mut reversed = Vec::with_capacity(len + 1);
+        if total - last.time > 0. {
+            reversed.push(Keyframe {
+                time: 0.,
+                value: last.value.clone(),
+                tween: reflect_tween(&last.tween),
+            });
+        }
+        for j in 0..len {
+            let i = len - 1 - j;
+            // 反向后「从这条走到下一条」对应原来的「从 i 走到 i-1」，缓动要取原区间起点那条。
+            let tween = reflect_tween(&self.keyframes[i.saturating_sub(1)].tween);
+            reversed.push(Keyframe {
+                time: total - self.keyframes[i].time,
+                value: self.keyframes[i].value.clone(),
+                tween,
+            });
+        }
+        self.keyframes = reversed.into_boxed_slice();
+        self.time = 0.;
+        self.cursor = 0;
+    }
+
+    /// 最后一个关键帧的时刻（含 `next` 链），倒放选址时用来算镜像轴。
+    pub fn max_time(&self) -> f64 {
+        let mut max = self.keyframes.last().map_or(0., |it| it.time);
+        if let Some(next) = &self.next {
+            max = max.max(next.max_time());
+        }
+        max
     }
 
     pub fn map_value(&mut self, mut f: impl FnMut(T) -> T) {

@@ -17,3 +17,4 @@ load-record-failed = 加载游玩记录失败
 last-login = 最近登录：{ $time }
 badge-admin = 管理员
 badge-sponsor = 赞助者
+dleete-req-sent = 账户删除请求已发送

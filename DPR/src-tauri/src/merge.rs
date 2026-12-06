@@ -1,7 +1,8 @@
-//! 「谱面融合」：把同一首歌的几个难度摊成一张谱面。
+//! 「谱面融合」：把几张谱面摊成一张。
 //!
 //! 做法就是「照搬」：判定线（`judgeLineList`）与噪域（`blockAreaList`）按条目接在后面，
 //! 按键在判定线里，跟着一起过来；包里的音乐、曲绘、演出用的 shader 都取自基谱。
+//! 谱面可以是几首不同的歌，基谱取**最后选的那一张**（调用方按勾选顺序传，见 `build_merged`）。
 //! 融合结果只是一次性的东西 —— 落在临时目录里，每次融合前整个清空。
 
 use anyhow::{bail, Context, Result};
@@ -34,9 +35,12 @@ const FILE_TAG: &str = "JOIN";
 /// 再拿这个包改一次时，`dpe_generate_modified` 的 `strip_old_marker` 会把它当旧标识裁掉。
 const MERGE_FILE_TAG: &str = "(谱面融合)";
 
+/// 融合后的谱师：拼出来的谱面不再沿用各张谱面原来的谱师。
+pub(crate) const MERGE_CHARTER: &str = "DPEditor";
+
 /// 融合所选谱面，返回融合结果（一个临时 `.pez`）的绝对路径。
 ///
-/// 「是不是同一首歌」「格式对不对」前端已经先判过一遍（那里的提示能说清是哪两张对不上），
+/// 路径按勾选顺序给（最后一张是基谱），「格式对不对」前端已经先判过一遍，
 /// 这里再兜底判一次。
 #[tauri::command]
 pub async fn merge_charts(paths: Vec<String>) -> Result<String, InvokeError> {
@@ -50,7 +54,7 @@ pub async fn merge_charts(paths: Vec<String>) -> Result<String, InvokeError> {
 
 /// 融合所选谱面，把结果写进 DPE「谱面修改」的输出目录，返回写出的路径。
 ///
-/// 判据与 [`merge_charts`] 完全相同（至少两张、同一首歌、同一格式），区别只在落点与文件名：
+/// 判据与 [`merge_charts`] 完全相同（至少两张、同一格式），区别只在落点与文件名：
 /// 批量页要的是能立刻渲染的临时包，谱面修改页要的是留在「输出」表里、可以反复预览的包。
 #[tauri::command]
 pub async fn dpe_merge_charts(paths: Vec<String>) -> Result<String, InvokeError> {
@@ -77,8 +81,9 @@ async fn merge(paths: &[PathBuf]) -> Result<PathBuf> {
 
 /// 融合的核心：判据 + 拼出来的包内容。
 ///
-/// 两个落点（批量页的临时目录、谱面修改页的输出目录）共用这一段；`scratch` 只在基谱是文件夹
-/// 时用来打临时 zip，两种落点各传自己的目录，互不清对方的产物。
+/// `paths` 按勾选顺序给，**最后一张是基谱**：包里的音乐、曲绘、曲名与谱面文件都取它，
+/// 这样先挑的歌只贡献判定线与按键。两个落点（批量页的临时目录、谱面修改页的输出目录）共用
+/// 这一段；`scratch` 只在基谱是文件夹时用来打临时 zip，两种落点各传自己的目录，互不清对方的产物。
 async fn build_merged(paths: &[PathBuf], scratch: &Path) -> Result<(String, Vec<u8>)> {
     if paths.len() < 2 {
         bail!("融合至少需要两张谱面");
@@ -89,17 +94,17 @@ async fn build_merged(paths: &[PathBuf], scratch: &Path) -> Result<(String, Vec<
         sources.push(Source::load(path).await?);
     }
 
-    let base = &sources[0];
-    for source in &sources[1..] {
+    // 基谱是最后选的那张。不同曲目可以拼，但格式必须一致 —— 谱面文本是按条目照搬的，
+    // rpe 与官方格式的 JSON 结构对不上。
+    let base_index = sources.len() - 1;
+    let base = &sources[base_index];
+    for source in &sources {
         if source.format != base.format {
             bail!("要融合的谱面格式不一致");
         }
-        if !same_song(&base.info, &source.info) {
-            bail!("要融合的谱面不是同一首歌");
-        }
     }
 
-    let merged = merge_json(&sources)?;
+    let merged = merge_json(&sources, base_index)?;
     let info = merged_info(&sources);
 
     let bytes = base_zip_bytes(&base.path, scratch).await?;
@@ -177,6 +182,7 @@ fn sniff_format(text: &str) -> Result<Format> {
 }
 
 /// 「同一首歌」= 曲名与音乐文件都对得上：同一首曲子的几个难度，这两样是一样的。
+/// 谱面融合不再要求这一点（可以拼不同的歌），只有「采音对比」还在用这条判据。
 pub(crate) fn same_song(a: &ChartInfo, b: &ChartInfo) -> bool {
     a.name.trim().eq_ignore_ascii_case(b.name.trim())
         && a.music.trim().eq_ignore_ascii_case(b.music.trim())
@@ -185,14 +191,17 @@ pub(crate) fn same_song(a: &ChartInfo, b: &ChartInfo) -> bool {
 /// 判定线与噪域都按条目照搬。
 ///
 /// 判定线接在基谱的后面而不是插到前面：基谱的判定线索引不变，`extra.json` 里按索引引用
-/// 判定线的演出效果才不会被挪位。噪域是谱面级字段（不在判定线里），原生百分比与 rpe-next
+/// 判定线的演出效果才不会被挪位。基谱是**最后选的那张**（`base_index`），它的判定线排在最前，
+/// 其余谱面按给的顺序接在后面。噪域是谱面级字段（不在判定线里），原生百分比与 rpe-next
 /// 两种条目都原样搬。
-fn merge_json(sources: &[Source]) -> Result<Value> {
+fn merge_json(sources: &[Source], base_index: usize) -> Result<Value> {
     let mut lines = Vec::new();
     let mut areas = Vec::new();
     let mut has_areas = false;
 
-    for source in sources {
+    let order = std::iter::once(base_index).chain((0..sources.len()).filter(|&i| i != base_index));
+    for index in order {
+        let source = &sources[index];
         let value: Value = serde_json::from_str(&source.text).context("chart is not valid json")?;
         let Some(list) = value.get("judgeLineList").and_then(Value::as_array) else {
             bail!("chart has no judgeLineList");
@@ -205,7 +214,7 @@ fn merge_json(sources: &[Source]) -> Result<Value> {
     }
 
     let mut base: Value =
-        serde_json::from_str(&sources[0].text).context("chart is not valid json")?;
+        serde_json::from_str(&sources[base_index].text).context("chart is not valid json")?;
     let object = base.as_object_mut().context("chart is not a json object")?;
     object.insert("judgeLineList".to_string(), Value::Array(lines));
     if has_areas {
@@ -214,16 +223,12 @@ fn merge_json(sources: &[Source]) -> Result<Value> {
     Ok(base)
 }
 
-/// 融合后的谱面信息：曲名照旧、谱师把各难度的拼在一起、难度写 `（谱面融合）`、定数留空。
+/// 融合后的谱面信息：曲名、曲师、曲绘、音乐都照基谱（最后选的那张）、谱师写 [`MERGE_CHARTER`]、
+/// 难度写 `（谱面融合）`、定数留空。
 fn merged_info(sources: &[Source]) -> ChartInfo {
-    let base = &sources[0].info;
-    let mut info = base.clone();
+    let mut info = sources[sources.len() - 1].info.clone();
 
-    let mut charter = String::new();
-    for source in sources {
-        charter.push_str(&format!(" [{}] {}", diff_tag(&source.info), source.info.charter.trim()));
-    }
-    info.charter = charter.trim().to_string();
+    info.charter = MERGE_CHARTER.to_string();
 
     // 难度标识与难度文本都写同一份：界面上的「难度标识」取自 `diff`、「难度文本」取自
     // `difficulty`，只改一处会留下一个 `JOIN`。
@@ -234,19 +239,6 @@ fn merged_info(sources: &[Source]) -> ChartInfo {
     info.difficulty = DIFF_TEXT.to_string();
     info.lvl = 0.;
     info
-}
-
-/// 难度代号：`diff`（`"IN Lv.15.3"` 解析出来的档位）优先，没有就看难度文本的第一个词。
-fn diff_tag(info: &ChartInfo) -> String {
-    let diff = info.diff.trim();
-    if !diff.is_empty() {
-        return diff.to_string();
-    }
-    info.difficulty
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_string()
 }
 
 /// 融合结果放在临时目录里：它只用一次，每次融合前整个清掉，不留历史。

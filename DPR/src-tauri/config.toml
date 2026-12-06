@@ -64,8 +64,13 @@ chartDebugUiBpmTextSize = 0.4
 chartRatio = 1.0
 noteScale = 1.0
 noteAlpha = 1.0            # 按键不透明度：1 = 原样，0 = 看不到；长按条、贴图、文字一起变
+tapAlpha = 1.0             # 按键不透明度 · TAP：只压 TAP 的贴图，1 = 原样
+holdAlpha = 1.0            # 按键不透明度 · HOLD：头、尾与条身一起压，条身再乘 holdBodyAlpha
+flickAlpha = 1.0           # 按键不透明度 · FLICK
+dragAlpha = 1.0            # 按键不透明度 · DRAG（黄键）
 holdBodyAlpha = 1.0        # 长按条本体不透明度：只压暗条身，头尾端帽保持原样
 holdWidthScale = 1.0       # 长按条宽度倍率：整条一起加宽，1 = 原样
+noteSplitStretch = false   # 拉伸按键优化：按键被横向拉伸时，端帽与 FLICK 图标保持原比例
 
 renderLine = true
 renderLineExtra = true
@@ -126,10 +131,14 @@ hitFxRandomFlipChance = 0.5    # 打击特效随机反转的概率 0~1：每颗�
 hitFxFollowRotation = false    # 打击特效跟随按键旋转：开着时贴图跟着按键的判定线旋转角一起转
 hitFxScale = 1.0               # 打击特效大小倍率：叠在资源包与「Rr」的值之上，1 = 原样
 hitFxAlpha = 1.0               # 打击特效不透明度：1 = 原样，0 = 完全看不见
-hitFxColorTap = ""             # 打击特效颜色 · TAP（留空 = 跟随资源包 /「打击特效染色」）
-hitFxColorDrag = ""            # 打击特效颜色 · DRAG
-hitFxColorHold = ""            # 打击特效颜色 · HOLD
-hitFxColorFlick = ""           # 打击特效颜色 · FLICK
+hitFxAlphaTap = 1.0            # 打击特效不透明度 · TAP：只压 TAP 的特效，1 = 原样
+hitFxAlphaHold = 1.0           # 打击特效不透明度 · HOLD：头、尾与持续粒子一起压
+hitFxAlphaFlick = 1.0          # 打击特效不透明度 · FLICK
+hitFxAlphaDrag = 1.0           # 打击特效不透明度 · DRAG
+hitFxColorTap = ""             # 打击特效染色 · TAP（留空 = 跟随资源包 /「打击特效染色」）
+hitFxColorDrag = ""            # 打击特效染色 · DRAG
+hitFxColorHold = ""            # 打击特效染色 · HOLD
+hitFxColorFlick = ""           # 打击特效染色 · FLICK
 noteBounce = false             # 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定）
 noteBounceAmplitude = 0.05     # 正弦轨迹的 A：世界单位，1 = 屏幕半高
 noteBounceOmega = 12.566       # 正弦轨迹的 ω：角频率（rad/s），12.566 ≈ 每秒 2 个周期

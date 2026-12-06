@@ -68,7 +68,7 @@ const {
 } = uiRefs;
 
 /**
- * 「谱面融合」：把勾中的同一首歌的几个难度拼成一张谱面。
+ * 「谱面融合」：把勾中的几张谱面拼成一张，最后勾的那张当基谱（音乐、曲绘、曲名都取它）。
  *
  * 它不是渲染配置里的一项（dps 没有对应的开关，融合发生在生成这一步），所以开关只是本页的
  * 局部状态、不随预设走；但互斥关系照样生效，规则与另外几类一样交给 `config/chartModOrder`。
@@ -206,15 +206,14 @@ async function refreshOutputs() {
 }
 
 /** 预览：谱面包起预览窗口（主程序带 `dpe-preview` 参数），采音对比的文件夹直接用资源管理器打开
- *  ——它里面是两张谱面，选哪张预览得由用户自己挑。 */
+ *  ——它里面是两张谱面，选哪张预览得由用户自己挑。
+ *  预览的渲染配置由后端定成「默认值 + 谱面包自带的 `config.toml`」，与界面上的设置无关。 */
 function openOutput(row: OutputRow) {
   if (row.isDir) {
     invoke('open_dir', { path: row.path }).catch(toastError);
     return;
   }
-  // 把界面上的这份渲染配置一起给过去，预览窗口的画面才跟 DPR 自己的预览一致
-  const config = workingConfig.value?.config ?? DEFAULT_RENDER_CONFIG;
-  invoke('dpe_preview', { path: row.path, config }).catch(toastError);
+  invoke('dpe_preview', { path: row.path }).catch(toastError);
 }
 
 function openOutputDir() {
@@ -362,18 +361,18 @@ function pickedSameSong(picked: RenderChart[]): boolean {
 }
 
 /**
- * 「谱面融合」：判据与批量页的融合一致 —— 至少两张、曲名与音乐文件都对得上。
+ * 「谱面融合」：至少两张，**最后勾的那张当基谱**（音乐、曲绘、曲名、谱面文件都取它），
+ * 先勾只贡献判定线与按键；几张谱面可以是不同的歌。
  *
- * 这几句先在前端判一遍只为能说清是哪两张对不上（后端 `dpe_merge_charts` 还会再判一次）。
+ * 勾选顺序靠 `selectSeq` 认（见 `BatchView`）——列表顺序会被排序与筛选挪动，认不出先后。
+ * 后端 `dpe_merge_charts` 按同一个顺序取最后一张当基谱，格式不一致时才报错。
  */
 async function generateMerged() {
-  const picked = chartList.value.filter((chart) => chart.isSelect);
+  const picked = chartList.value
+    .filter((chart) => chart.isSelect)
+    .sort((a, b) => (a.selectSeq ?? 0) - (b.selectSeq ?? 0));
   if (picked.length < 2) {
     toastError(t('merge-need-two'));
-    return;
-  }
-  if (!pickedSameSong(picked)) {
-    toastError(t('merge-not-same-song'));
     return;
   }
 
@@ -630,8 +629,9 @@ onMounted(async () => {
             <CfgField :label="t('chart-mod-arrange-speed')" :tip="t('chart-mod-arrange-speed-tip')" field="chartModArrangeSpeed"><v-text-field density="compact" hide-details="auto" v-model="chartModArrangeSpeed" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
           </div>
         </PhiSubMenu>
-        <!-- 「谱面融合」：把勾中的同一首歌的几个难度拼成一张谱面（判据与批量页的融合一致：
-             至少两张、曲名与音乐文件都对得上、格式相同），产出照样落在本页的输出表里。
+        <!-- 「谱面融合」：把勾中的几张谱面拼成一张（至少两张、格式相同，可以不是同一首歌），
+             产出照样落在本页的输出表里。**最后勾的那张当基谱**：包里的音乐、曲绘、曲名与谱面文件
+             都取它，先勾的只贡献判定线与按键，谱师一律写 `DPEditor`。
              整张拼一张，所以它和上面几类、下面按键那一类互斥；它不改 dps 的配置，
              没有齿轮、没有序号，也不进 `chartModOrder`。 -->
         <CfgSwitch :label="t('chart-mod-merge')" :tip="t('chart-mod-merge-tip')" v-model="chartModMerge" :default="false" />

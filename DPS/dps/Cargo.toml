@@ -54,7 +54,6 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9.33"
 symphonia = { version = "0.5", features = ["flac", "mp3", "ogg", "vorbis", "wav", "pcm"] }
-sys-locale = "0.3.2"
 tempfile = "3.3.0"
 # 谱面演出动画的默认值放在 assets/chart-animation.toml，运行期读；版本与 DPR 那边保持一致，
 # 免得 lock 里出现两份 toml。

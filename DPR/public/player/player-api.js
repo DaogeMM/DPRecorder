@@ -406,6 +406,22 @@ function setConfig(json) {
   });
 }
 
+/// 换一份**谱面自带**的渲染配置（谱面包里 `config.toml` 那几项）：DPR 已按引擎写法转好、
+/// 只含谱面改过的键。与 `setConfig` 的区别是这些键里有一半只在解析谱面时读一次（谱面修改、
+/// 判定线样式、按键外观），所以这里只记下来，要接着调 `reload()` 才生效。
+function setChartConfig(json) {
+  whenReady(() => {
+    // 网页播放器的 wasm 还是旧产物时没有这项导出，跳过即可。
+    if (typeof dps.wm_set_chart_config !== "function") return;
+    try {
+      const text = json == null ? "" : String(json);
+      dps.wm_set_chart_config(text === "null" ? "" : text);
+    } catch (err) {
+      console.warn("[dprw] 换谱面配置失败:", err);
+    }
+  });
+}
+
 function setRate(rate) {
   const value = Number(rate);
   if (!Number.isFinite(value)) return;
@@ -632,6 +648,7 @@ window.DPRWPlayer = {
   seek,
   setRate,
   setConfig,
+  setChartConfig,
   reload,
   setVolume,
   getVolume,

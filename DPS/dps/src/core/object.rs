@@ -29,6 +29,27 @@ impl Object {
         self.translation.1.set_time(time);
     }
 
+    /// 沿时间轴整体翻转（见 [`Anim::reverse`]），`total` 是镜像轴的两倍。
+    pub fn reverse(&mut self, total: f64) {
+        self.alpha.reverse(total);
+        self.scale.0.reverse(total);
+        self.scale.1.reverse(total);
+        self.rotation.reverse(total);
+        self.translation.0.reverse(total);
+        self.translation.1.reverse(total);
+    }
+
+    /// 几条动画里最晚的一个关键帧时刻，倒放选址用。
+    pub fn max_time(&self) -> f64 {
+        self.alpha
+            .max_time()
+            .max(self.scale.0.max_time())
+            .max(self.scale.1.max_time())
+            .max(self.rotation.max_time())
+            .max(self.translation.0.max_time())
+            .max(self.translation.1.max_time())
+    }
+
     pub fn dead(&self) -> bool {
         self.alpha.dead()
             && self.scale.0.dead()
@@ -96,5 +117,24 @@ impl CtrlObject {
         self.pos.set_time(height);
         self.y.set_time(height);
         self.skew.set_time(height);
+    }
+
+    /// 沿时间轴整体翻转（见 [`Anim::reverse`]），`total` 是镜像轴的两倍。
+    pub fn reverse(&mut self, total: f64) {
+        self.alpha.reverse(total);
+        self.size.reverse(total);
+        self.pos.reverse(total);
+        self.y.reverse(total);
+        self.skew.reverse(total);
+    }
+
+    /// 几条动画里最晚的一个关键帧时刻，倒放选址用。
+    pub fn max_time(&self) -> f64 {
+        self.alpha
+            .max_time()
+            .max(self.size.max_time())
+            .max(self.pos.max_time())
+            .max(self.y.max_time())
+            .max(self.skew.max_time())
     }
 }

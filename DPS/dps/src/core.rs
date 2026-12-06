@@ -72,7 +72,7 @@ pub mod sweep;
 
 mod tween;
 pub use tween::{
-    easing_from, BezierTween, ClampedTween, CurveTween, GeneralIntegralTween, IntegralClampedTween, IntegralStaticTween, SpeedIntegralTween, StaticTween,
+    easing_from, BezierTween, ClampedTween, CurveTween, GeneralIntegralTween, IntegralClampedTween, IntegralStaticTween, ReversedTween, SpeedIntegralTween, StaticTween,
     TweenFunction, TweenId, TweenMajor, TweenMinor, Tweenable, TWEEN_FUNCTIONS,
 };
 

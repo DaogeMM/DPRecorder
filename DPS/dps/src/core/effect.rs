@@ -83,6 +83,8 @@ pub trait Uniform {
     fn uniform_pair(&self) -> (String, UniformType);
     fn set_time(&mut self, t: f64);
     fn apply(&self, material: &Material);
+    /// 「谱面倒放」：把带时间轴的参数镜像到 `total - t`。常量参数不用管，默认什么都不做。
+    fn reverse(&mut self, _total: f64) {}
 }
 
 impl<T: UniformValue> Uniform for (String, T) {
@@ -109,6 +111,10 @@ impl<T: UniformValue + Tweenable> Uniform for (String, Anim<T>) {
     fn apply(&self, material: &Material) {
         material.set_uniform(&self.0, self.1.now());
     }
+
+    fn reverse(&mut self, total: f64) {
+        self.1.reverse(total);
+    }
 }
 
 /// 布尔参数单独实现：GLSL 的 `bool` uniform 在 GL 里按整数上传，
@@ -124,6 +130,10 @@ impl Uniform for (String, Anim<bool>) {
 
     fn apply(&self, material: &Material) {
         material.set_uniform(&self.0, i32::from(self.1.now()));
+    }
+
+    fn reverse(&mut self, total: f64) {
+        self.1.reverse(total);
     }
 }
 
@@ -170,6 +180,28 @@ impl Effect {
 
     pub fn get_rpe_preset(name: &str) -> Option<&'static str> {
         RPE_SHADERS.get(name).copied()
+    }
+
+    /// 「谱面倒放」：生效区间镜像到 `total - end .. total - start`，着色器里带时间轴的参数一起翻。
+    ///
+    /// 区间没有右端点（整段生效的特效，比如内置的 FXAA）就没有时间轴可翻，原样留着。
+    pub fn reverse(&mut self, total: f64) {
+        if !self.time_range.end.is_finite() {
+            return;
+        }
+        self.time_range = (total - self.time_range.end)..(total - self.time_range.start);
+        for uniform in &mut self.uniforms {
+            uniform.reverse(total);
+        }
+    }
+
+    /// 这个特效最晚的生效时刻，倒放选址用；整段生效的特效不参与。
+    pub fn max_time(&self) -> f64 {
+        let mut max = if self.time_range.end.is_finite() { self.time_range.end } else { 0. };
+        if self.time_range.start.is_finite() {
+            max = max.max(self.time_range.start);
+        }
+        max
     }
 
     pub fn new(time_range: Range<f64>, shader: &str, uniforms: Vec<Box<dyn Uniform>>, global: bool) -> Result<Self> {

@@ -209,9 +209,9 @@ provideConfigUi(ui);
 const {
   resolution, endingLength, renderLoading, hires, chartDebugLine, chartDebugLineFields, chartDebugNote, chartDebugNoteFields, chartDebugUi, chartDebugUiAnchorX, chartDebugUiAnchorY, chartDebugUiSize, chartDebugUiAlpha, chartDebugUiNoteCount, chartDebugUiTap, chartDebugUiHold, chartDebugUiFlick, chartDebugUiDrag, chartDebugUiBpm, chartDebugUiBpmColor, chartDebugUiBpmTextOffset, chartDebugUiBpmTextSize, chartRatio, effectChartInput,
   fps, dynamicBitrateControl, bitrate, aggressiveChart, aggressiveNote,
-  aggressiveParticle, challengeColor, challengeRank, noteScale, noteAlpha, holdBodyAlpha, holdWidthScale, particle, particleSquare,
-  hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, hitFxScale, hitFxAlpha, hitFxColorTap, hitFxColorDrag, hitFxColorHold, hitFxColorFlick,
-  noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute,
+  aggressiveParticle, challengeColor, challengeRank, noteScale, noteAlpha, tapAlpha, holdAlpha, flickAlpha, dragAlpha, holdBodyAlpha, holdWidthScale, noteSplitStretch, particle, particleSquare,
+  hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, hitFxScale, hitFxAlpha, hitFxAlphaTap, hitFxAlphaHold, hitFxAlphaFlick, hitFxAlphaDrag, hitFxColorTap, hitFxColorDrag, hitFxColorHold, hitFxColorFlick,
+  noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, reverse,
   stutterSpeed, stutterSpeedInterval, stutterSpeedFreeze,
   playerAvatar, playerName, playerRks, sampleCount, speed, volumeMusic, volumeSfx, musicLeftGain, musicRightGain, sfxLeftGain, sfxRightGain, separateTracks, stereoHit, watermark,
   notecolor, rrHitFxColor, rrHitFxScale, rrHitFxSpeed, hitcolor, linecolor, roman, chinese, combo, difficulty, judgeOffset, forceLimit,
@@ -960,7 +960,7 @@ defineExpose({
         <!-- 全部挤成一行：音乐音量 / 音效音量 / 声道设定（文本框）
              + 音效限幅（文本框）
              + 无损音频 / 响度均衡 / 混音优化 / 强制限幅（勾选框，格式与「渲染项目」一致） -->
-        <div class="cfg-grid"><CfgField :label="t('volume-music')" v-if="!loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField :label="t('volume-music-ratio')" v-if="loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField field="volumeSfx"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeSfx"></v-text-field></CfgField><PhiSubMenu id="sec3-channel" :label="t('channel-settings')" :tip="t('channel-settings-tip')" :model-value="false" no-toggle><div class="cfg-grid"><CfgField field="musicLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicLeftGain"></v-text-field></CfgField><CfgField field="musicRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicRightGain"></v-text-field></CfgField><CfgField field="sfxLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxLeftGain"></v-text-field></CfgField><CfgField field="sfxRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxRightGain"></v-text-field></CfgField><CfgSwitch field="separateTracks" v-model="separateTracks" /><CfgSwitch field="stereoHit" v-model="stereoHit" /></div></PhiSubMenu><CfgField field="limitThreshold"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" :disabled="!forceLimit" v-model="limitThreshold"></v-text-field></CfgField><CfgSwitch field="hires" v-model="hires" /><CfgSwitch field="loudnessEqualization" v-model="loudnessEqualization" /><CfgSwitch field="audioMixOptimization" v-model="audioMixOptimization" /><CfgSwitch field="forceLimit" v-model="forceLimit" /></div>
+        <div class="cfg-grid"><CfgField :label="t('volume-music')" v-if="!loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField :label="t('volume-music-ratio')" v-if="loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField field="volumeSfx"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeSfx"></v-text-field></CfgField><PhiSubMenu id="sec3-channel" :label="t('channel-settings')" :tip="t('channel-settings-tip')" :model-value="false" no-toggle><div class="cfg-grid"><CfgField field="musicLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicLeftGain"></v-text-field></CfgField><CfgField field="musicRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicRightGain"></v-text-field></CfgField><CfgField field="sfxLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxLeftGain"></v-text-field></CfgField><CfgField field="sfxRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxRightGain"></v-text-field></CfgField><CfgSwitch field="separateTracks" v-model="separateTracks" /><CfgSwitch field="stereoHit" v-model="stereoHit" /></div></PhiSubMenu><CfgField field="limitThreshold"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.alpha01]" :disabled="!forceLimit" v-model="limitThreshold"></v-text-field></CfgField><CfgSwitch field="hires" v-model="hires" /><CfgSwitch field="loudnessEqualization" v-model="loudnessEqualization" /><CfgSwitch field="audioMixOptimization" v-model="audioMixOptimization" /><CfgSwitch field="forceLimit" v-model="forceLimit" /></div>
       </PhiSection>
       <PhiSection id="sec-player" :title="t('title.player')">
         <!-- 全部挤成一行：头像 / RKS / 课题模式颜色 / 课题模式等级 / 玩家名（各占 1/5） -->
@@ -1091,18 +1091,30 @@ defineExpose({
           <CfgSwitch field="holdPartialCover" v-model="holdPartialCover" />
           <CfgSwitch field="negativeLengthHold" v-model="negativeLengthHold" />
           <CfgSwitch field="hideNotesOnNegativeLineAlpha" v-model="hideNotesOnNegativeLineAlpha" />
+          <CfgSwitch field="noteSplitStretch" v-model="noteSplitStretch" :disabled="!renderNote" />
           <!-- Hold 打击特效跟着「特效粒子」走，所以它的上级链比上面三个多一条 -->
           <CfgField field="holdParticleIntervalRatio" :label="t('info.hold-particle-interval-ratio')" :tip="t('info.hold-particle-interval-ratio-tip')">
             <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderNote || (!particle && !particleSquare)" :rules="[RULES.positive]" v-model="holdParticleIntervalRatio"></v-text-field>
           </CfgField>
           <CfgField field="noteScale" :label="t('note-scale')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
-          <CfgField field="noteAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="noteAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+          <!-- 按键透明度：行里平时显示总透明度，齿轮里是四种键型各自的透明度 -->
+          <PhiSubMenu id="sec3-note-alpha" field="noteAlpha" :default-value="DEFAULT_RENDER_CONFIG.noteAlpha" :label="t('note-alpha')" :tip="t('note-alpha-tip')" :disabled="!renderNote" no-toggle>
+            <template #inline>
+              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="noteAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field>
+            </template>
+            <div class="cfg-grid">
+              <CfgField field="tapAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="tapAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="holdAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="holdAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="flickAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="flickAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="dragAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="dragAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+            </div>
+          </PhiSubMenu>
           <CfgField field="holdBodyAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="holdBodyAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           <CfgField field="holdWidthScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="holdWidthScale" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
           <CfgField field="chartDebugNote" :label="t('chart-debug-note')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(chartDebugNote)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartDebugNote = n; }" :append-inner-icon="chartDebugNote > 0 ? 'mdi-cog-outline' : undefined" @click:append-inner="openDebugNoteDialog"></v-text-field></CfgField>
           <!-- 按键染色 / 打击特效染色都在本分区 -->
           <CfgField field="notecolor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderNote" v-model="notecolor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <!-- 打击特效颜色：行里平时就显示「打击特效染色」，齿轮常驻；按类型分色的开关与四种类型色收进弹窗 -->
+          <!-- 打击特效染色：行里平时就显示「打击特效染色」，齿轮常驻；按类型分色的开关与四种类型色收进弹窗 -->
           <PhiSubMenu id="sec3-hit-fx-color" field="hitcolor" :default-value="DEFAULT_RENDER_CONFIG.hitcolor" :label="t('hit-fx-color')" :tip="t('hit-fx-color-tip')" :disabled="!particle" no-toggle>
             <template #inline>
               <v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitcolor" :rules="[RULES.hexColorOptional]"></v-textarea>
@@ -1114,9 +1126,20 @@ defineExpose({
               <CfgField field="hitFxColorDrag"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitFxColorDrag" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
             </div>
           </PhiSubMenu>
-          <!-- 打击特效大小与透明度：与「打击特效颜色」同行排在按键分区的最后 -->
+          <!-- 打击特效大小与透明度：与「打击特效染色」同行排在按键分区的最后；
+               透明度行里平时显示总透明度，齿轮里是四种键型各自的透明度 -->
           <CfgField field="hitFxScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxScale" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="hitFxAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+          <PhiSubMenu id="sec3-hit-fx-alpha" field="hitFxAlpha" :default-value="DEFAULT_RENDER_CONFIG.hitFxAlpha" :label="t('hit-fx-alpha')" :tip="t('hit-fx-alpha-tip')" :disabled="!particle" no-toggle>
+            <template #inline>
+              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field>
+            </template>
+            <div class="cfg-grid">
+              <CfgField field="hitFxAlphaTap"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlphaTap" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="hitFxAlphaHold"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlphaHold" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="hitFxAlphaFlick"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlphaFlick" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+              <CfgField field="hitFxAlphaDrag"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlphaDrag" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
+            </div>
+          </PhiSubMenu>
         </div>
       </PhiSection>
       <!-- ===== 判定线 =====
@@ -1533,6 +1556,10 @@ defineExpose({
               <CfgField field="stutterSpeedFreeze"><v-text-field density="compact" hide-details="auto" v-model="stutterSpeedFreeze" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
             </div>
           </PhiSubMenu>
+          <!-- 谱面倒放：整张谱面沿时间轴翻过来（按键从结尾往开头依次落下、落点不变），
+               音乐一起倒放；进度条倒着走，分数显示改成从满分往下扣。
+               它只改时间的先后顺序，不改落点、速度与判定，所以不属于「谱面修改」那一类。 -->
+          <CfgSwitch field="reverse" v-model="reverse" />
           <!-- 落点模拟：AUTOPLAY 下不再无条件 Perfect —— 每颗按键由一根合成的手指自动点击，
                判定走真实游玩那条链路，判定线把按键带离固定落点太远就断连。
                「落点宽度」（方框半宽，0 = 跟随判定范围）收在这一行的齿轮弹窗里。 -->

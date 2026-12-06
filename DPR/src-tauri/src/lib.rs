@@ -18,6 +18,7 @@ mod lyrics;
 mod malody_convert;
 mod merge;
 mod noise_player;
+mod pjsk_convert;
 mod preview;
 mod render;
 mod score_calc;
@@ -415,6 +416,7 @@ pub fn run() -> Result<()> {
                 parse_chart,
                 read_chart_asset,
                 read_chart_config,
+                read_chart_config_engine,
                 post_render,
                 get_tasks,
                 cancel_task,
@@ -468,6 +470,9 @@ pub fn run() -> Result<()> {
             berry_convert::dpe_berry_probe,
             berry_convert::dpe_berry_convert,
             berry_convert::get_dpe_berry_dir_path,
+            pjsk_convert::dpe_pjsk_probe,
+            pjsk_convert::dpe_pjsk_convert,
+            pjsk_convert::get_dpe_pjsk_dir_path,
             debugger::open_debug_window,
             debugger::debug_context,
             debugger::debug_chart_files,
@@ -1581,6 +1586,41 @@ async fn read_chart_config(
     wrap_async(chart_config::read(&path)).await
 }
 
+/// 谱面自带的 `config.toml`，**转成引擎口径的差值**（编辑窗口的预览用）。
+///
+/// 编辑窗口的预览跑的是网页版引擎，它只认引擎配置，所以这里交引擎写法、且只留谱面真改过
+/// 的键（理由见 [`chart_config::engine_overrides`]）。谱面轨可能是素材库解出来的缓存路径，
+/// 那时 `config.toml` 在包根上，往后找一层。
+///
+/// 读不出来就当没有：谱面配置写坏了不该让编辑窗口连带黑屏。
+#[tauri::command]
+async fn read_chart_config_engine(
+    path: std::path::PathBuf,
+) -> Result<serde_json::Map<String, serde_json::Value>, InvokeError> {
+    wrap_async(async move {
+        let mut forced = match chart_config::read(&path).await {
+            Ok(forced) => forced,
+            Err(err) => {
+                warn!("[配置] 读不到谱面配置：{err:#}");
+                None
+            }
+        };
+        if forced.is_none() {
+            if let Some(root) = editor_unpacked_root(&path) {
+                forced = match chart_config::read(&root).await {
+                    Ok(forced) => forced,
+                    Err(err) => {
+                        warn!("[配置] 读不到谱面配置：{err:#}");
+                        None
+                    }
+                };
+            }
+        }
+        Ok(forced.map(chart_config::engine_overrides).unwrap_or_default())
+    })
+    .await
+}
+
 pub fn cmd_hidden(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let cmd = tokio::process::Command::new(program);
     /*#[cfg(target_os = "windows")] // Without terminal, there is no log
@@ -1628,16 +1668,17 @@ async fn read_chart_asset(path: String, name: String) -> Result<tauri::ipc::Resp
 /// 因为一个进程只开一个窗口。`--standalone` 让它别读 stdin —— 这里的 stdin 给的是 null，
 /// 预览进程一读就是 EOF，会当成「父进程没了」立刻退出。
 ///
-/// 谱面包自带的 `config.toml` 在这里合一次：渲染页与噪域播放器的预览都由前端
-/// `withChartConfig` 合过，DPE 这边也得合 —— 纯配置谱面（改动全写在 `config.toml` 里）
-/// 不合就会显示成原谱。
+/// **配置一律取「默认值 + 谱面包自带的那份」**：DPE 这边的预览不跟着界面上的渲染配置走
+/// （预览是给修改 / 导入结果做检查用的，画面应当与「拿默认配置直接渲染这张谱面」一致），
+/// 谱面包里的 `config.toml` 再盖在默认值上 —— 纯配置谱面（改动全写在 `config.toml` 里）
+/// 不带上它就显示成原谱。
 #[tauri::command]
-async fn dpe_preview(path: String, config: render::RenderConfig) -> Result<(), InvokeError> {
+async fn dpe_preview(path: String) -> Result<(), InvokeError> {
     wrap_async(async move {
         let exe = std::env::current_exe()?;
-        let config = with_chart_config(config, Path::new(&path)).await?;
-        // 把界面上的那份渲染配置整份交给预览进程：DPR 自己的预览也是这么给的
-        // （`preview_chart` 把 RenderParams 写进子进程 stdin），这样两边的画面一模一样。
+        let config =
+            with_chart_config(render::RenderConfig::default(), Path::new(&path)).await?;
+        // 整份交给预览进程（`dpe-preview --config`），进程起来就直接用这份，不再读界面状态。
         let mut prpr_config = config.to_config();
         prpr_config.res_pack_path = common::resolve_respack_path(config.res_pack_path.clone());
         prpr_config.volume_bgm = prpr_config.volume_music;

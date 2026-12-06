@@ -19,7 +19,6 @@ import ChartHero from '@/components/ChartHero.vue';
 import PhiGroup from '@/components/PhiGroup.vue';
 import PhiSection from '@/components/PhiSection.vue';
 import { toast, toastError } from '@/common';
-import { DEFAULT_RENDER_CONFIG } from '@/model';
 import type { ChartInfo } from '@/model';
 import { finishPageLoad } from '@/pageLoad';
 
@@ -223,7 +222,7 @@ function openOutput(row: ToolOutput) {
 async function previewOutput(row: ToolOutput) {
   previewingPath.value = row.path;
   try {
-    await invoke('dpe_preview', { path: row.path, config: DEFAULT_RENDER_CONFIG });
+    await invoke('dpe_preview', { path: row.path });
   } catch (error) {
     toastError(error);
   } finally {

@@ -191,6 +191,9 @@ async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) 
       chartInfo.value = (await invoke('parse_chart', { path: file })) as ChartInfo;
       markLoadedDiffLvl();
     }
+    // Tip 的输入框绑的是 `chartTip`、不是 `chartInfo.tip`（见下面的 ChartRowState）：
+    // 换谱面时把谱面自带的那句搬进文本框，否则框里还是上一张谱面的 Tip。
+    chartTip.value = chartInfo.value?.tip ?? '';
     // 谱面里带的那批值（宽高比 / 偏移 / 判定线长度 / 总分 / 预览起止 / 各开关）不能覆盖配置：
     // 它们是**配置项**（见 model.ts 的「谱面侧渲染参数」与 config/chartSide.ts）——
     // 配置里存的是什么就用什么，否则「把预设存下来」就没有意义了。
@@ -396,7 +399,8 @@ async function buildParams() {
   if (!(await checkAppendants(config))) return null;
   // 谱面侧渲染参数（宽高比 / 强制宽高比 / 折叠式入场 / 判定线长度 / 总分 / 预览起止 / 偏移 /
   // 背景压暗 …）现在是配置项：**以配置为准**，所以展开在谱面信息**之后**覆盖同名键。
-  // 其余键（名称 / 难度 / 曲绘 / Tip …）仍然来自解析出来的 chartInfo。
+  // 其余键（名称 / 难度 / 曲绘 …）仍然来自解析出来的 chartInfo；Tip 来自渲染页的输入框，
+  // 已经在 checkInfo() 里并进 chartInfo.tip（引擎拿不到 Tip 就会从 tips.txt 随机抽）。
   // 难度文本也在配置这一侧：开着「谱面修改」时换成 `（功能名 → 功能名）` 的标记（见 config/chartSide.ts），
   // 融合过的谱面把「谱面融合」摆在最前面。
   return {
@@ -614,6 +618,8 @@ if (!isString(chartInQuery)) {
         if (savedChart.chartInfo) {
           chartInfo.value = savedChart.chartInfo;
           markLoadedDiffLvl();
+          // 没存过 Tip 时退回谱面信息里带的那条（旧版本把 Tip 只写在 chartInfo.tip 上）
+          if (!tip) chartTip.value = savedChart.chartInfo.tip ?? '';
         }
         // 谱面自带的 config.toml 也要跟着重新读：不然重启后「以谱面为准」的那几项会失效
         await loadChartConfig(savedChart.chartPath ?? '');
@@ -640,6 +646,10 @@ if (!isString(chartInQuery)) {
 
 const tagEditor = ref(false);
 async function checkInfo() {
+  // Tip 的输入框绑的是 `chartTip`（见 ChartRowState），不是 `chartInfo.tip`：
+  // 渲染 / 预览 / 存 info.yml 之前先并回谱面信息，空串写 null —— 引擎在 `info.tip` 为 None 时
+  // 会从 tips.txt 里随机抽一条，不并回去的话用户写的那句就白写了。
+  chartInfo.value!.tip = chartTip.value.trim().length ? chartTip.value : null;
   const { valid, errors } = await form.value!.validate();
   if (!valid) {
     // 谱面信息在整页最下面，标红的小字用户看不到：把用户带到出错的控件上再提示
@@ -649,8 +659,6 @@ async function checkInfo() {
   // 「偏移」与「预览开始 / 结束」是配置项（`RenderConfig`，见 ../model.ts）：
   // 它们由 ConfigView 的控件负责，并在 buildParams() 里覆盖进 info（config/chartSide.ts），
   // 所以这里不能从谱面信息这边取值（那会把谱面信息里的同名值改写成界面上的值）。
-  // 这个函数只剩谱面信息自己的收尾：Tip 是空串就写 null（存 info.yml 时才是干净的 yml）。
-  if (!chartInfo.value!.tip?.trim().length) chartInfo.value!.tip = null;
 
   return true;
 }
@@ -685,6 +693,7 @@ async function readInfo() {
   if (!inputPath) return;
   try {
     chartInfo.value = await invoke('read_info', { path: inputPath }) as ChartInfo;
+    chartTip.value = chartInfo.value?.tip ?? '';
     markLoadedDiffLvl();
     // 宽高比是配置项，导入谱面不回填；这里只按谱面画幅比调一下分辨率（见 applyChartAspectRatio）
     applyChartAspectRatio();

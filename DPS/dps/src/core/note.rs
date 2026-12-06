@@ -13,6 +13,20 @@ use macroquad::prelude::*;
 const FADEOUT_TIME: f64 = 0.16;
 const BAD_TIME: f64 = 0.5;
 
+/// 「按键分片抗拉伸」的三片划分：左右端帽固定，中间那片吸收横向拉伸（按键 / 长按通用）。
+///
+/// 偶数下标的片固定、奇数下标的片可拉伸（见 [`draw_tex_split`]），所以 `[1/3; 3]` 就是
+/// 「左端帽 / 中间 / 右端帽」。端帽都落在最外侧三分之一里：内置皮肤的端帽只占百分之几宽，
+/// 「报应SP」那种手绘贴图的端帽在百分之十几，都装得下。
+const NOTE_SPLIT_3: [f32; 3] = [1. / 3.; 3];
+
+/// 同上，五片：FLICK 的左右端帽与正中图标各固定一片，两侧箭杆拉伸。
+///
+/// 依据是几种 FLICK 贴图的构图：内置皮肤正中是菱形、`appendant.retri` 正中是白色闪电、
+/// `official` / `old` 正中是上下两个小三角 —— 它们都在源贴图中间那一片（40%~60%）里，
+/// 拉伸时图标不会跟着变宽。
+const NOTE_SPLIT_5: [f32; 5] = [1. / 5.; 5];
+
 #[derive(Clone, Debug)]
 pub enum NoteKind {
     Click,
@@ -93,6 +107,42 @@ pub struct Note {
 
 unsafe impl Sync for Note {}
 unsafe impl Send for Note {}
+
+impl Note {
+    /// 沿时间轴翻转：判定时刻、长条尾端、以及这颗按键的所有动画都镜像到 `total - t`。
+    ///
+    /// 长按是「按下」到「松开」的一段：翻过来以后先到的那一端（原尾端）才是判定时刻，
+    /// 所以头和尾的时间、高低要对调，按键的落点（判定线）不变，变的只是条身伸向哪边。
+    pub fn reverse(&mut self, total: f64) {
+        let head = self.time;
+        self.time = total - head;
+        if let NoteKind::Hold {
+            end_time,
+            end_height,
+            ..
+        } = &mut self.kind
+        {
+            let tail = *end_time;
+            *end_time = total - head;
+            self.time = total - tail;
+            std::mem::swap(&mut self.height, end_height);
+        }
+        self.object.reverse(total);
+        self.color.reverse(total);
+        self.hit_fx_color.reverse(total);
+    }
+
+    /// 这一刻之后这颗按键不会再有任何变化（判定时刻与长条尾端取晚的，再带上动画关键帧）。
+    pub fn max_time(&self) -> f64 {
+        let end = match &self.kind {
+            NoteKind::Hold { end_time, .. } => self.time.max(*end_time),
+            _ => self.time,
+        };
+        end.max(self.object.max_time())
+            .max(self.color.max_time())
+            .max(self.hit_fx_color.max_time())
+    }
+}
 
 pub struct RenderConfig<'a> {
     pub settings: &'a ChartSettings,
@@ -986,6 +1036,96 @@ fn draw_center(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Col
     );
 }
 
+/// [`draw_center`] 的分片版：`stretch` 是横向拉伸倍率，`fractions` 见 [`NOTE_SPLIT_3`] / [`NOTE_SPLIT_5`]。
+fn draw_center_split(res: &Resource, tex: Texture2D, order: i8, scale: f32, color: Color, stretch: f32, fractions: &[f32]) {
+    let hf = vec2(scale, tex.height() * scale / tex.width());
+    draw_tex_split(
+        res,
+        tex,
+        order,
+        -hf.x,
+        hf.x * 2.,
+        -hf.y,
+        hf.y * 2.,
+        color,
+        Rect::new(0., 0., 1., 1.),
+        false,
+        None,
+        stretch,
+        fractions,
+    );
+}
+
+/// 「按键分片抗拉伸」：把一段贴图沿横向拆成几片再画 —— 固定片保持原比例，只有拉伸片变宽。
+///
+/// `fractions` 是各片在源贴图里的宽度占比，偶数下标是固定片（两端端帽、FLICK 中间的图标），
+/// 奇数下标是拉伸片。`stretch` 是模型矩阵把这段横向放大得比纵向多出的倍率（见
+/// [`Note::stretch_ratio`]）。各片在局部坐标里的总宽度仍然是 `w`（模型缩放照旧作用其上），
+/// 分片只是把这份宽度重新分配：固定片只占「按纵向那份像素密度该占的宽」—— 模型再横向放大
+/// `stretch` 倍后正好回到端帽本来该有的宽度，省下来的宽度全给拉伸片，于是端帽与图标不会被
+/// 拉宽。`<= 1`（没拉伸 / 被压扁）时与整段画一遍完全一样，退回原来的行为。
+///
+/// `clip` 是上隐 / 下隐窗口的局部纵坐标区间（`None` = 不裁），逐片各裁一次；纵向裁剪与
+/// 横向分片互不影响，所以每片都能拿到同一段 `[lo, hi]` 换算出的高度。
+fn draw_tex_split(
+    res: &Resource,
+    texture: Texture2D,
+    order: i8,
+    x: f32,
+    w: f32,
+    y: f32,
+    h: f32,
+    color: Color,
+    source: Rect,
+    flip_v: bool,
+    clip: Option<(f32, f32)>,
+    stretch: f32,
+    fractions: &[f32],
+) {
+    // 单片画法：窗口裁剪走 `draw_tex_window`，否则与 `draw_tex` 的整段调用逐字段一致。
+    let single = |x: f32, w: f32, source: Rect| {
+        if let Some((lo, hi)) = clip {
+            draw_tex_window(res, lo, hi, texture, order, x, w, y, h, color, source, flip_v);
+        } else {
+            draw_tex(
+                res,
+                texture,
+                order,
+                x,
+                y,
+                color,
+                DrawTextureParams {
+                    source: Some(source),
+                    dest_size: Some(vec2(w, h)),
+                    flip_y: flip_v,
+                    ..Default::default()
+                },
+                false,
+            );
+        }
+    };
+    let fixed: f32 = fractions.iter().step_by(2).sum();
+    let stretchable: f32 = fractions.iter().skip(1).step_by(2).sum();
+    // `fixed >= stretch` 时固定片就占满了整段宽度、拉伸片拿不到宽度（只会出现在传错表的
+    // 情况下），这时整段画一遍，别把贴图挤成反向的。
+    if !(stretch > 1. + 1e-3) || fractions.len() < 3 || fractions.len() % 2 == 0 || fixed >= stretch || !(stretchable > 0.) || !(w > 0.) || !(source.w > 0.) {
+        single(x, w, source);
+        return;
+    }
+    let mut left = x;
+    let mut frac = 0.;
+    for (i, f) in fractions.iter().enumerate() {
+        let piece_w = if i % 2 == 0 {
+            w * f / stretch
+        } else {
+            w * (stretch - fixed) * f / stretchable / stretch
+        };
+        single(left, piece_w, Rect::new(source.x + source.w * frac, source.y, source.w * f, source.h));
+        left += piece_w;
+        frac += f;
+    }
+}
+
 /// 「长按条本体透明度」：只压暗条身，头尾端帽保持原样。
 fn hold_body_color(color: Color, alpha: f32) -> Color {
     Color::new(color.r, color.g, color.b, color.a * alpha.clamp(0., 1.))
@@ -1171,22 +1311,32 @@ impl Note {
     /// 再是按键类型各自的颜色，都没有才用资源包里 `colorPerfectFx` / `colorGoodFx` 的颜色。
     pub(crate) fn hit_fx_color(res: &crate::core::resource::Resource, perfect: bool, kind: &NoteKind) -> Color {
         let fallback = if perfect { res.res_pack.info.fx_perfect() } else { res.res_pack.info.fx_good() };
-        if res.config.rr_sp && !res.config.rr_hit_fx_color.is_empty() {
-            return Self::hex_to_color(&res.config.rr_hit_fx_color, fallback);
-        }
-        let kind_hex = match kind {
-            NoteKind::Click => &res.config.hit_fx_color_tap,
-            NoteKind::Drag => &res.config.hit_fx_color_drag,
-            NoteKind::Flick => &res.config.hit_fx_color_flick,
-            NoteKind::Hold { .. } => &res.config.hit_fx_color_hold,
+        let mut color = if res.config.rr_sp && !res.config.rr_hit_fx_color.is_empty() {
+            Self::hex_to_color(&res.config.rr_hit_fx_color, fallback)
+        } else if !res.config.hitcolor.is_empty() {
+            Self::hex_to_color(&res.config.hitcolor, fallback)
+        } else {
+            let kind_hex = match kind {
+                NoteKind::Click => &res.config.hit_fx_color_tap,
+                NoteKind::Drag => &res.config.hit_fx_color_drag,
+                NoteKind::Flick => &res.config.hit_fx_color_flick,
+                NoteKind::Hold { .. } => &res.config.hit_fx_color_hold,
+            };
+            if kind_hex.is_empty() {
+                fallback
+            } else {
+                Self::hex_to_color(kind_hex, fallback)
+            }
         };
-        if !res.config.hitcolor.is_empty() {
-            return Self::hex_to_color(&res.config.hitcolor, fallback);
+        // 「各键型打击特效透明度」：只压对应键型的特效颜色，判定与粒子的出现时机不受影响。
+        color.a *= match kind {
+            NoteKind::Click => res.config.hit_fx_alpha_tap,
+            NoteKind::Drag => res.config.hit_fx_alpha_drag,
+            NoteKind::Flick => res.config.hit_fx_alpha_flick,
+            NoteKind::Hold { .. } => res.config.hit_fx_alpha_hold,
         }
-        if !kind_hex.is_empty() {
-            return Self::hex_to_color(kind_hex, fallback);
-        }
-        fallback
+        .clamp(0., 1.);
+        color
     }
 
     fn hex_to_color(hex: &str, fallback: Color) -> Color {
@@ -1252,7 +1402,7 @@ impl Note {
         if self.time < res.config.play_start_time || res.disable_hit_fx {
             return;
         }
-        // 颜色顺序：按键自带 → 调试覆盖 → 全局「打击特效颜色」→ 资源包里的 AP 色
+        // 颜色顺序：按键自带 → 调试覆盖 → 全局「打击特效染色」→ 资源包里的 AP 色
         self.object.set_time(res.time);
         let color = if let JudgeStatus::Hold(perfect, ref mut at, ..) = self.judge {
             if res.time >= *at {
@@ -1356,6 +1506,45 @@ impl Note {
         ctrl_obj.set_height((self.height - line_height + shift) * RPE_HEIGHT as f64 / 2.);
     }
 
+    /// 按键本体在模型矩阵里的缩放 `(x, y)`：对象自身的缩放 × 控制物件的大小，再按
+    /// `can_scale_*` 与「音符等比缩放」取舍。
+    ///
+    /// [`Note::now_transform_shifted`] 与 [`Note::stretch_ratio`] 共用这一套：两边算出来的倍率
+    /// 必须一致，否则分片的位置与模型栈对不上，端帽会被拉宽或者片与片之间留下缝。
+    fn body_scale(&self, res: &Resource, ctrl_obj: &CtrlObject, can_scale_x: bool, can_scale_y: bool) -> Vector {
+        let mut scale = self.object.scale.now_with_def(1.0, 1.0);
+        if !can_scale_x {
+            scale.x = 1.0;
+        }
+        scale.x *= ctrl_obj.size.now_opt().unwrap_or(1.0);
+        if !res.info.note_uniform_scale || !can_scale_y {
+            scale.y = 1.0;
+        }
+        scale.y *= ctrl_obj.size.now_opt().unwrap_or(1.0);
+        scale
+    }
+
+    /// 「按键分片抗拉伸」的横向拉伸倍率：模型矩阵把按键横向放大得比纵向多多少（1 = 不变形）。
+    ///
+    /// 开关关着、纵向缩放到 0、或者算出来的值不是有限数时一律返回 1：这些情况下按原样整段
+    /// 画，与没有这个功能时完全一致。「长按条宽度」不算在内 —— 它是整条等比加宽，端帽本来
+    /// 就跟着一起变宽。
+    fn stretch_ratio(&self, res: &Resource, ctrl_obj: &CtrlObject, can_scale_x: bool, can_scale_y: bool) -> f32 {
+        if !res.config.note_split_stretch {
+            return 1.;
+        }
+        let scale = self.body_scale(res, ctrl_obj, can_scale_x, can_scale_y);
+        if scale.y.abs() <= 1e-6 {
+            return 1.;
+        }
+        let ratio = (scale.x / scale.y).abs();
+        if ratio <= 0. || !ratio.is_finite() {
+            1.
+        } else {
+            ratio
+        }
+    }
+
     pub fn now_transform(&self, res: &Resource, ctrl_obj: &CtrlObject, base: f32, incline_sin: f32, can_scale_x: bool, can_scale_y: bool) -> Matrix {
         self.now_transform_shifted(res, ctrl_obj, base, 0., incline_sin, can_scale_x, can_scale_y)
     }
@@ -1370,15 +1559,7 @@ impl Note {
         let mut tr = self.object.now_translation(res);
         tr.x *= incline_val * ctrl_obj.pos.now_opt().unwrap_or(1.);
         tr.y += base + bounce;
-        let mut scale = self.object.scale.now_with_def(1.0, 1.0);
-        if !can_scale_x {
-            scale.x = 1.0;
-        };
-        scale.x *= ctrl_obj.size.now_opt().unwrap_or(1.0);
-        if !res.info.note_uniform_scale || !can_scale_y {
-            scale.y = 1.0;
-        };
-        scale.y *= ctrl_obj.size.now_opt().unwrap_or(1.0);
+        let scale = self.body_scale(res, ctrl_obj, can_scale_x, can_scale_y);
         let mut rot = self.object.now_rotation();
         let (death, death_total) = self.danger_death();
         if death > 0. {
@@ -1621,6 +1802,15 @@ impl Note {
         // 「按键透明度」：乘在淡入淡出之后的 alpha 上，所以 0 = 整颗按键（含长按条、贴图、文字）
         // 都看不见，1 = 原样；扫线提前显现、不可见时间那些再往下继续乘。
         color.a *= res.config.note_alpha.clamp(0., 1.);
+
+        // 「各键型透明度」：只压按键自己的贴图，判定范围、特效与其他键型都按各自的不透明度画。
+        color.a *= match self.kind {
+            NoteKind::Click => res.config.tap_alpha,
+            NoteKind::Hold { .. } => res.config.hold_alpha,
+            NoteKind::Flick => res.config.flick_alpha,
+            NoteKind::Drag => res.config.drag_alpha,
+        }
+        .clamp(0., 1.);
 
         // 「扫线式谱面」：可见范围里提前露出来的、属于**另一趟**（另一个扫向）的按键先按配置的不透明度
         // 变淡 —— 它们是下一趟才轮到判定的，判定线掉头扫回来之后才恢复正常。同一趟的按键不受影响。
@@ -1865,7 +2055,7 @@ impl Note {
         } else {
             &res.res_pack.note_style
         };
-        let draw = |res: &mut Resource, tex: Texture2D| {
+        let draw = |res: &mut Resource, tex: Texture2D, fractions: &[f32]| {
             let mut color = color;
             if !config.draw_below && self.danger_death().0 <= 0. {
                 color.a *= ((self.time - res.time).min(0.) / FADEOUT_TIME + 1.) as f32;
@@ -1877,6 +2067,8 @@ impl Note {
             if death > 0. {
                 color.a = (death / death_total.max(1e-3)).clamp(0., 1.);
             }
+            // 「按键分片抗拉伸」：本体在模型栈里的横向拉伸倍率，1 = 不变形（整段原样画）。
+            let stretch = self.stretch_ratio(res, ctrl_obj, true, true);
             res.with_model(self.now_transform_bounce(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
                 // 「激进谱面」去重只在普通那一趟生效：染色那一趟再数一次的话，待判按键那个位置的
                 // 计数会被多算一份，附近的按键会被提前剔掉。
@@ -1900,7 +2092,7 @@ impl Note {
                     push_note_noise_quad(res, scale, -hf, hf, color, &self.kind);
                     return;
                 }
-                draw_center(res, tex, order, scale, color);
+                draw_center_split(res, tex, order, scale, color, stretch, fractions);
             });
         };
         match self.kind {
@@ -1908,7 +2100,7 @@ impl Note {
                 if self.fake && res.time >= self.time {
                     return;
                 };
-                draw(res, *style.click);
+                draw(res, *style.click, &NOTE_SPLIT_3);
             }
             NoteKind::Hold {
                 end_time,
@@ -1920,6 +2112,9 @@ impl Note {
                 };
                 // 「长按条宽度」：整条（条身、头尾与噪域方块）一起加宽。
                 let scale = scale * res.config.hold_width_scale.max(0.);
+                // 「按键分片抗拉伸」：长按不纵向缩放（`can_scale_y = false`），拉伸倍率只看
+                // 对象自身的横向缩放；「长按条宽度」不算拉伸（见 `Note::stretch_ratio`）。
+                let stretch = self.stretch_ratio(res, ctrl_obj, true, false);
                 // 「屏幕进水」：溺水死亡的长条仍然画长条本体的红色死亡动画（整条变红 + 倾斜 +
                 // 淡出），只是不再被判定后的 0.5 倍透明度压暗（见下面 `Judged` 的守卫）。
                 res.with_model(self.now_transform_bounce(res, ctrl_obj, 0., 0., true, false), |res| {
@@ -2100,8 +2295,20 @@ impl Note {
                         };
                         // 条身跨过窗口边界时只画剩下的那一段（负长度那支会把 `body_h` 取负往
                         // 反方向铺，`clip_tex_y` 按 `flip_y` 换算贴图源矩形）。
-                        draw_tex_window(
-                            res, lo, hi, texture, order, -scale, scale * 2., body_y, body_h, body_color, source, flip_y,
+                        draw_tex_split(
+                            res,
+                            texture,
+                            order,
+                            -scale,
+                            scale * 2.,
+                            body_y,
+                            body_h,
+                            body_color,
+                            source,
+                            flip_y,
+                            Some((lo, hi)),
+                            stretch,
+                            &NOTE_SPLIT_3,
                         );
                     }
 
@@ -2110,10 +2317,8 @@ impl Note {
                         let r = style.hold_head_rect();
                         let hf = vec2(scale, r.h / r.w * scale * ratio);
                         let head_y = if flip_y { bottom as f32 + hf.y * 2. } else { bottom as f32 };
-                        draw_tex_window(
+                        draw_tex_split(
                             res,
-                            lo,
-                            hi,
                             **tex,
                             order,
                             -scale,
@@ -2123,6 +2328,9 @@ impl Note {
                             color,
                             r,
                             flip_y,
+                            Some((lo, hi)),
+                            stretch,
+                            &NOTE_SPLIT_3,
                         );
                     }
                     // tail
@@ -2133,10 +2341,8 @@ impl Note {
                     let r = style.hold_tail_rect();
                     let hf = vec2(scale, r.h / r.w * scale * ratio);
                     let tail_y = if flip_y { top as f32 - hf.y * 2. } else { top as f32 };
-                    draw_tex_window(
+                    draw_tex_split(
                         res,
-                        lo,
-                        hi,
                         **tex,
                         order,
                         -scale,
@@ -2146,6 +2352,9 @@ impl Note {
                         color,
                         r,
                         flip_y,
+                        Some((lo, hi)),
+                        stretch,
+                        &NOTE_SPLIT_3,
                     );
                 });
             }
@@ -2153,13 +2362,13 @@ impl Note {
                 if self.fake && res.time >= self.time {
                     return;
                 };
-                draw(res, *style.flick);
+                draw(res, *style.flick, &NOTE_SPLIT_5);
             }
             NoteKind::Drag => {
                 if self.fake && res.time >= self.time {
                     return;
                 };
-                draw(res, *style.drag);
+                draw(res, *style.drag, &NOTE_SPLIT_3);
             }
         }
         // 「实时 BPM 染色」的数值：标在按键（长条标在头部）下方，用同一色调里稍亮的一档，

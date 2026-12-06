@@ -262,8 +262,8 @@ impl NativeBlocks for super::BlockArea {
 
 /// 官方 `JudgeControl.maxBlockTouchInsetLocal`。
 pub const TOUCH_INSET_LOCAL: f32 = 0.05;
-/// 官方 `JudgeControl.blockTouchInsetScreenHeightRatio`（同时也是夹取上界）。
-pub const TOUCH_INSET_SCREEN_HEIGHT_RATIO: f32 = 0.25;
+/// 噪域每边最多缩掉自身宽高的比例：缩完不能为负，也就是最多缩到 0。
+pub const TOUCH_INSET_MAX_RATIO: f32 = 1.;
 
 /// chart 空间下的触摸内缩量：`maxBlockTouchInsetLocal * screenHeight`
 ///（屏幕高度在 chart 单位下是 `2 / aspect`）。
@@ -275,9 +275,9 @@ pub fn touch_inset_world(aspect: f32) -> f32 {
 #[inline]
 fn inset_local(size: f32, inset_world: f32) -> f32 {
     if size.abs() < 1e-6 {
-        TOUCH_INSET_SCREEN_HEIGHT_RATIO
+        TOUCH_INSET_MAX_RATIO
     } else {
-        (inset_world / size).abs().clamp(0., TOUCH_INSET_SCREEN_HEIGHT_RATIO)
+        (inset_world / size).abs().clamp(0., TOUCH_INSET_MAX_RATIO)
     }
 }
 

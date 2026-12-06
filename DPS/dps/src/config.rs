@@ -15,6 +15,7 @@ bitflags! {
         const FLIP_X = 2;
         const FADE_OUT = 4;
         const FULL_SCREEN_JUDGE = 8;
+        const STRICT_JUDGE = 16;
     }
 }
 
@@ -127,7 +128,7 @@ pub struct Config {
     /// 「落点模拟」：只在 AUTOPLAY 下生效。
     ///
     /// 关掉时 AUTOPLAY 一律给 Perfect；打开时 HOLD 的落点不再跟手 —— 按下那一刻把落点钉在长条
-    /// 中心，之后长条自己移动，移出判定范围就按真实游玩那样在 `UP_TOLERANCE` 之后断连（Miss）。
+    /// 中心，之后长条自己移动，移出判定范围就按真实游玩那样断连（Miss）。
     /// 用来检查长条的移动会不会导致断连。
     pub touch_sim: bool,
     /// 「落点宽度」：模拟出来的落点（画成一颗半透明的蓝色球）的半径，谱面坐标。它同时是断连判据 ——
@@ -174,6 +175,8 @@ pub struct Config {
     pub stutter_speed_interval: f32,
     /// 「卡顿变速」每周期里冻结的比例（0~0.99，默认 0.8）：前 80% 停住，后 20% 按 5 倍速冲过去
     pub stutter_speed_freeze: f32,
+    /// 「谱面倒放」：整张谱面与音乐都从结尾往开头放，按键的落点不变（进度条倒转、分数显示改为扣分）
+    pub reverse: bool,
     pub player_name: String,
     pub player_rks: f32,
     pub res_pack_path: Option<String>,
@@ -192,11 +195,22 @@ pub struct Config {
     pub notecolor: String,
     /// 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见。
     pub note_alpha: f32,
+    /// TAP 不透明度：只压暗 TAP 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样。
+    pub tap_alpha: f32,
+    /// HOLD 不透明度：只压暗 HOLD 的头尾与条身（条身还要再乘「长按条透明度」）。1 = 原样。
+    pub hold_alpha: f32,
+    /// FLICK 不透明度：只压暗 FLICK 的贴图。1 = 原样，0 = 完全看不见。
+    pub flick_alpha: f32,
+    /// DRAG 不透明度：只压暗 DRAG 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样。
+    pub drag_alpha: f32,
     /// 长按条本体不透明度：只压暗条身，头尾端帽仍按「按键透明度」画。曲线 / 扫线 / 旋转式的
     /// 条身与端帽是同一笔画出来的，那几条路径整条一起变
     pub hold_body_alpha: f32,
     /// 长按条宽度倍率（1 = 皮肤原样）：条身与头尾端帽的横向尺寸一起放大 / 缩小
     pub hold_width_scale: f32,
+    /// 拉伸按键优化：按键被横向拉伸（对象横向缩放大于纵向）时，把贴图拆成固定片与拉伸片
+    /// 分别画，端帽与 FLICK 中间的图标保持原比例。关闭或没有拉伸时整段原样画
+    pub note_split_stretch: bool,
     /// 「Rr」演出：由输入谱面文件名强制开启，不暴露成配置项；排版的这几项调试只在这一模式下生效。
     pub rr_sp: bool,
     /// 「Rr」演出 · 打击特效调试：颜色覆盖（`#RRGGBB`）。留空则用全局的 `hitcolor`，再没有就用资源包里的 AP 色。
@@ -210,13 +224,21 @@ pub struct Config {
     pub hit_fx_scale: f32,
     /// 打击特效不透明度（1 = 原样，0 = 完全看不见）
     pub hit_fx_alpha: f32,
-    /// 打击特效颜色 · TAP（`#RRGGBB`，留空则沿用「打击特效染色」/ 资源包 AP 色）
+    /// 打击特效不透明度 · TAP：只压暗 TAP 的打击特效，其余键型不变（1 = 原样）
+    pub hit_fx_alpha_tap: f32,
+    /// 打击特效不透明度 · Drag（1 = 原样）
+    pub hit_fx_alpha_drag: f32,
+    /// 打击特效不透明度 · Hold（头、尾与持续粒子同一条透明度）
+    pub hit_fx_alpha_hold: f32,
+    /// 打击特效不透明度 · Flick
+    pub hit_fx_alpha_flick: f32,
+    /// 打击特效染色 · TAP（`#RRGGBB`，留空则沿用「打击特效染色」/ 资源包 AP 色）
     pub hit_fx_color_tap: String,
-    /// 打击特效颜色 · Drag（留空则沿用「打击特效染色」/ 资源包 AP 色）
+    /// 打击特效染色 · Drag（留空则沿用「打击特效染色」/ 资源包 AP 色）
     pub hit_fx_color_drag: String,
-    /// 打击特效颜色 · Hold（头、尾与持续粒子同色）
+    /// 打击特效染色 · Hold（头、尾与持续粒子同色）
     pub hit_fx_color_hold: String,
-    /// 打击特效颜色 · Flick
+    /// 打击特效染色 · Flick
     pub hit_fx_color_flick: String,
     pub linecolor: String,
     pub roman: bool,
@@ -1135,6 +1157,7 @@ impl Default for Config {
             stutter_speed: false,
             stutter_speed_interval: 0.2,
             stutter_speed_freeze: 0.8,
+            reverse: false,
             player_name: "Guest".to_string(),
             player_rks: 15.,
             res_pack_path: None,
@@ -1150,8 +1173,13 @@ impl Default for Config {
             watermark: "".to_string(),
             notecolor: "".to_string(),
             note_alpha: 1.0,
+            tap_alpha: 1.0,
+            hold_alpha: 1.0,
+            flick_alpha: 1.0,
+            drag_alpha: 1.0,
             hold_body_alpha: 1.0,
             hold_width_scale: 1.0,
+            note_split_stretch: false,
             rr_sp: false,
             rr_hit_fx_color: a.rr.hit_fx_color.clone(),
             rr_hit_fx_scale: a.rr.hit_fx_scale,
@@ -1159,6 +1187,10 @@ impl Default for Config {
             hitcolor: "".to_string(),
             hit_fx_scale: 1.0,
             hit_fx_alpha: 1.0,
+            hit_fx_alpha_tap: 1.0,
+            hit_fx_alpha_drag: 1.0,
+            hit_fx_alpha_hold: 1.0,
+            hit_fx_alpha_flick: 1.0,
             hit_fx_color_tap: "".to_string(),
             hit_fx_color_drag: "".to_string(),
             hit_fx_color_hold: "".to_string(),
@@ -1530,6 +1562,12 @@ impl Config {
     #[inline]
     pub fn full_scrrn_judge(&self) -> bool {
         self.has_mod(Mods::FULL_SCREEN_JUDGE)
+    }
+
+    /// 严判（课题模式）：时间范围收成 `0.04 / 0.09 / 0.14` 再加半个帧时间。
+    #[inline]
+    pub fn strict_judge(&self) -> bool {
+        self.has_mod(Mods::STRICT_JUDGE)
     }
 
     /// 「落点宽度」覆盖值：`None` = 跟随判定范围（按按键宽度算），`Some` = 用这个固定的半宽。

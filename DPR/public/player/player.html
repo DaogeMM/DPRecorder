@@ -45,6 +45,13 @@
     } catch (e) {
       window.__dprwConfig = null;
     }
+    // 同一套约定的第三项：`__dprwPendingChartConfig` 是谱面包自带的那份强制配置（`config.toml`
+    // 经 DPR 白名单过滤、转成引擎写法后的差值）。编辑窗口拿它让「谱面修改」在预览里也生效。
+    try {
+      window.__dprwChartConfig = window.parent !== window ? window.parent.__dprwPendingChartConfig || null : null;
+    } catch (e) {
+      window.__dprwChartConfig = null;
+    }
   })();
 </script>
 <script>
@@ -119,6 +126,9 @@
 <script type="module" src="./player-api.js"></script>
 <script type="module">
   import init, { wm_status, wm_take_hitsounds, wm_debug_files, wm_time, wm_paused, wm_toggle_pause, wm_set_config, wm_audio_native } from "./wasm/dps_player.js";
+  // 另取一份模块命名空间：谱面自带配置那条导出只有重新编出来的 wasm 才有，写成具名 import 会在
+  // 旧产物上直接链接失败（整页白屏），从命名空间上取只是 `undefined`，跳过就行。
+  import * as dps_wasm from "./wasm/dps_player.js";
 
   // gl.js 顶层的 importObject.env 就是 wasm 的 env 导入表（canvas_width / glGenBuffers / ...）。
   // 打过 patch 的 wasm-bindgen 胶水不再自己提供 env，改成从这个全局对象取。
@@ -480,6 +490,15 @@
         wm_set_config(String(window.__dprwConfig));
       } catch (e) {
         console.warn("[dps-wasm] 应用宿主配置失败:", e);
+      }
+    }
+    // 谱面自带的配置排在宿主配置之后：谱面写明的键要盖住宿主那份（与渲染页导入时的
+    // `withChartConfig` 是同一套优先级）。`wasm` 还是旧产物（没有这项导出）时跳过。
+    if (window.__dprwChartConfig && typeof dps_wasm.wm_set_chart_config === "function") {
+      try {
+        dps_wasm.wm_set_chart_config(String(window.__dprwChartConfig));
+      } catch (e) {
+        console.warn("[dps-wasm] 应用谱面配置失败:", e);
       }
     }
     // `?paused=1`：编辑器预览默认停住。wm_toggle_pause 只往队列里塞一条请求，由引擎主循环的

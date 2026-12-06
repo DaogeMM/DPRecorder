@@ -178,10 +178,20 @@ export interface RenderConfig {
   noteScale: number;
   /** 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见 */
   noteAlpha: number;
+  /** TAP 不透明度：只压暗 TAP 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样，0 = 完全看不见 */
+  tapAlpha: number;
+  /** HOLD 不透明度：只压暗 HOLD 的头尾与条身（条身还要再乘长按条透明度）。1 = 原样，0 = 完全看不见 */
+  holdAlpha: number;
+  /** FLICK 不透明度：只压暗 FLICK 的贴图。1 = 原样，0 = 完全看不见 */
+  flickAlpha: number;
+  /** DRAG 不透明度：只压暗 DRAG 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样，0 = 完全看不见 */
+  dragAlpha: number;
   /** 长按条本体不透明度：只压暗条身，头尾端帽保持原样；曲线 / 扫线 / 旋转式长条整条一起变。1 = 原样，0 = 完全看不见 */
   holdBodyAlpha: number;
   /** 长按条宽度倍率：整条（条身、头尾与噪域方块）一起加宽。1 = 原样 */
   holdWidthScale: number;
+  /** 按键分片抗拉伸：只在按键被横向拉伸时生效，端帽与 FLICK 图标保持原比例；长按条宽度不算拉伸 */
+  noteSplitStretch: boolean;
   particle: boolean;
   particleSquare: boolean;
   /** 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右 + 上下，等价于把贴图转 180°）；只作用于 Tap / Drag / Flick，Hold 不翻 */
@@ -192,15 +202,23 @@ export interface RenderConfig {
   hitFxFollowRotation: boolean;
   /** 打击特效大小倍率：叠在资源包与「Rr」的值之上。1 = 原样 */
   hitFxScale: number;
-  /** 打击特效不透明度：乘在打击特效颜色的 alpha 上。1 = 原样，0 = 完全看不见 */
+  /** 打击特效不透明度：乘在打击特效染色的 alpha 上。1 = 原样，0 = 完全看不见 */
   hitFxAlpha: number;
-  /** 打击特效颜色 · TAP（#RRGGBB，留空 = 跟随资源包 / 「打击特效染色」） */
+  /** 打击特效不透明度 · TAP：只压暗 TAP 的打击特效。1 = 原样，0 = 完全看不见 */
+  hitFxAlphaTap: number;
+  /** 打击特效不透明度 · DRAG。1 = 原样 */
+  hitFxAlphaDrag: number;
+  /** 打击特效不透明度 · HOLD（头、尾与持续粒子同一条透明度） */
+  hitFxAlphaHold: number;
+  /** 打击特效不透明度 · FLICK */
+  hitFxAlphaFlick: number;
+  /** 打击特效染色 · TAP（#RRGGBB，留空 = 跟随资源包 / 「打击特效染色」） */
   hitFxColorTap: string;
-  /** 打击特效颜色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」） */
+  /** 打击特效染色 · DRAG（留空 = 跟随资源包 / 「打击特效染色」） */
   hitFxColorDrag: string;
-  /** 打击特效颜色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」） */
+  /** 打击特效染色 · HOLD（留空 = 跟随资源包 / 「打击特效染色」） */
   hitFxColorHold: string;
-  /** 打击特效颜色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」） */
+  /** 打击特效染色 · FLICK（留空 = 跟随资源包 / 「打击特效染色」） */
   hitFxColorFlick: string;
   /** 正弦轨迹：按键整体一直上下跳动（纯视觉，不影响判定），轨迹是正弦 A · sin(ω t + φ) */
   noteBounce: boolean;
@@ -218,6 +236,8 @@ export interface RenderConfig {
   stutterSpeedInterval: number;
   /** 卡顿变速每周期里冻结的比例（0~0.99）：前 80% 停住，后 20% 冲刺 */
   stutterSpeedFreeze: number;
+  /** 谱面倒放：整张谱面与音乐都从结尾往开头放，按键的落点不变（进度条倒转、分数改为扣分） */
+  reverse: boolean;
   playerAvatar: string | null;
   playerName: string;
   playerRks: number;
@@ -971,6 +991,9 @@ export interface RenderChart {
   id: number;
   path: string;
   isSelect: boolean;
+  /** 勾选顺序：后勾的序号更大，取消勾选时清掉。谱面融合拿它认出「最后勾的那张」当基谱，
+   *  光看列表顺序认不出来（列表还会被排序 / 筛选挪动）。 */
+  selectSeq?: number;
   chartInfo: ChartInfo;
 
   taskId: number | null;
