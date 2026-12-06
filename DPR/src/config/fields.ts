@@ -209,13 +209,19 @@ const RENDER_ITEM = {
   mirrorAngle: { widget: 'number', uiValue: 'number', unit: '度' },
   renderBg: {
     label: 'render-background',
-    tip: 'render-background-tip', widget: 'checkbox' },
+    tip: 'render-background-tip',
+    // 拖影开着时背景在界面上不可调：背景会跟着残影一起拖出重影。存的值不动，真正生效的那份
+    // 由 `config/couplings.ts` 的 `applyCouplings()` 在发渲染请求时压成「关」。
+    enabled: (ui) => !ui.preserveFramebuffer, widget: 'checkbox' },
   particle: {
     label: 'render-particle',
     tip: 'render-particle-tip', widget: 'checkbox' },
   particleSquare: {
     label: 'render-particle-square',
-    tip: 'render-particle-square-tip', widget: 'checkbox' },
+    tip: 'render-particle-square-tip',
+    // 方块碎片是「打击特效」的一部分（`dps` 里两个发射器都只在 `particle` 打开时才发射、才绘制），
+    // 打击特效关着时这一项不生效，灰掉等它开。
+    enabled: (ui) => ui.particle, widget: 'checkbox' },
   hitFxRandomFlip: { widget: 'checkbox' },
   hitFxRandomFlipChance: { widget: 'number', range: '0~1' },
   hitFxFollowRotation: {
@@ -331,15 +337,19 @@ const CHART = {
   },
   chartDebugUiBpmColor: {
     widget: 'checkbox',
+    // 染色与下方标注都跟在「实时 BPM」那一段上：那一段不显示时这几项没有落点。
+    enabled: (ui) => ui.chartDebugUiBpm,
     note: '没有独立控件：只在「界面调试」齿轮弹窗里勾，把非主流 BPM 的按键染色并在按键下方标出 BPM',
   },
   chartDebugUiBpmTextOffset: {
     widget: 'number',
     unit: '屏高',
+    enabled: (ui) => ui.chartDebugUiBpm,
     note: '没有独立控件：只在「界面调试」齿轮弹窗里调，染色 BPM 文本离按键中心向下的距离',
   },
   chartDebugUiBpmTextSize: {
     widget: 'number',
+    enabled: (ui) => ui.chartDebugUiBpm,
     note: '没有独立控件：只在「界面调试」齿轮弹窗里调，染色 BPM 文本的字号',
     range: '> 0',
   },
@@ -856,10 +866,11 @@ const PERFORMANCE = {
   aggressiveChart: { widget: 'checkbox' },
   aggressiveNote: {
     tip: 'aggressive-note-tips',
-    enabled: (ui) => ui.renderNote, widget: 'checkbox' },
+    // 总开关关着时子项不生效，界面上灰掉；生效值在构建配置时按总开关压一遍
+    enabled: (ui) => ui.renderNote && ui.aggressiveChart, widget: 'checkbox' },
   aggressiveParticle: {
     tip: 'aggressive-particle-tips',
-    enabled: (ui) => ui.particle || ui.particleSquare, widget: 'checkbox' },
+    enabled: (ui) => ui.particle && ui.aggressiveChart, widget: 'checkbox' },
   renderLineExtra: {
     tip: 'render-line-extra-tips',
     enabled: (ui) => ui.renderLine, widget: 'checkbox' },

@@ -21,6 +21,7 @@ mod noise_player;
 mod pjsk_convert;
 mod preview;
 mod render;
+mod rizline_convert;
 mod score_calc;
 mod split;
 mod task;
@@ -473,6 +474,9 @@ pub fn run() -> Result<()> {
             pjsk_convert::dpe_pjsk_probe,
             pjsk_convert::dpe_pjsk_convert,
             pjsk_convert::get_dpe_pjsk_dir_path,
+            rizline_convert::dpe_rizline_probe,
+            rizline_convert::dpe_rizline_convert,
+            rizline_convert::get_dpe_rizline_dir_path,
             debugger::open_debug_window,
             debugger::debug_context,
             debugger::debug_chart_files,

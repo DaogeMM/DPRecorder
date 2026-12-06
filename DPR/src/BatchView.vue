@@ -33,6 +33,7 @@ import { diffTier, diffLvl } from './tasks';
 import { DEFAULT_RENDER_CONFIG, type ChartInfo, type RenderConfig, type RenderChart, type Preset, type FileDropEvent, type Task } from './model';
 import { sameRenderConfig } from './config/useRenderConfig';
 import { alignResolution } from './config/resolution';
+import { applyCouplings } from './config/couplings';
 import { chartModMarker, chartSideOf } from './config/chartSide';
 import { readChartConfig, withChartConfig } from './chartConfig';
 import { jumpToFirstError, type FormError } from './formError';
@@ -316,6 +317,8 @@ async function buildParams(chart: RenderChart) {
   // 否则按比值把分辨率对齐 —— 预设里那份可能是老版本存的「4 : 3 配 1920×1080」，
   // 直接拿去渲染会得到 16 : 9 的画幅加左右黑边（见 `alignResolution`）。
   if (!forced?.resolution) config = alignResolution(config);
+  // 预设里存的是用户原先的选择，压制关系（拖影压背景/抗锯齿、罗马音压中文…）在发请求这一刻才算。
+  config = applyCouplings(config);
   // 预览片段窗口不超过 15 秒：预览开始 / 结束时间现在是**配置项**，所以这条校验跟着配置走
   // （渲染页那边由 ConfigView.buildConfig() 保证；批量页直接读预设里那份 config）。
   if (config.previewEnd && config.previewEnd - config.previewStart > 15) {

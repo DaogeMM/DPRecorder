@@ -38,6 +38,7 @@ import noisePlayerzhCN from './locales/zh-CN/noise-player.json';
 import malodyzhCN from './locales/zh-CN/malody.json';
 import berryzhCN from './locales/zh-CN/berry.json';
 import pjskzhCN from './locales/zh-CN/pjsk.json';
+import rizlinezhCN from './locales/zh-CN/rizline.json';
 import debuggerzhCN from './locales/zh-CN/debugger.json';
 import scorezhCN from './locales/zh-CN/score.json';
 
@@ -61,6 +62,7 @@ const i18n = createI18n({
       ...malodyzhCN,
       ...berryzhCN,
       ...pjskzhCN,
+      ...rizlinezhCN,
       ...debuggerzhCN,
       ...scorezhCN,
     },

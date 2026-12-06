@@ -530,7 +530,7 @@ async function getPresets() {
    谱面解析完按宽高比改分辨率都是程序化写入（写完叫一声 `markProgrammatic()`），
    所以基准是「上一批程序化写入落定之后构建出来的那份配置」(`baseline`)，而不是预设里存的那份。
    拿预设比不行：预设可能少几个键、键序也不同（后端结构体顺序 vs 字段表顺序），套用时既会按默认值补，
-   又会被 `useRenderConfig` 里那些联动改写，于是「刚选中预设、一个字都没改」也会被算成改过。
+   于是「刚选中预设、一个字都没改」也会被算成改过。
    比对的是 `buildConfigFromFields()`（还没过表单校验的那份），所以把某个字段改回原值，星号自己就消失。
    防抖 400ms：拖一次滑杆、连点加减号不要每一下都往外发。 */
 const dirty = ref(false);
@@ -881,7 +881,9 @@ defineExpose({
       <PhiSection id="sec-params" :title="t('title.params')">
         <div class="cfg-grid">
           <!-- ===== 勾选框在前 ===== -->
-          <CfgSwitch field="hardwareAccel" :label="t('hw-accel')" v-model="hwAccel" :tip="t('hw-accel-tips')" />
+          <!-- MPEG4 是软件编码，`get_encoder()` 在它这里先返回、根本不看「硬件加速」，
+               选它时这一项没有作用，灰掉。 -->
+          <CfgSwitch field="hardwareAccel" :label="t('hw-accel')" v-model="hwAccel" :tip="t('hw-accel-tips')" :disabled="encoder === encoderList[2]" />
           <!-- 「高性能模式」在设置页（挨着「默认展开侧边栏」）：
                它是 app 配置项、由后端在提交渲染时注入，不是每份渲染配置的开关；
                所以本页不出现第二个「性能」开关。 -->
@@ -889,8 +891,8 @@ defineExpose({
           <CfgSwitch field="renderLoading" v-model="renderLoading" />
           <!-- 三级菜单：激进优化紧跟渲染管线开关；
                子项收进齿轮弹窗，勾选框只管开关。
-               子项里不用再判 `aggressiveChart` —— `useRenderConfig.ts:317-328` 的 watch 会在
-               关闸门时把 note / particle 一起置 false。 -->
+              子项不用自己判 `aggressiveChart`：总开关关着时它们在规格表里被灰掉，
+              生效值由 `config/couplings.ts` 的 `applyCouplings()` 在发渲染请求时压一遍。 -->
           <PhiSubMenu field="aggressiveChart" :default-value="DEFAULT_RENDER_CONFIG.aggressiveChart" id="sec3-aggressive" :label="t('aggressive-chart')" :tip="t('aggressive-chart-tips')" v-model="aggressiveChart">
             <div class="cfg-grid">
               <CfgSwitch field="aggressiveNote" v-model="aggressiveNote" />
@@ -927,13 +929,14 @@ defineExpose({
           </CfgField>
           <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
             <!-- 配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
-                 `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值 -->
-            <v-text-field type="number" density="compact" hide-details="auto" style="max-width: 96px" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
+                 `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值。
+                 两个框按剩余宽度平分（原来各限 96px，整行比上下两格窄一截）。 -->
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
             <span class="cfg-colon">:</span>
-            <v-text-field type="number" density="compact" hide-details="auto" style="max-width: 96px" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
           </CfgField>
           <!-- 这一格是最大粒子数；「偏移」「总分」在谱面信息里（见 RenderView 的 chart-info 插槽）。 -->
-          <CfgField field="maxParticles" :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle && !particleSquare" :rules="[RULES.notEmpty]" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
+          <CfgField field="maxParticles" :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle" :rules="[RULES.notEmpty]" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
           <CfgField field="previewStart" :label="t('info.previewStart')" :tip="t('info.previewStart-tip')">
             <v-text-field type="text" density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" v-model="previewStart" @change="previewStart = normalizeSecondsText(previewStart)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
@@ -975,7 +978,8 @@ defineExpose({
                两个独立布尔键，两条互不影响。
                `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
           <CfgSwitch field="roman" v-model="roman" />
-          <CfgSwitch field="chinese" v-model="chinese" />
+          <!-- 两个都开着时罗马音的优先级更高（`applyCouplings` 把中文压成关），所以中文在罗马音开着时不可点。 -->
+          <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
           <!-- Milthm 界面还没完工，入口先不露出；配置项（renderUiMilthm）仍可由 config.toml 打开。
                完工后把这一行放回去即可。 -->
           <!-- <CfgSwitch field="renderUiMilthm" v-model="renderUiMilthm" /> -->
@@ -1000,7 +1004,9 @@ defineExpose({
                                        简化噪域文字 → 文字颜色、文字淡色 )
                             强制定位 →( 强制定位范围着色 / 矩形高度·宽度·时间窗 )
              判定范围     → 显现时间 / 不透明度 / 过渡时间 / 宽度 / 长度 / 颜色
-             激进优化     → 按键激进优化 / 粒子激进优化 -->
+             激进优化     → 按键激进优化 / 粒子激进优化
+             拖影效果     → 背景 / 抗锯齿（拖影画在单采样累积缓冲上，见 `config/couplings.ts`）
+             罗马音 ↔ 中文（互相关闭：打开一个就把另一个关掉） -->
       <!-- 显示名是「元素」/ "Elements"，但 locale 键 `render-item`、DOM id `sec-render-item`、
            `fields.ts` 里的分组键都还是旧的 `render-item`（只改了显示值）。
            下面两处注释里出现的「谱面元素」是旧显示名的引用，保留。 -->
@@ -1012,19 +1018,21 @@ defineExpose({
                          「判定线」这一格排第 5，与「判定线」分区表头那个 ⏻ 是同一个
                          `renderLine`，所以那边照样能开关、子项照样跟着变灰。 -->
                     <CfgSwitch field="renderNote" v-model="renderNote" />
-                    <CfgSwitch field="renderDoubleHint" v-model="renderDoubleHint" />
+                    <CfgSwitch field="renderDoubleHint" v-model="renderDoubleHint" :disabled="!renderNote" />
                     <CfgSwitch field="particle" v-model="particle" />
-                    <CfgSwitch field="particleSquare" v-model="particleSquare" />
+                    <CfgSwitch field="particleSquare" v-model="particleSquare" :disabled="!particle" />
                     <CfgSwitch :label="t('render-line')" :tip="t('render-line-tip')" v-model="renderLine" field="renderLine" />
                     <CfgSwitch field="renderBlockArea" v-model="renderBlockArea" />
                     <!-- 背景：「拖影效果」开着时必须关掉（那一趟会整屏盖掉上一帧，见 `sec-more-chart`），
-                         所以那时这个开关是灰的（值由 useRenderConfig 的联动强制写成 false）。 -->
-                    <CfgSwitch field="renderBg" v-model="renderBg" />
+                         所以那时这个开关灰掉、点不动 —— 与「打击特效」关掉时它下面那几个一样，
+                         用模板上的 `:disabled` 灰；界面上选的值不动，交出去的生效值由
+                         `config/couplings.ts` 的 `applyCouplings()` 压成 false。 -->
+                    <CfgSwitch field="renderBg" v-model="renderBg" :disabled="preserveFramebuffer" />
                     <CfgSwitch field="renderUiPause" v-model="renderUiPause" />
                     <CfgSwitch field="renderUiName" v-model="renderUiName" />
                     <CfgSwitch field="renderUiScore" v-model="renderUiScore" />
                     <CfgSwitch field="renderUiDifficulty" v-model="renderUiDifficulty" />
-                    <CfgSwitch field="renderUiLevel" v-model="renderUiLevel" />
+                    <CfgSwitch field="renderUiLevel" v-model="renderUiLevel" :disabled="!renderUiDifficulty" />
                     <CfgSwitch field="renderUiCombo" v-model="renderUiCombo" />
                     <CfgSwitch field="renderUiBar" v-model="renderUiBar" />
                     <!-- 「附加着色器」：谱面 extra.json 里的表演着色器开关，
@@ -1069,8 +1077,9 @@ defineExpose({
           <!-- 判定偏移与上隐 / 下隐窗口都是谱面怎么呈现的数值，挨着「谱面缩放」排：
                缩放 → 偏移 → 窗口。三项都是配置项，会进预设与 config.toml。 -->
           <CfgField field="judgeOffset" :label="t('judgeOffset')" :tip="t('judgeOffset-tip')"><v-text-field density="compact" hide-details="auto" v-model="judgeOffset" type="number" :rules="[RULES.notEmpty]"></v-text-field></CfgField>
-          <CfgField field="fadeAbove"><v-text-field density="compact" hide-details="auto" v-model="fadeAbove" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="fadeBelow"><v-text-field density="compact" hide-details="auto" v-model="fadeBelow" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 上隐 / 下隐裁的是按键的可视窗口，按键关掉时没有作用，跟着灰掉。 -->
+          <CfgField field="fadeAbove"><v-text-field density="compact" hide-details="auto" v-model="fadeAbove" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="fadeBelow"><v-text-field density="compact" hide-details="auto" v-model="fadeBelow" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <!-- 0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用），0 等于不压暗（见上面的 watch）。 -->
           <CfgField field="backgroundDim" :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
           <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
@@ -1092,9 +1101,9 @@ defineExpose({
           <CfgSwitch field="negativeLengthHold" v-model="negativeLengthHold" />
           <CfgSwitch field="hideNotesOnNegativeLineAlpha" v-model="hideNotesOnNegativeLineAlpha" />
           <CfgSwitch field="noteSplitStretch" v-model="noteSplitStretch" :disabled="!renderNote" />
-          <!-- Hold 打击特效跟着「特效粒子」走，所以它的上级链比上面三个多一条 -->
+          <!-- Hold 打击特效跟着「打击特效」走，所以它的上级链比上面三个多一条 -->
           <CfgField field="holdParticleIntervalRatio" :label="t('info.hold-particle-interval-ratio')" :tip="t('info.hold-particle-interval-ratio-tip')">
-            <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderNote || (!particle && !particleSquare)" :rules="[RULES.positive]" v-model="holdParticleIntervalRatio"></v-text-field>
+            <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderNote || !particle" :rules="[RULES.positive]" v-model="holdParticleIntervalRatio"></v-text-field>
           </CfgField>
           <CfgField field="noteScale" :label="t('note-scale')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
           <!-- 按键透明度：行里平时显示总透明度，齿轮里是四种键型各自的透明度 -->
@@ -1205,19 +1214,34 @@ defineExpose({
           <!-- 噪域置于着色器上层 / 忽略谱面噪域皮肤：与「噪域调试」同属噪域叠画方式，排在它后面。 -->
           <CfgSwitch field="blockAreaDrawOnTop" v-model="blockAreaDrawOnTop" />
           <CfgSwitch field="blockAreaIgnoreSkin" v-model="blockAreaIgnoreSkin" />
-          <CfgField field="blockAreaDensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDensity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNormalColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNormalColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaDisplaceStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaColorRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" v-model="blockAreaColorRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaFillStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || blockAreaLava" v-model="blockAreaFillStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaPixelScale"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaPixelScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaDisplaceSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 文本框按功能分组，组的顺序与上面的勾选框一致：噪声斑点 → 噪域扭曲 → 噪域火花 →
+               噪域悬停，最后是不挂勾选框的外观项。 -->
+          <!-- 噪声斑点：往填充色里混的那层噪声（shader 里就是 `_DisplaceBlendIntensity` 这一项），
+               跟着是噪声纹理的采样与演化、亮部着色。 -->
+          <CfgField field="blockAreaDisplaceBlend"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" v-model="blockAreaDisplaceBlend" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaNoiseRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaHoverRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaHover" v-model="blockAreaHoverRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaNoiseSmoothness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseSmoothness" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="blockAreaEdgeNoise"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaEdgeNoise" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <!-- 「噪域外观」：边界不透明度 / 颜色、辉光强度 / 颜色、流光速度 / 亮度、未激活块不透明度。
+          <CfgField field="blockAreaNoiseEvoSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseEvoSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaNoiseTint"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNoiseTint" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <!-- 噪域扭曲：把场景采样推开的那几项（位移幅度、流速、颗粒大小、取色距离与取色模糊）。 -->
+          <CfgField field="blockAreaDisplaceStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaDisplaceSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisplaceSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaPixelScale"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaPixelScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="blockAreaColorRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" v-model="blockAreaColorRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaColorBlur"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaColorBlur" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 噪域火花：颜色、密度与亮度、沿噪声的色相抖动、采样缩放。 -->
+          <CfgField field="blockAreaSparkColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaSparkOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkOpacity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaSparkHueShift"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkHueShift" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaSparkDisplace"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkDisplace" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 噪域悬停：只有光晕半径一项。 -->
+          <CfgField field="blockAreaHoverRadius"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaHover" v-model="blockAreaHoverRadius" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <!-- 噪域外观（没有对应勾选框）：整体配色、掩码粒度、填充、边界 / 辉光 / 流光、未激活块不透明度。
                三个颜色留空 = 官方色（边界与辉光仍跟着「噪域颜色」的色相旋转）。 -->
+          <CfgField field="blockAreaNormalColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNormalColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
+          <CfgField field="blockAreaDensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDensity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="blockAreaFillStrength"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || blockAreaLava" v-model="blockAreaFillStrength" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="blockAreaEdgeNoise"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaEdgeNoise" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaEdgeOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaEdgeOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
           <CfgField field="blockAreaEdgeColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaEdgeColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
           <CfgField field="blockAreaGlowIntensity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaGlowIntensity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
@@ -1225,15 +1249,6 @@ defineExpose({
           <CfgField field="blockAreaShineSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaShineSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaShineBrightness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaShineBrightness" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="blockAreaDisabledOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaDisabledOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-          <!-- 「噪域细节」：取色模糊（让场景快照不再一块块像素）、噪点演化速度、火花颜色与强度。 -->
-          <CfgField field="blockAreaColorBlur"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaColorBlur" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNoiseEvoSpeed"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaNoiseEvoSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaSparkColor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkColor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaSparkOpacity"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkOpacity" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaSparkHueShift"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkHueShift" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaSparkDisplace"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaSpark" v-model="blockAreaSparkDisplace" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="blockAreaNoiseTint"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderBlockArea" v-model="blockAreaNoiseTint" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
-          <CfgField field="blockAreaDisplaceBlend"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea || !blockAreaDistort" v-model="blockAreaDisplaceBlend" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
         </div>
       </PhiSection>
 
@@ -1371,7 +1386,7 @@ defineExpose({
           <!-- 透明度染色：普通条目（不是三级菜单行），与下面的「谱面进水」同处一个网格。 -->
           <CfgSwitch field="alphaTint" v-model="alphaTint" />
           <!-- 拖影效果 = 「保留帧缓冲」：每帧先把上一帧整屏铺回来再叠本帧，残影一直留着。
-               画在单采样的累积缓冲上，所以开着时抗锯齿会被强制关掉，见 `config/useRenderConfig.ts`。 -->
+               画在单采样的累积缓冲上，所以开着时抗锯齿会被强制关掉，见 `config/couplings.ts`。 -->
           <CfgSwitch field="preserveFramebuffer" v-model="preserveFramebuffer" />
           <!-- 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右 + 上下 = 转 180°），
                概率收在这一行的齿轮弹窗里；「打击特效」关掉时没有东西可翻，整行跟着禁用。 -->
@@ -1425,11 +1440,12 @@ defineExpose({
           </PhiSubMenu>
           <!-- 下面这一整块（判定范围三级菜单 + 判定模式 + 判定偏移）都在本分区，
                `:disabled` / 依赖关系见各条自己的说明。 -->
-          <PhiSubMenu field="renderJudgeRange" :default-value="DEFAULT_RENDER_CONFIG.renderJudgeRange" id="sec3-judge-range" :label="t('render-judge-range')" :tip="t('render-judge-range-tips')" v-model="renderJudgeRange">
+          <!-- 判定范围画在按键上（判定线与长条都算按键），按键关掉时没有作用，跟着灰掉。 -->
+          <PhiSubMenu field="renderJudgeRange" :default-value="DEFAULT_RENDER_CONFIG.renderJudgeRange" id="sec3-judge-range" :label="t('render-judge-range')" :tip="t('render-judge-range-tips')" :disabled="!renderNote" v-model="renderJudgeRange">
             <div class="cfg-grid">
               <!-- 噪域遮蔽：只在噪域本身开着的时候才有意义（判定范围要在噪域那块矩形处淡出），
                    所以跟着「噪域」分区总开关一起禁用。按一行两个的排布排在最前。 -->
-              <CfgSwitch field="judgeRangeNoiseOcclusion" v-model="judgeRangeNoiseOcclusion" />
+              <CfgSwitch field="judgeRangeNoiseOcclusion" v-model="judgeRangeNoiseOcclusion" :disabled="!renderBlockArea && !simplifiedBlockArea" />
               <CfgField field="judgeRangeTime" :label="t('judge-range-time')"><v-text-field density="compact" hide-details="auto" :model-value="String(judgeRangeTime)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) judgeRangeTime = n; }" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
               <CfgField field="judgeRangeAlpha"><v-text-field density="compact" hide-details="auto" v-model="judgeRangeAlpha" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
               <!-- 「过渡时间」不是 RenderConfig 的键，是 judgeRangeFadeTime 的界面投影

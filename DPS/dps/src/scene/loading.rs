@@ -164,6 +164,9 @@ impl Scene for LoadingScene {
             render_target: self.target,
             ..Default::default()
         });
+        // 关掉背景（`render_bg = false`）时整屏没有东西铺满，不清帧的话上一帧就留在屏幕上，
+        // 看起来是加载界面也在拖影。背景开着时这一下也照做，反正紧接着会被整张背景盖住。
+        clear_background(BLACK);
         if self.config.render_bg {
             draw_background(*self.background, self.config.render_bg_dim);
         }

@@ -1,0 +1,38 @@
+{
+  "rizline-import": "Rizline 转谱",
+
+  "rizline-loading": "读取谱面…",
+  "rizline-converting": "转换中…",
+  "rizline-no-charts": "这个输入里没有能转的谱面",
+  "rizline-not-rizline": "只能拖入谱面包文件夹、`.zip` 谱面包，或一张 `chart.json`",
+
+  "rizline-col-diff": "难度",
+  "rizline-col-notes": "音符",
+  "rizline-col-file": "文件",
+
+  "rizline-config": "配置",
+  "rizline-layout": "排布",
+  "rizline-line-y": "判定线高度",
+  "rizline-line-y-tip": "判定线在屏幕上的高度",
+  "rizline-width": "按键宽度",
+  "rizline-width-tip": "轨道宽=1，再乘这个倍率",
+  "rizline-drag-width": "黄键宽度",
+  "rizline-drag-width-tip": "黄键在轨宽之外的倍率，1 = 按轨宽铺满",
+  "rizline-speed": "下落速度",
+  "rizline-speed-tip": "音符每秒下落的屏幕高度",
+  "rizline-level": "难度定数",
+  "rizline-level-tip": "留 0 用谱面自带的定数（包内 `info` 的 `diff`）",
+  "rizline-delay": "延迟（毫秒）",
+  "rizline-delay-tip": "正数让音乐晚于谱面，负数相反",
+
+  "rizline-output": "输出列表",
+  "rizline-col-name": "谱面名",
+  "rizline-col-path": "路径",
+  "rizline-col-delete": "移除",
+  "rizline-open-render": "用渲染页打开",
+
+  "rizline-open-dir": "打开输出文件夹",
+  "rizline-preview": "预览",
+  "rizline-convert": "生成谱面",
+  "rizline-done": "已生成谱面包（{notes} 个音符）"
+}

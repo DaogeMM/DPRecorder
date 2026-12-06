@@ -26,6 +26,7 @@ import CfgSwitch from '@/components/CfgSwitch.vue';
 import PhiGroup from '@/components/PhiGroup.vue';
 import PhiSection from '@/components/PhiSection.vue';
 import { readChartConfig, withChartConfig } from '@/chartConfig';
+import { applyCouplings } from '@/config/couplings';
 import { toast, toastError } from '@/common';
 import { chartModMarker, chartSideOf } from '@/config/chartSide';
 import { DEFAULT_RENDER_CONFIG } from '@/model';
@@ -358,7 +359,7 @@ async function previewOutput(row: ToolOutput) {
       // 谱面自带的配置读不出来不该挡住预览：按「没带这份配置」处理，原因照旧提示
       fail(error);
     }
-    const config = withChartConfig(workingRenderConfig(), forced);
+    const config = applyCouplings(withChartConfig(workingRenderConfig(), forced));
     const info = { ...parsed, ...chartSideOf(config, chartModMarker(config, t, parsed.difficulty)) };
     await invoke('preview_chart', { params: { path: row.path, info, config } });
   } catch (error) {

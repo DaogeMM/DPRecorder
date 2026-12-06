@@ -53,6 +53,7 @@ import * as dialog from "@tauri-apps/plugin-dialog"
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { StorageSerializers, useStorage } from '@vueuse/core';
 import { finishPageLoad } from './pageLoad';
+import { applyCouplings } from './config/couplings';
 
 const router = useRouter();
 
@@ -396,6 +397,9 @@ async function buildParams() {
   // 谱面自己写了 `resolution` 就以它为准；否则按比值对齐分辨率（谱面可能只改了 `aspectRatio`，
   // 那样成片仍是原分辨率的画幅、四周留黑边，见 `alignResolution`）。
   if (!chartForcedConfig.value?.resolution) config = alignResolution(config);
+  // 「一个配置压住另一个」的换算只在发请求这一刻做：界面与工作配置里保留用户原先的选择
+  // （开着拖影刷新界面，背景不会再被永久关掉），这里给后端的是生效值。
+  config = applyCouplings(config);
   if (!(await checkAppendants(config))) return null;
   // 谱面侧渲染参数（宽高比 / 强制宽高比 / 折叠式入场 / 判定线长度 / 总分 / 预览起止 / 偏移 /
   // 背景压暗 …）现在是配置项：**以配置为准**，所以展开在谱面信息**之后**覆盖同名键。

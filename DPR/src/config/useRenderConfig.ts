@@ -6,7 +6,8 @@
  * 现在的做法是：
  *   - 界面状态由 ./fields.ts 的规格表**生成**，一个键一个槽位，不可能多也不可能少；
  *   - 界面值 ↔ 配置值的换算按规格表逐键跑，不再手抄两遍；
- *   - 只有「换算不看规格、而要看别的状态」的少数地方才写死（见下面 SYNC 与 WATCH 两节）。
+ *   - 只有「换算不看规格、而要看别的状态」的少数地方才写死（见下面 SYNC 与「联动」两节；
+ *     联动只在发渲染请求时换算，不改界面上的选择）。
  *
  * 依赖方向： ConfigView / sections/* → 本文件 → fields.ts → model.ts
  */
@@ -228,6 +229,9 @@ export function useRenderConfig() {
   }
 
   /* --------------------------- buildConfig ------------------------ */
+  /** 只把界面上的值收成配置，**不做任何「一个配置压住另一个」的换算**：那些关系会写进
+   *  工作配置与预设，刷新界面时把用户原先的选择也一起改掉（例如开着拖影刷新后背景被关）。
+   *  压制关系改在发渲染请求时用 `config/couplings.ts` 的 `applyCouplings()` 算一份副本。 */
   function buildConfig(): RenderConfig {
     const ctx = mkCtx();
     const out: Record<string, unknown> = {};
@@ -355,50 +359,10 @@ export function useRenderConfig() {
   }
 
   /* ---------------------------- 联动 ------------------------------
-   * 照抄原来 ConfigView.vue 里的 watch，语义一字不差。 */
-  watch(
-    () => ui.volumeSfx,
-    (volume) => {
-      if (ui.forceLimit && volume > ui.limitThreshold) ui.limitThreshold = volume;
-    }
-  );
-  watch(
-    () => ui.limitThreshold,
-    (limit) => {
-      if (ui.forceLimit && limit < ui.volumeSfx) ui.volumeSfx = limit;
-    }
-  );
-  watch(
-    () => ui.loudnessEqualization,
-    (value) => {
-      if (value && ui.volumeMusic < 0.6) ui.volumeMusic = 1.0;
-    }
-  );
-  watch([() => ui.renderBg, () => ui.sampleCount], ([bg]) => {
-    if (bg) ui.preserveFramebuffer = false;
-  });
-  watch(
-    () => ui.preserveFramebuffer,
-    (pre) => {
-      if (!pre) return;
-      ui.renderBg = false;
-    }
-  );
-  // 拖影画在一张单采样的累积缓冲上，抗锯齿拿不到残影、还会白算一遍：
-  // 拖着开着就把抗锯齿选回「关」；反过来选了 MSAA / FXAA 就关掉拖影。
-  watch(
-    () => ui.preserveFramebuffer,
-    (value) => {
-      if (value) ui.sampleCount = '1';
-    }
-  );
-  watch(
-    () => ui.sampleCount,
-    (sam) => {
-      if (sam === '1') return;
-      ui.preserveFramebuffer = false;
-    }
-  );
+   * 「一个配置压住另一个」不在这里做（不再用 watch 改界面上别的配置）：关系写在
+   * `config/couplings.ts` 的 `applyCouplings()` 里，发渲染请求时一次性换算；被压住的那一项在
+   * `fields.ts` / 模板里灰掉，界面上选的值与工作配置保持原样。
+   * 例外是罗马音与中文：这不是「压住」而是二选一，打开一个就把另一个关掉，两个开关此起彼落。 */
   watch(
     () => ui.roman,
     (value) => {
@@ -411,18 +375,6 @@ export function useRenderConfig() {
       if (value) ui.roman = false;
     }
   );
-  watch(
-    () => ui.aggressiveChart,
-    (chart) => {
-      if (!chart) {
-        ui.aggressiveNote = false;
-        ui.aggressiveParticle = false;
-      }
-    }
-  );
-  watch([() => ui.aggressiveNote, () => ui.aggressiveParticle], ([note, particle]) => {
-    if (note || particle) ui.aggressiveChart = true;
-  });
 
   /* --------------------------- 材质包刷新 ------------------------- */
   /** 重新读材质包列表，返回**是否真的改写了界面上选中的那个包**。

@@ -63,6 +63,7 @@ export const PARTS: Part[] = [
       { name: 'malody-import', icon: 'mdi-file-import-outline' },
       { name: 'berry-import', icon: 'mdi-file-import-outline' },
       { name: 'pjsk-import', icon: 'mdi-file-import-outline' },
+      { name: 'rizline-import', icon: 'mdi-file-import-outline' },
     ],
     // 设置页与 DPR 共用同一份（标题随部分变），所以这里也要写上，
     // 不然在 DPE 里点设置就会被当成 DPR 的路由、切换器跟着弹回 DPR。
@@ -74,6 +75,7 @@ export const PARTS: Part[] = [
       'malody-import',
       'berry-import',
       'pjsk-import',
+      'rizline-import',
       'settings',
     ],
   },
