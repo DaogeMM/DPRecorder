@@ -18,6 +18,7 @@ pub(crate) use special::*;
 
 use crate::{
     common::{get_output_dir, parse_args, read_config, test_output_dir},
+    diagnose,
     ipc::IPCEvent,
     task::generate_filename,
     ASSET_PATH,
@@ -245,21 +246,34 @@ fn mark_readback_flip(enabled: bool) {
     }
 }
 
+/// 命令行里显示一段参数：带空格的加双引号，好让人直接复制去终端里跑。
+///
+/// 只用于**显示**（日志与 `[渲染] ffmpeg 命令` 那行）；真正的参数仍按原样交给 `Command`，
+/// 所以这里的引号规则不必与 Windows 的解析完全一致。
+fn quote_arg(arg: &str) -> String {
+    if arg.is_empty() || arg.contains(|c: char| c.is_whitespace() || c == '"') {
+        format!("\"{}\"", arg.replace('"', "\\\""))
+    } else {
+        arg.to_owned()
+    }
+}
+
 pub async fn build_player(config: &RenderConfig) -> Result<BasicPlayer> {
-    Ok(BasicPlayer {
-        avatar: if let Some(path) = &config.player_avatar {
-            Some(
-                Texture2D::from_file_with_format(
-                    &tokio::fs::read(path)
-                        .await
-                        .with_context(|| tl!("load-avatar-failed"))?,
-                    None,
-                )
-                .into(),
+    // 空串等同于「没选头像」（界面把清空也存成 `Some("")`），别拿空路径去读文件。
+    let avatar = match config.player_avatar.as_deref().map(str::trim) {
+        Some(path) if !path.is_empty() => Some(
+            Texture2D::from_file_with_format(
+                &tokio::fs::read(path)
+                    .await
+                    .with_context(|| tl!("load-avatar-failed"))?,
+                None,
             )
-        } else {
-            None
-        },
+            .into(),
+        ),
+        _ => None,
+    };
+    Ok(BasicPlayer {
+        avatar,
         id: 0,
         rks: config.player_rks,
     })
@@ -275,6 +289,7 @@ pub async fn generate_resource(
     PathBuf,
     RenderConfig,
     ChartInfo,
+    PathBuf,
 )> {
     if is_cli {
         let (args_input, args_output, args_config, args_info) =
@@ -346,7 +361,7 @@ pub async fn generate_resource(
             PathBuf::new()
         };
 
-        Ok((fs, output_path, config, info))
+        Ok((fs, output_path, config, info, PathBuf::from(path)))
     } else {
         let mut stdin = std::io::stdin().lock();
 
@@ -370,10 +385,51 @@ pub async fn generate_resource(
         apply_chart_animations(&mut config, &path);
         let info = params.info;
 
-        Ok((fs, output_path, config, info))
+        Ok((fs, output_path, config, info, path))
     }
 }
 
+
+/// 开渲前至少要留出的空间：一次渲染的中间产物 + 成片动辄几 GB，写满时 ffmpeg 只会留一句
+/// `No space left on device`，整段渲染时间白费。
+const SPACE_BEFORE_RENDER: u64 = 1024 * 1024 * 1024;
+/// 渲染途中每 30 秒复查一次时要求的最低余量（已经写进去的东西不能白丢）。
+const SPACE_WHILE_RENDERING: u64 = 300 * 1024 * 1024;
+/// 渲染途中复查余量的间隔。
+const SPACE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+
+/// 检查输出文件所在分区还剩多少空间；问不到（网络盘 / 非本地盘）就当没有约束。
+fn require_output_space(output_path: &Path, minimum: u64) -> Result<()> {
+    let Some(dir) = output_path.parent() else {
+        return Ok(());
+    };
+    match diagnose::free_space(dir) {
+        Some(free) if free < minimum => bail!(
+            "输出目录剩余空间不足：{} 只剩 {}，至少需要 {}。清理磁盘，或把输出目录换到别的分区再渲染（{}）",
+            dir.display(),
+            diagnose::format_bytes(free),
+            diagnose::format_bytes(minimum),
+            output_path.display()
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// ffmpeg 版本偏旧时提示一句。
+///
+/// 再老的版本缺 `alimiter` / `rubberband` 这些滤镜，滤镜链构建失败时只报一句
+/// `No such filter`，用户对不上号。只提示、不拦：能跑通的旧版本不该被挡在门外。
+fn warn_old_ffmpeg(ffmpeg: &str) {
+    let Some((major, minor)) = ffmpeg_version(ffmpeg) else {
+        return;
+    };
+    if (major, minor) < (4, 2) {
+        crate::console!(
+            warn,
+            "[预检] 这份 ffmpeg 是 {major}.{minor}，版本偏旧：缺滤镜时会渲染失败，建议换 5.0 以上的完整版"
+        );
+    }
+}
 
 pub async fn main(cmd: bool) -> Result<()> {
     // 渲染全程静音：引擎里的实时播放（AUTOPLAY 按键音、进水受击 / 死亡音效、BGM、结尾曲）
@@ -382,7 +438,7 @@ pub async fn main(cmd: bool) -> Result<()> {
     // 长谱面渲染期间别让系统睡过去：渲染一停，ffmpeg 子进程与帧读回都会一起卡住
     let _awake = SleepGuard::new();
     let loading_time = Instant::now();
-    let (mut fs, output_path, mut config, info) = generate_resource(cmd, true).await?;
+    let (mut fs, output_path, mut config, info, chart_path) = generate_resource(cmd, true).await?;
     // 高性能模式的第一件事：在碰 GL / 建窗口**之前**把高能显卡偏好在进程上设好
     // （后面 `get_internal_gl()` 才会创建 GL 上下文）。见 `prefer_high_performance_gpu`。
     if config.high_performance {
@@ -409,6 +465,9 @@ pub async fn main(cmd: bool) -> Result<()> {
     let Some(ffmpeg) = find_ffmpeg()? else {
         bail!("FFmpeg not found")
     };
+    // 预检：ffmpeg 版本偏旧 / 输出分区空间不够都在这里先说出来，别等渲到一半才失败
+    warn_old_ffmpeg(&ffmpeg);
+    require_output_space(&output_path, SPACE_BEFORE_RENDER)?;
 
     let pause_requested = Arc::new(AtomicBool::new(false));
     if !cmd {
@@ -610,6 +669,25 @@ pub async fn main(cmd: bool) -> Result<()> {
     let mut output_music = Array1::from_vec(vec![0.0_f32; output_music_len]);
     let mut output_sfx = Array1::from_vec(vec![0.0_f32; output_sfx_len]);
     let mut output_ending_music = Array1::from_vec(vec![0.0_f32; output_ending_music_len]);
+    // 结尾曲的长度是「视频时长 − 结尾曲该开始的位置」，没配「结尾长度」时算出来就是 0：
+    // 这时整条结尾轨都跳过（下面连 `[3:a]` 这个输入和滤镜一起撤掉）。留着一条空 wav 交给
+    // 主 ffmpeg，只会换来 `Ignoring maximum wav data size` 与 `Output file is empty,
+    // nothing was encoded` 两条看着像渲染出了问题的告警。
+    let has_ending_music = output_ending_music_len > 0;
+    // 配了「结尾长度」却算不出结尾曲的长度，只有两种可能：视频比结尾曲该开始的位置还短，
+    // 或者资源包里的结尾曲是空的。两种都给一句提示 —— 不然用户只会看到主 ffmpeg 的
+    // `Output file is empty`，以为渲染本身出了问题。
+    if config.ending_length > 0. && !has_ending_music {
+        crate::console!(
+            warn,
+            "[预检] 视频只有 {:.2}s，比结尾曲起点 {:.2}s 还短：这次不会有结尾曲（调小「结尾长度」或不用它即可）",
+            video_length,
+            output_ending_music_delay
+        );
+    }
+    if config.ending_length > 0. && has_ending_music && ending_music.is_empty() {
+        crate::console!(warn, "[预检] 资源包里的结尾曲是空的：成片里不会有结尾曲");
+    }
 
     // 「立体按键」：打击音按按键横向位置偏到对应声道；关闭时两个增益都是 1，走原来的整段相加。
     let stereo_hit = config.stereo_hit;
@@ -858,7 +936,27 @@ pub async fn main(cmd: bool) -> Result<()> {
                 writer.flush()?;
 
                 drop(writer);
-                proc.wait()?;
+                // 这条 wav 是主 ffmpeg 的第 2/3 路输入，状态不检查的话它没写成只会表现成
+                // 下游「Output file is empty, nothing was encoded」这种指向 ffmpeg 内部、
+                // 看不出是哪一步坏了的日志。
+                let status = proc.wait()?;
+                if !status.success() {
+                    bail!(
+                        "写音频 {} 失败：ffmpeg 退出码 {}",
+                        output.display(),
+                        diagnose::format_exit_code(status.code().unwrap_or_default())
+                    );
+                }
+                // 退出成功也可能一个字节都没写（喂进去的样本是空的）：这时下游会报
+                // 「Output file is empty, nothing was encoded」，读的人根本对不上是哪一路。
+                // 44 字节是 wav 头的大小，比它还小就等于没有数据。
+                let size = std::fs::metadata(output).map(|meta| meta.len()).unwrap_or(0);
+                if size <= 44 {
+                    bail!(
+                        "写音频 {} 失败：ffmpeg 正常退出，但文件里没有数据（这一路没有东西可写）",
+                        output.display()
+                    );
+                }
                 Ok(())
             };
 
@@ -866,11 +964,19 @@ pub async fn main(cmd: bool) -> Result<()> {
         // 打击音轨在主 ffmpeg 那一趟只给一条**等长静音**（保持滤镜结构不变）：真正的打击音轨
         // 要等帧循环跑完、知道哪些按键溺水死了之后才写得出来，由最后那趟 remux 混进来。
         write_silent_wav(&ffmpeg, output_sfx_temp.path(), sample_rate, output_sfx_len)?;
-        output_audio(
-            output_ending_temp.path(),
-            ending_music_sample_rate,
-            output_ending_music,
-        )?;
+        if has_ending_music {
+            output_audio(
+                output_ending_temp.path(),
+                ending_music_sample_rate,
+                output_ending_music,
+            )?;
+        } else {
+            crate::console!(
+                "[音频] 结尾曲的起点在视频结尾之后，这一轨跳过（结尾长度 {}s，视频 {:.2}s）",
+                config.ending_length,
+                video_length
+            );
+        }
 
         stages.push(("写音频", output_audio_time.elapsed()));
     }
@@ -1031,7 +1137,7 @@ pub async fn main(cmd: bool) -> Result<()> {
             "-q"
         } else if ffmpeg_encoder == encoder_list[2] {
             "-qp_p"
-        } else if ffmpeg_encoder == config.custom_encoder.unwrap_or_default() {
+        } else if ffmpeg_encoder == config.custom_encoder.as_deref().unwrap_or_default() {
             "-q"
         } else {
             "-crf"
@@ -1118,20 +1224,29 @@ pub async fn main(cmd: bool) -> Result<()> {
     ffmpeg_audio_filter_sfx += &ffmpeg_audio_filter_sfx_limit;
     ffmpeg_audio_filter_sfx += "[a1];";
 
-    // 结尾曲也是音乐，左右声道跟音乐走同一组增益。
-    let ffmpeg_audio_filter_ending = format!(
-        "[3:a]volume={}{},adelay={}[a3];",
-        volume_music, music_channel_gain, output_ending_music_delay_string
-    );
+    // 结尾曲也是音乐，左右声道跟音乐走同一组增益。没有结尾曲（`has_ending_music` 为假）时
+    // 第 3 路输入根本没给，这里的 `[3:a]` 也必须一起撤掉。
+    let ffmpeg_audio_filter_ending = if has_ending_music {
+        format!(
+            "[3:a]volume={}{},adelay={}[a3];",
+            volume_music, music_channel_gain, output_ending_music_delay_string
+        )
+    } else {
+        String::new()
+    };
+
+    // 混音有几路输入跟着结尾曲走：`[a3]` 没有时 `inputs=3` 也要改成 2。
+    let mix_rest = if has_ending_music { "[a2][a3]" } else { "[a2]" };
+    let mix_count = if has_ending_music { 3 } else { 2 };
 
     // 「分离音轨」：音乐（含结尾曲）与按键音各出一条轨，不再 amix 到一起。
     // 音轨顺序固定为 0 = 音乐、1 = 按键音；`[a1]` 这一趟只是等长静音占位，
     // 拿它 `asplit` 一份给音乐轨定长（原来 mix 时也是靠它 `duration=first` 对齐视频长度）。
     let (ffmpeg_audio_filter_mix, ffmpeg_audio_map) = if config.separate_tracks {
         let music_track = if config.hires {
-            "[a1]asplit=2[a1s][a1m];[a1m][a2][a3]amix=inputs=3:duration=first:normalize=0[am]".to_owned()
+            format!("[a1]asplit=2[a1s][a1m];[a1m]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[am]")
         } else {
-            "[a1]asplit=2[a1s][a1m];[a1m][a2][a3]amix=inputs=3:duration=first:normalize=0[am0];[am0]alimiter=limit=1.0:level=false:attack=0.1:release=1[am]".to_owned()
+            format!("[a1]asplit=2[a1s][a1m];[a1m]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[am0];[am0]alimiter=limit=1.0:level=false:attack=0.1:release=1[am]")
         };
         let sfx_track = if config.hires {
             "[a1s]anull[as]".to_owned()
@@ -1146,12 +1261,12 @@ pub async fn main(cmd: bool) -> Result<()> {
         )
     } else if config.hires {
         (
-            "[a1][a2][a3]amix=inputs=3:duration=first:normalize=0[a]".to_owned(),
+            format!("[a1]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[a]"),
             " -map [a]".to_owned(),
         )
     } else {
         (
-            "[a1][a2][a3]amix=inputs=3:duration=first:normalize=0[aa];[aa]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]".to_owned(),
+            format!("[a1]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[aa];[aa]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]"),
             " -map [a]".to_owned(),
         )
     };
@@ -1208,36 +1323,45 @@ pub async fn main(cmd: bool) -> Result<()> {
 
     stages.push(("准备", preparing_render_time.elapsed()));
 
+    // 打印出来的命令与真正跑的命令用同一份输入表：这行是排查时最常用的东西，必须能原样复制去跑。
+    let mut audio_inputs: Vec<&Path> = vec![output_sfx_temp.path(), output_music_temp.path()];
+    if has_ending_music {
+        audio_inputs.push(output_ending_temp.path());
+    }
+    let mut command: Vec<String> = vec![ffmpeg.clone()];
+    command.extend(args.split_whitespace().map(str::to_owned));
+    for input in &audio_inputs {
+        command.push("-i".to_owned());
+        command.push(input.display().to_string());
+    }
+    command.extend(args2.split_whitespace().map(str::to_owned));
+    command.push(output_path.display().to_string());
     crate::console!(
-        "[渲染] ffmpeg 命令：{} {} {} {} {} {} {} {} {} {}",
-        &ffmpeg,
-        args,
-        "-i",
-        output_sfx_temp.path().display(),
-        "-i",
-        output_music_temp.path().display(),
-        "-i",
-        output_ending_temp.path().display(),
-        args2,
-        output_path.display()
+        "[渲染] ffmpeg 命令：{}",
+        // 带空格的路径要加引号，否则复制到终端里跑会断在空格处（谱面与曲名里空格很常见）
+        command
+            .iter()
+            .map(|arg| quote_arg(arg))
+            .collect::<Vec<_>>()
+            .join(" ")
     );
 
-    let mut proc = cmd_hidden(&ffmpeg)
-        .args(args.split_whitespace())
-        .arg("-i")
-        .arg(output_sfx_temp.path())
-        .arg("-i")
-        .arg(output_music_temp.path())
-        .arg("-i")
-        .arg(output_ending_temp.path())
-        .args(args2.split_whitespace())
-        .arg(&output_path)
-        .args(["-loglevel", "warning"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .with_context(|| tl!("run-ffmpeg-failed"))?;
+    let mut proc = {
+        let mut command = cmd_hidden(&ffmpeg);
+        command.args(args.split_whitespace());
+        for input in &audio_inputs {
+            command.arg("-i").arg(input);
+        }
+        command
+            .args(args2.split_whitespace())
+            .arg(&output_path)
+            .args(["-loglevel", "warning"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| tl!("run-ffmpeg-failed"))?
+    };
     let mut input = proc.stdin.take().unwrap();
 
     // GPU 打包器：一张「宽 × yuv_height」的离屏贴图 + 一个把画面写成 yuv420p 字节的材质。
@@ -1286,6 +1410,7 @@ pub async fn main(cmd: bool) -> Result<()> {
     let frames_per_10 = (video_frames / 10).max(1);
     let frames = video_frames;
     let mut pause_duration = Duration::ZERO;
+    let mut last_space_check = Instant::now();
 
     // 进水 / 岩浆音效（受伤/死亡/灼烧）是实时播放的，渲染器只能靠引擎记的事件日志事后补进
     // 音轨；这里先清掉实时播放时攒下的事件，这一遍渲染记到的才是「这段视频里该响哪几下」。
@@ -1346,6 +1471,13 @@ pub async fn main(cmd: bool) -> Result<()> {
                 progress, frame, video_frames, used, estimate
             ));
             crate::common::set_console_title(&format!("DPRecorder — 渲染 {:.0}%", progress));
+        }
+
+        // 渲染中途也复查余量：几分钟的片子能写掉好几 GB，写满时 ffmpeg 只会以
+        // `No space left on device` 退出，已经跑过的这段时间就白费了。
+        if last_space_check.elapsed() >= SPACE_CHECK_INTERVAL {
+            last_space_check = Instant::now();
+            require_output_space(&output_path, SPACE_WHILE_RENDERING)?;
         }
 
         // 本帧的「显存 → 内存」：GPU 打包时先跑一趟 YUV 着色器，再从打包贴图读回；
@@ -1507,7 +1639,16 @@ pub async fn main(cmd: bool) -> Result<()> {
         "[渲染] 平均 {:.2} 帧/秒",
         frames as f64 / actual_render_time.as_secs_f64()
     );
-    proc.wait()?;
+    // 帧全部写完 ffmpeg 才失败的情况（磁盘写满、编码器收尾时崩、参数被拒……）以前被 `?` 掉的是
+    // 拿状态的 IO 结果、状态码本身直接丢掉 ⇒ 任务显示成功，磁盘上却是残缺甚至 0 字节的文件。
+    let status = proc.wait()?;
+    if !status.success() {
+        bail!(
+            "ffmpeg 编码失败（退出码 {}），输出文件不完整：{}\n完整命令见上面那行「ffmpeg 命令」",
+            diagnose::format_exit_code(status.code().unwrap_or_default()),
+            output_path.display()
+        );
+    }
     if !water_sfx_events.is_empty() || !lava_sfx_events.is_empty() || sfx_wav.is_some() {
         let water_time = Instant::now();
         match mix_water_sfx(
@@ -1540,6 +1681,35 @@ pub async fn main(cmd: bool) -> Result<()> {
         .collect::<Vec<_>>()
         .join(" · ");
     crate::console!("[耗时] {detail} · 总 {:.1}s", total.as_secs_f64());
+    // 成功也留一份报告：用户说「上次渲得好好的、这次不行」时，两次的报告一对比就知道哪变了
+    // （报告开头是系统 / 显卡 / ffmpeg 版本，后面是这次的参数与各阶段耗时）。
+    let success = [
+        (
+            "结果",
+            format!(
+                "渲染成功：{frames} 帧，平均 {:.2} 帧/秒，总耗时 {:.1}s",
+                frames as f64 / actual_render_time.as_secs_f64(),
+                total.as_secs_f64()
+            ),
+        ),
+        (
+            "编码器",
+            format!("{ffmpeg_encoder} · 像素格式 {pixel_format} · 码率控制 {bitrate_control} {}", config.bitrate),
+        ),
+        ("耗时", detail.clone()),
+        ("输出文件", output_path.display().to_string()),
+        (
+            "渲染配置",
+            serde_json::to_string_pretty(&config).unwrap_or_default(),
+        ),
+    ];
+    let success_sections: Vec<(&str, &str)> = success.iter().map(|(key, value)| (*key, value.as_str())).collect();
+    if let Some(path) = diagnose::write_report(
+        &format!("render-done_{}", diagnose::chart_tag(&chart_path)),
+        &success_sections,
+    ) {
+        crate::console!("[报告] 这次渲染的报告：{}", path.display());
+    }
     if ipc {
         send(IPCEvent::Done(render_start_time.elapsed().as_secs_f64()));
     }
@@ -1547,6 +1717,195 @@ pub async fn main(cmd: bool) -> Result<()> {
 }
 
 
+
+/// 单帧截图：父进程用 `--snapshot` 起这个进程，stdin 依次给三行 JSON ——
+/// `RenderParams`、时间点（秒，从视频开头算）、输出 PNG 路径。
+pub async fn snapshot_main() -> Result<()> {
+    dps::ext::set_audio_silent(true);
+    let stdin = std::io::stdin();
+    let mut line = String::new();
+    stdin.read_line(&mut line)?;
+    let params: RenderParams = serde_json::from_str(line.trim())?;
+    line.clear();
+    stdin.read_line(&mut line)?;
+    let time: f64 = serde_json::from_str(line.trim())?;
+    line.clear();
+    stdin.read_line(&mut line)?;
+    let output: PathBuf = serde_json::from_str(line.trim())?;
+    snapshot(params, time, output).await
+}
+
+async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()> {
+    if !time.is_finite() || time < 0. {
+        bail!("截图时间点无效");
+    }
+    let path = params.path.clone();
+    let mut config = params.config;
+    apply_chart_animations(&mut config, &path);
+    if config.high_performance {
+        prefer_high_performance_gpu();
+    }
+    // 快进长谱面时同样别让系统睡过去，一次截图也可能跑几十秒。
+    let _awake = SleepGuard::new();
+
+    set_pc_assets_folder(ASSET_PATH.get().unwrap().to_str().unwrap());
+    let font = FontArc::try_from_vec(load_file("font.ttf").await?)?;
+    let mut painter = TextPainter::new(font);
+    let mut prpr_config = config.to_config();
+    prpr_config.mods = Mods::AUTOPLAY;
+    prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    let Some(ffmpeg) = find_ffmpeg()? else {
+        bail!("FFmpeg not found")
+    };
+
+    let fs = fs::fs_from_file(&path)
+        .with_context(|| tl!("load-chart-failed", "path" => path.display().to_string()))?;
+    let mut fs: Box<dyn FileSystem> = fs;
+    let info = params.info;
+    let (chart, format) = GameScene::load_chart(fs.deref_mut(), &info, &prpr_config)
+        .await
+        .with_context(|| tl!("load-chart-failed", "path" => info.chart.clone()))?;
+    let player = build_player(&config).await?;
+    let background =
+        match LoadingScene::load_background(&mut fs, &prpr_config, &info.illustration).await {
+            Ok((ill, bg)) => Some((ill, bg)),
+            Err(err) => {
+                warn!(
+                    "[截图] 背景图加载失败：{}",
+                    crate::common::error_chain(&err)
+                );
+                None
+            }
+        };
+    let (illustration, background): (SafeTexture, SafeTexture) = background
+        .map(|(ill, back)| (ill.into(), back.into()))
+        .unwrap_or_else(|| (BLACK_TEXTURE.clone(), BLACK_TEXTURE.clone()));
+
+    let (vw, vh) = config.resolution;
+    let mst = Rc::new(MSRenderTarget::new((vw, vh), config.sample_count));
+    let my_time: Rc<RefCell<f64>> = Rc::new(RefCell::new(0.));
+    let tm = TimeManager::manual(Box::new({
+        let my_time = Rc::clone(&my_time);
+        move || *(*my_time).borrow()
+    }));
+    static MSAA: AtomicBool = AtomicBool::new(false);
+    let mut main = Main::new(
+        Box::new(
+            GameScene::new(
+                Some((chart, format)),
+                GameMode::Normal,
+                info,
+                prpr_config,
+                fs,
+                Some(player),
+                background,
+                illustration,
+                None,
+                None,
+            )
+            .await?,
+        ),
+        tm,
+        {
+            let mut cnt = 0;
+            let mst = Rc::clone(&mst);
+            move || {
+                cnt += 1;
+                if cnt == 1 || cnt == 3 {
+                    MSAA.store(true, AtomicOrdering::SeqCst);
+                    Some(mst.input())
+                } else {
+                    MSAA.store(false, AtomicOrdering::SeqCst);
+                    Some(mst.output())
+                }
+            }
+        },
+    )
+    .await?;
+    main.top_level = false;
+    main.viewport = Some((0, 0, vw as i32, vh as i32));
+
+    let mut gl = unsafe { get_internal_gl() };
+    let fps = config.fps as f64;
+    // 成片开头可能带加载片头（LoadingScene，共 2.4s）；这里不建那个场景，
+    // 所以把请求的成片时间减去片头，截出来的帧才与视频同一时刻对得上。
+    // 想要片头那几帧就关掉「渲染加载画面」。
+    let skip = if config.render_loading {
+        LoadingScene::TOTAL_TIME
+    } else {
+        0.
+    };
+    let time = (time - skip).max(0.);
+    // 上限 3 小时：时间点写成天文数字时不至于把进程卡死。
+    let target = ((time * fps).round().max(0.) as u64).min((3.0 * 3600.0 * fps) as u64);
+    crate::console!("[截图] 目标 {:.3}s（第 {} 帧），快进中…", time, target);
+    let started = Instant::now();
+    // 只 update 不 render：场景状态（判定、连击、粒子）按时间步进，
+    // 比从头逐帧画一遍快得多；画面上真正需要的只有目标帧。
+    for frame in 0..=target {
+        *my_time.borrow_mut() = frame as f64 / fps;
+        gl.quad_gl.render_pass(Some(mst.output().render_pass));
+        main.update()?;
+    }
+    *my_time.borrow_mut() = target as f64 / fps;
+    main.update()?;
+
+    gl.quad_gl.render_pass(Some(mst.output().render_pass));
+    main.render(&mut painter)?;
+    gl.flush();
+    mst.blit();
+
+    let mut pixels = vec![0u8; (vw * vh * 4) as usize];
+    unsafe {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
+        glReadPixels(
+            0,
+            0,
+            vw as _,
+            vh as _,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            pixels.as_mut_ptr() as _,
+        );
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    // 交给 ffmpeg 编码 PNG，省掉一个图像编码依赖；`vflip` 是因为 `glReadPixels`
+    // 读出来的行序是自下而上，而 PNG 要求自上而下。
+    let mut child = cmd_hidden(&ffmpeg)
+        .args(["-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size"])
+        .arg(format!("{vw}x{vh}"))
+        .args([
+            "-i",
+            "pipe:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            "vflip",
+            "-loglevel",
+            "error",
+        ])
+        .arg(&output)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .with_context(|| tl!("run-ffmpeg-failed"))?;
+    child.stdin.take().unwrap().write_all(&pixels)?;
+    let status = child.wait()?;
+    if !status.success() {
+        bail!("ffmpeg 写 PNG 失败：{status}");
+    }
+    crate::console!(
+        "[截图] 已导出 {}（{:.3}s，耗时 {:.1}s）",
+        output.display(),
+        time,
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

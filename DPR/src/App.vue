@@ -204,9 +204,6 @@ const renderGroups: RenderGroup[] = [
       // 没有 sec-output / sec-performance 这两个 id
       { id: 'sec-params', label: 'title.params', icon: 'mdi-tune-variant' },
       { id: 'sec-audio', label: 'title.audio', icon: 'mdi-music-note' },
-      { id: 'sec-player', label: 'title.player', icon: 'mdi-account' },
-      // 多语言在渲染-更多里，做成三级菜单行（本组末尾这个二级分区「更多」里）
-      { id: 'sec-more-render', label: 'more', icon: 'mdi-dots-horizontal' },
     ],
   },
   {
@@ -216,6 +213,8 @@ const renderGroups: RenderGroup[] = [
     children: [
       { id: 'sec-render-item', label: 'render-item', icon: 'mdi-layers-outline' },
       { id: 'sec-chart-bg', label: 'title.background', icon: 'mdi-image-outline' },
+      // 「玩家」排在「界面」后面（顺序 = 页面顺序）
+      { id: 'sec-player', label: 'title.player', icon: 'mdi-account' },
       { id: 'sec-chart-key', label: 'title.keys', icon: 'mdi-music-note' },
       // 判定线分区紧跟在按键之后（顺序 = 页面顺序）
       { id: 'sec-chart-line', label: 'title.judge-line', icon: 'mdi-minus' },
@@ -224,7 +223,7 @@ const renderGroups: RenderGroup[] = [
       // 「谱面修改」这一页和 Editor 的谱面修改页是同一段控件（`../components/ConfigView.vue` 与
       // `./ChartModView.vue`），两边都能改，落盘的是同一份工作配置
       { id: 'sec-chart-mod', label: 'title.chart-mod', icon: 'mdi-pencil-ruler' },
-      // 「判定」与「谱面进水」都在本组末尾的「更多」分区里，不单列
+      // 「判定」「谱面进水」「罗马音 / 中文」都在本组末尾的「更多」分区里，不单列
       { id: 'sec-more-chart', label: 'more', icon: 'mdi-dots-horizontal' },
       // 本组最后的「谱面·调试」不列进左栏：它默认整块关着（纯界面总开关），只在页面上留一行标题。
     ],

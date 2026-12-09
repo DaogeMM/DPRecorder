@@ -16,7 +16,7 @@ use nalgebra::Vector2;
 use parse::Expr;
 use dps::{
     core::Matrix,
-    ext::{semi_black, semi_white, RectExt, SafeTexture, ScaleType},
+    ext::{semi_black, semi_white, SafeTexture, ScaleType},
     scene::NextScene,
     task::Task,
     ui::{RectButton, Ui},
@@ -365,7 +365,7 @@ impl Element for RectElement {
         let r = c.r.eval(uml)?.rect()?;
         let rad = c.rad.eval(uml)?.float()?;
         if rad > 1e-5 {
-            ui.fill_path(&r.rounded(rad), c.c.0);
+            ui.fill_rect(r, c.c.0);
         } else {
             ui.fill_rect(r, c.c.0);
         }

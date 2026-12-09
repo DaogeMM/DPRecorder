@@ -117,7 +117,7 @@ function toggle() {
                不是 `v-spacer` 之后贴着最右边的箭头。
                包一层 `@click.stop`：点开关不该顺手把分区折叠了（header 自己带 @click）。 -->
           <span v-if="gated" class="phi-section__gate" @click.stop>
-            <CfgSwitch bare small :model-value="gateOn" :field="field" :default="defaultValue" :tip="gateTip || tip" @update:model-value="setGate" />
+            <CfgSwitch bare no-hint small :model-value="gateOn" :field="field" :default="defaultValue" :tip="gateTip || tip" @update:model-value="setGate" />
           </span>
           <v-spacer></v-spacer>
           <v-icon v-if="collapsible" size="small" class="phi-section__chevron" :class="{ 'phi-section__chevron--off': gated && !gateOn }">{{ shown ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>

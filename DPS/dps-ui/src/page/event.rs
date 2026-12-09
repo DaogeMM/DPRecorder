@@ -245,7 +245,7 @@ impl Page for EventPage {
                 }
             };
             let r = Rect::tween(&self.tr_from, &ui.screen_rect(), p);
-            let path = r.rounded(0.02 * (1. - p));
+            let path = r.rounded(0.);
             ui.fill_path(&path, item.illu.shading(r.feather((1. - p) * ILLU_FEATHER), t, 1.));
             ui.fill_path(&path, semi_black(0.4));
             ui.text(&item.event.name)

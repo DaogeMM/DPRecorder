@@ -49,7 +49,10 @@ pub const WAIT_TIME: f64 = 0.5;
 pub const NOTE_TAIL_PAD: f64 = 0.5;
 const AFTER_TIME: f64 = 0.7;
 
-// 暂停界面（`overlay_ui` 里 `tm.paused()` 那一段）的版式。
+// 暂停界面（`overlay_ui` 里 `tm.paused()` 那一段）的「控件区」版式。
+//
+// 这套只给预览（AUTOPLAY）与练习 / 偏移校准用；手动游玩的普通 / 无重开模式走 Phira-Pro 那套
+// （整屏压暗 + 正中三个大图标，见 `PHIRA_PAUSE_*` 与 `phira_pause_menu`）。
 //
 // 右下角一块**没有底色**的控件区，右边贴死，不画背景板：
 //   第 1 行  起止时间 ··············· 三个按键
@@ -122,6 +125,30 @@ const UI_TIME_Y: f32 = 0.405;
 const UI_TIME_SIZE: f32 = 0.28;
 /// 第 3 行「当前时间」和「速度」的字号：两者高度保持一致。
 const UI_ROW3_SIZE: f32 = 0.34;
+
+// 游玩模式（没开 AUTOPLAY 的普通游玩）的暂停界面照 Phira-Pro 的版式：
+// 整屏压一层半透明黑，正中横排三个大图标（返回 / 重试 / 继续），没有控件区底板、没有时间轴。
+// 预览（AUTOPLAY）与练习 / 偏移校准继续用上面那套右下角控件区（进度条、倍速是那些模式要用的）。
+// 坐标与上面同一空间（y 正数朝下、960 px/单位），y = 0 即屏幕正中。
+const PHIRA_PAUSE_DIM: f32 = 0.6;
+const PHIRA_PAUSE_ICON_SIZE: f32 = 0.12;
+const PHIRA_PAUSE_ICON_X: [f32; 3] = [-0.17, 0., 0.17];
+const PHIRA_PAUSE_ICON_HIT: f32 = 0.07;
+
+/// 按素材里图形实际的包围盒裁出来，再等比缩放到统一高度 `h`**居中**放在 `(cx, cy)`。
+/// 留白差别很大，不裁直接塞进同样大小的方框会一大一小；居中是为了让三个键在屏幕上等距。
+fn draw_pause_icon_at(
+    tex: Texture2D,
+    cx: f32,
+    cy: f32,
+    color: Color,
+    src: (f32, f32, f32, f32),
+    h: f32,
+) {
+    let (_, _, sw, sh) = src;
+    let k = h / sh;
+    draw_pause_icon(tex, cx - sw * k / 2., cy - sh * k / 2., color, src, h);
+}
 
 /// 按素材里图形实际的包围盒裁出来，再等比缩放到统一高度 `h`，以 `(x, y)` 为左上角画出去。
 /// 暂停菜单三张图的留白差别很大，不裁直接塞进同样大小的方框会一大一小。
@@ -1539,7 +1566,14 @@ impl GameScene {
                         draw_text_aligned(ui, "COMBO", 0., btm + ct.y, (0.5, 0.5), 0.34 * scale_ratio, Color { a: color.a * c.a, ..color });
                         return;
                     }
-                    if (cfg!(feature = "play") && res.config.autoplay()) || validate_combo(&res.config.combo) || res.config.combo.len() > 50 {
+                    // 游玩（`play` 特性）只在真开 AUTOPLAY 时才换字；
+                    // 渲染侧（DPR 不带 `play`）才把「冒充 COMBO」或超长的文本换成 AUTOPLAY。
+                    let autoplay_label = if cfg!(feature = "play") {
+                        res.config.autoplay()
+                    } else {
+                        validate_combo(&res.config.combo) || res.config.combo.len() > 50
+                    };
+                    if autoplay_label {
                         draw_text_aligned(ui, "AUTOPLAY", 0., btm + ct.y, (0.5, 0.5), 0.34 * scale_ratio, Color { a: color.a * c.a, ..color });
                         return;
                     }
@@ -1745,7 +1779,98 @@ impl GameScene {
         }
     }
 
+    /// 暂停界面用哪一套：手动游玩（普通 / 无重开）用 Phira-Pro 那套，
+    /// 其余（AUTOPLAY 预览、练习、偏移校准）继续用右下角控件区 —— 练习的进度条与倍速只在那边才有。
+    fn use_phira_pause_menu(&self) -> bool {
+        !self.res.config.autoplay() && matches!(self.mode, GameMode::Normal | GameMode::NoRetry)
+    }
+
+    /// 游玩模式的暂停界面（照 Phira-Pro）：整屏压一层半透明黑，正中横排三个大图标。
+    /// 没有底板、没有时间轴，也不画帧率这些调试信息。
+    fn phira_pause_menu(&mut self, ui: &mut Ui, tm: &mut TimeManager) -> Result<()> {
+        let alpha = self.res.alpha;
+        let no_retry = self.mode == GameMode::NoRetry;
+        let c = semi_white(alpha);
+
+        let screen = ui.screen_rect();
+        ui.fill_rect(screen, Color::new(0., 0., 0., PHIRA_PAUSE_DIM * alpha));
+
+        // 三张图留白差别很大（重试那张左右各多 8px、继续那张竖条很窄），
+        // 按素材包围盒裁出来、统一缩到同一图形高度，再各自居中放到 -0.17 / 0 / 0.17 上。
+        let icons = [
+            (*self.res.icon_back, UI_ICON_SRC_BACK, c),
+            (*self.res.icon_retry, UI_ICON_SRC_RETRY, if no_retry { semi_white(alpha * 0.6) } else { c }),
+            (*self.res.icon_resume, UI_ICON_SRC_RESUME, c),
+        ];
+        for (i, (tex, src, color)) in icons.into_iter().enumerate() {
+            draw_pause_icon_at(tex, PHIRA_PAUSE_ICON_X[i], 0., color, src, PHIRA_PAUSE_ICON_SIZE);
+        }
+
+        if !self.res.config.interactive {
+            return Ok(());
+        }
+        let mut clicked = None;
+        for touch in Judge::get_touches(1.0, self.res.config.render_scale_factor()) {
+            if touch.phase != TouchPhase::Started {
+                continue;
+            }
+            let p = touch.position;
+            for (i, x) in PHIRA_PAUSE_ICON_X.iter().enumerate() {
+                if (p.x - x).abs() <= PHIRA_PAUSE_ICON_HIT && p.y.abs() <= PHIRA_PAUSE_ICON_HIT {
+                    clicked = Some(i as i32 - 1);
+                    break;
+                }
+            }
+        }
+        if no_retry && clicked == Some(0) {
+            clicked = None;
+        }
+        if clicked.is_some_and(|it| it != -1) && (tm.speed - self.res.config.speed as f64).abs() > 1e-3 {
+            reset_music_speed!(self, self.res, tm);
+        }
+        match clicked {
+            Some(-1) => {
+                self.should_exit = true;
+            }
+            Some(0) => {
+                reset!(self, self.res, tm);
+                self.pause_rewind = PauseRewind {
+                    time: Some(tm.now()),
+                    duration: Some(0.1),
+                    dim: false,
+                };
+                self.res.disable_hit_fx = true;
+            }
+            Some(1) => {
+                self.music.play()?;
+                let now = tm.now();
+                tm.speed = self.res.config.speed as _;
+                tm.resume();
+                tm.seek_to(now - 1.);
+                self.music.seek_to(now - 1.)?;
+                self.pause_rewind = PauseRewind {
+                    time: Some(tm.now()),
+                    duration: Some(1.0),
+                    dim: true,
+                };
+                self.res.disable_hit_fx = true;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn overlay_ui(&mut self, ui: &mut Ui, tm: &mut TimeManager) -> Result<()> {
+        // 暂停界面分两套：手动游玩用 Phira-Pro 的版式，其余（AUTOPLAY 预览 / 练习 / 偏移校准）
+        // 仍走下面那段右下角控件区。抖动暂停要自己显示「摇晃以继续」的提示，不套暂停菜单
+        // （那个字段只在 `play` 特性下存在）。
+        #[cfg(feature = "play")]
+        let shake_paused = self.res.shake_play_paused;
+        #[cfg(not(feature = "play"))]
+        let shake_paused = false;
+        if tm.paused() && !shake_paused && self.use_phira_pause_menu() {
+            return self.phira_pause_menu(ui, tm);
+        }
         let c = semi_white(self.res.alpha);
         let res = &mut self.res;
         for pos in &self.touch_points {
@@ -2017,6 +2142,7 @@ impl GameScene {
                             let q = ((touch.position.x - UI_SPEED_TRACK_X) / UI_SPEED_TRACK_W).clamp(0., 1.);
                             let v = UI_SPEED_MIN + q * (UI_SPEED_MAX - UI_SPEED_MIN);
                             self.res.config.speed = (v / UI_SPEED_STEP).round() * UI_SPEED_STEP;
+                            crate::scene::LAST_PLAY_SPEED.store(self.res.config.speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
                         } else if *ctrl == 0 {
                             tm.seek_to(p as f64);
                             self.music.seek_to(p as f64)?;
@@ -2869,7 +2995,8 @@ impl Scene for GameScene {
             }
         }
 
-        // 暂停时不给画面压一层半透明黑（`PAUSE_BACKGROUND_ALPHA` 已移除）。
+        // 游玩模式的暂停压暗画在 `overlay_ui` 的 `phira_pause_menu` 里（跟着界面一起缩放），
+        // 这里不再整屏压一层：预览模式的暂停界面本来就不压暗。
 
         {
             set_camera(&Camera2D {
@@ -3052,6 +3179,8 @@ impl Scene for GameScene {
     }
 
     fn next_scene(&mut self, tm: &mut TimeManager) -> NextScene {
+        // 没动过速度滑条时也要记下这次用的速度（「记住谱面速度」读这个值）。
+        crate::scene::LAST_PLAY_SPEED.store(self.res.config.speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
         if self.should_exit {
             if tm.paused() {
                 tm.resume();

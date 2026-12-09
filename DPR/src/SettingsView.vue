@@ -438,6 +438,38 @@ function openLogDir() {
   invoke('open_log_folder').catch(toastError);
 }
 
+/* ---------------------- 诊断 ---------------------- */
+
+/** 诊断表（键值对，后端 `get_diagnostics` 收集）。只点按钮才去问 —— 每项都要起一个探测进程，
+ *  设成进页面就拉会拖慢打开设置页。 */
+const diagnosticsRows = ref<readonly [string, string][]>([]);
+const diagnosticsLoading = ref(false);
+const diagnosticsSaving = ref(false);
+
+async function refreshDiagnostics() {
+  diagnosticsLoading.value = true;
+  try {
+    diagnosticsRows.value = await invoke<[string, string][]>('get_diagnostics');
+  } catch (e) {
+    toastError(e);
+  } finally {
+    diagnosticsLoading.value = false;
+  }
+}
+
+/** 写一份「环境诊断」报告到日志目录：成功时也能点，用来和失败时的报告做对照。 */
+async function writeDiagnosticsReport() {
+  diagnosticsSaving.value = true;
+  try {
+    const path = await invoke<string>('write_diagnostics_report');
+    toast(t('diagnostics-report-saved', { path }), 'success');
+  } catch (e) {
+    toastError(e);
+  } finally {
+    diagnosticsSaving.value = false;
+  }
+}
+
 /** 「PEZ 默认打开方式」里那枚「关联到当前程序」。
  *
  *  后端只写 `HKCU`：注册 ProgID、把图标与打开命令指到当前 exe，并补上 `.pez` 的候选列表。
@@ -775,6 +807,29 @@ const forkedDeps = [
             </div>
           </PhiGroup>
 
+          <!-- 诊断：这台机器上跑的是什么、日志与报告在哪、输出盘还剩多少，一次列清楚。
+               右上两枚按钮：刷新（重新收集）/ 生成报告（写进日志目录，成功时也能点，
+               和失败时的报告做对照）。 -->
+          <PhiGroup id="grp-diagnostics" :title="t('diagnostics')" plain>
+            <template #actions>
+              <div class="settings-actions">
+                <v-btn icon="mdi-refresh" variant="text" size="small" :loading="diagnosticsLoading" :title="t('diagnostics-refresh')" @click="refreshDiagnostics"></v-btn>
+                <v-btn icon="mdi-file-document-outline" variant="text" size="small" :loading="diagnosticsSaving" :title="t('diagnostics-report')" @click="writeDiagnosticsReport"></v-btn>
+              </div>
+            </template>
+            <div class="cfg-grid">
+              <CfgField :tip="t('diagnostics-info-tip')" full>
+                <div v-if="diagnosticsRows.length" class="diagnostics-list">
+                  <div v-for="row in diagnosticsRows" :key="row[0]" class="diagnostics-row">
+                    <span class="diagnostics-key">{{ row[0] }}</span>
+                    <span class="diagnostics-value user-select">{{ row[1] }}</span>
+                  </div>
+                </div>
+                <p v-else class="about-hint">{{ diagnosticsLoading ? t('diagnostics-loading') : t('diagnostics-empty') }}</p>
+              </CfgField>
+            </div>
+          </PhiGroup>
+
           <PhiGroup id="grp-about" :title="t('about')" plain>
             <div class="cfg-grid">
               <CfgField :label="t('about-thanks-label')" full>
@@ -1008,6 +1063,35 @@ const forkedDeps = [
   margin: 0;
   font-size: 0.9rem;
   color: var(--phi-static-bluish-00);
+}
+
+/* 诊断表：左边键、右边值，值允许换行（路径与显卡型号都很长）。
+   键用次一级的灰色，值用正文白 —— 一眼能扫出是哪一项、读的是什么。 */
+.diagnostics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.diagnostics-row {
+  display: flex;
+  gap: var(--phi-space-2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.diagnostics-key {
+  flex: 0 0 auto;
+  min-width: 7rem;
+  color: var(--phi-static-bluish-00);
+}
+
+.diagnostics-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--phi-static-white-00);
+  overflow-wrap: anywhere;
 }
 
 .about-hint--gap {

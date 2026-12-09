@@ -17,6 +17,8 @@ const props = defineProps<{
   defaultValue?: string | null;
   /** 第二段：介绍文本。空就不画这个框 */
   text?: string | null;
+  /** 整圈不弹提示：外层还有一层提示（如三级菜单行）时，内层不要再叠一个 */
+  silent?: boolean;
 }>();
 
 /** 气泡离视口边至少留这么多，免得贴边被切 */
@@ -31,7 +33,7 @@ const visible = ref(false);
 const left = ref(0);
 const top = ref(0);
 
-const shown = computed(() => visible.value && Boolean(props.defaultValue || props.text));
+const shown = computed(() => !props.silent && visible.value && Boolean(props.defaultValue || props.text));
 
 /** 摆位置：鼠标右下；右边 / 下边放不下就翻到左侧 / 上方，再夹进视口 */
 function place(clientX: number, clientY: number) {
@@ -53,7 +55,7 @@ function placeAtElement() {
 }
 
 function show(event?: MouseEvent) {
-  if (!props.defaultValue && !props.text) return;
+  if (props.silent || (!props.defaultValue && !props.text)) return;
   const first = !visible.value;
   visible.value = true;
   if (event) {
@@ -106,9 +108,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
   <div
     ref="root"
     class="cfg-hint"
-    @mouseover="onOver"
-    @mousemove="onMove"
-    @mouseout="onOut"
+    :data-silent="silent || undefined"
+    @mouseover="silent ? undefined : onOver"
+    @mousemove="silent ? undefined : onMove"
+    @mouseout="silent ? undefined : onOut"
     @focusin="show()"
     @focusout="hide"
   >

@@ -34,6 +34,8 @@ const props = defineProps<{
   full?: boolean;
   /** 只渲染开关本体，不渲染条目名（给 PhiSubMenu 的标题行用） */
   bare?: boolean;
+  /** 不自己弹提示：外层行已经套了 CfgHint 时用（PhiSubMenu 的标题行开关） */
+  noHint?: boolean;
   /** 半尺寸开关（96×42 → 48×21）。给二级分区 PhiSection 的标题行用 ——
    *  勾选框放在二级菜单标题右边，留一点间隙，尺寸缩小 50%。 */
   small?: boolean;
@@ -97,7 +99,7 @@ function toggle() {
 </script>
 
 <template>
-  <CfgHint :default-value="defaultText" :text="hint">
+  <CfgHint :silent="noHint" :default-value="defaultText" :text="hint">
     <div
       class="cfg-item cfg-item--switch"
       v-bind="$attrs"

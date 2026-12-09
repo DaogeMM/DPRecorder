@@ -24,7 +24,6 @@ use crate::core::{
     note::{Note, NoteKind},
     CtrlObject, Matrix, Point, Resource,
 };
-use crate::judge::JudgeStatus;
 
 /// `lava.gif` 每帧的时长（秒），与素材本身一致（16 帧 × 160ms）。
 const LAVA_FRAME_SECONDS: f32 = 0.16;
@@ -581,7 +580,7 @@ pub fn update(note: &mut Note, res: &mut Resource, parent_tr: &Matrix, ctrl_obj:
     if !note.lava.ignited {
         return;
     }
-    if matches!(note.judge, JudgeStatus::Judged) {
+    if note.judge.is_scored() {
         return;
     }
     note.lava.burn += dt;
@@ -600,7 +599,7 @@ pub fn update(note: &mut Note, res: &mut Resource, parent_tr: &Matrix, ctrl_obj:
         let total = res.config.lava_death_time.max(0.05);
         note.lava.death = total;
         note.lava.death_total = total;
-        note.lava.pending_miss = !matches!(note.judge, JudgeStatus::Judged);
+        note.lava.pending_miss = !note.judge.is_scored();
         log_dead_note(note);
         play_death(res);
         let count = res.config.lava_death_particles.max(0.) as usize;

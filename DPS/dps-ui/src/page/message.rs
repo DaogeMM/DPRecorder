@@ -9,7 +9,7 @@ use anyhow::Result;
 use chrono::Local;
 use macroquad::prelude::*;
 use dps::{
-    ext::{semi_black, semi_white, RectExt},
+    ext::{semi_black, semi_white},
     scene::show_error,
     task::Task,
     ui::{DRectButton, Scroll, Ui},
@@ -127,7 +127,7 @@ impl Page for MessagePage {
         cr.w -= d;
         let r = Rect::new(-0.92, cr.y, 0.47, cr.h);
         s.render_fader(ui, |ui, c| {
-            ui.fill_path(&r.rounded(0.02), semi_black(c.a * 0.4));
+            ui.fill_rect(r, semi_black(c.a * 0.4));
             let ct = r.center();
             let pad = 0.014;
             self.btns_scroll.size((r.w, r.h - pad));
@@ -160,12 +160,12 @@ impl Page for MessagePage {
                 }
             }
             if self.load_task.is_some() {
-                ui.fill_path(&r.rounded(0.02), semi_white(c.a * 0.3));
+                ui.fill_rect(r, semi_white(c.a * 0.3));
                 ui.loading(ct.x, ct.y, t, c, ());
             }
         });
         s.render_fader(ui, |ui, c| {
-            ui.fill_path(&cr.rounded(0.02), semi_black(c.a * 0.4));
+            ui.fill_rect(cr, semi_black(c.a * 0.4));
             let pad = 0.03;
             ui.dx(cr.x + pad + 0.01);
             ui.dy(cr.y + pad);

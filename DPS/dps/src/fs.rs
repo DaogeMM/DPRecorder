@@ -696,20 +696,19 @@ fn info_from_kv<'a>(it: impl Iterator<Item = (&'a str, String)>, csv: bool) -> R
 }
 
 fn info_from_txt(text: &str) -> Result<ChartInfo> {
-    // 跳过空行
-    let mut it = text.lines().filter(|it| {!it.is_empty()}).peekable();
-    let first = it.next();
-    if first != Some("#") && first != Some("\u{feff}#") {
-        bail!("expected the first line to be #");
-    }
-    let kvs = it
-        .map(|line| -> Result<(&str, String)> {
-            let Some((key, value)) = line.split_once(": ") else {
-            bail!("expected \"Key: Value\"");
-        };
-            Ok((key, value.to_string()))
+    // 不同工具导出的 `info.txt` 差别很大：有的首行是 `#`，有的没有；
+    // 分隔符有 `Key: Value` 也有 `Key:Value`。这里只认「有冒号」的行，
+    // 认不出的行跳过，别因为一行格式不对就整份作废。
+    let text = text.trim_start_matches('\u{feff}');
+    let kvs = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && *line != "#")
+        .filter_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            Some((key.trim(), value.trim().to_string()))
         })
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     info_from_kv(kvs.into_iter(), false)
 }
 
@@ -747,7 +746,7 @@ pub async fn fix_info(fs: &mut dyn FileSystem, info: &mut ChartInfo) -> Result<(
     for file in fs.list_root().context("cannot list files")? {
         if let Some((_, ext)) = file.rsplit_once('.') {
             match ext.to_ascii_lowercase().as_str() {
-                "json" | "pec" => {
+                "json" | "pec" | "pgr" => {
                     put("charts", &mut chart, file);
                 }
                 _ => {}
@@ -769,15 +768,28 @@ pub async fn fix_info(fs: &mut dyn FileSystem, info: &mut ChartInfo) -> Result<(
                     song: String,
                 }
                 if let Ok(mut meta) = serde_json::from_value::<RPEMeta>(value["META"].take()) {
-                    info.name = meta.name;
-                    infer_diff(info, &meta.difficulty);
-                    info.difficulty = meta.difficulty;
-                    info.charter = meta.charter;
+                    // 信息文件里已经写好的字段优先，只补空着的。
+                    if info.name.trim().is_empty() {
+                        info.name = meta.name;
+                    }
+                    if info.difficulty.trim().is_empty() {
+                        if info.lvl <= 0. {
+                            infer_diff(info, &meta.difficulty);
+                        }
+                        info.difficulty = meta.difficulty;
+                    }
+                    if info.charter.trim().is_empty() {
+                        info.charter = meta.charter;
+                    }
                     if let Some(val) = meta.composer {
-                        info.composer = val;
+                        if info.composer.trim().is_empty() {
+                            info.composer = val;
+                        }
                     }
                     if let Some(val) = meta.illustration {
-                        info.illustrator = val;
+                        if info.illustrator.trim().is_empty() {
+                            info.illustrator = val;
+                        }
                     }
                     if illustration.is_none() {
                         illustration = get(fs, &mut meta.background).await?;
@@ -789,7 +801,8 @@ pub async fn fix_info(fs: &mut dyn FileSystem, info: &mut ChartInfo) -> Result<(
             }
         }
     } else {
-        bail!("cannot find chart");
+        // 没有可识别的谱面文件时只补音乐/曲绘，别报错。
+        warn!("cannot find chart, skipping chart metadata");
     }
     for file in fs.list_root().context("cannot list files")? {
         if let Some((_, ext)) = file.rsplit_once('.') {
@@ -865,23 +878,33 @@ fn info_from_yaml(bytes: &[u8]) -> Result<ChartInfo> {
 }
 
 pub async fn load_info(fs: &mut dyn FileSystem) -> Result<ChartInfo> {
-    let mut info = if let Ok(bytes) = fs.load_file(":info").await {
-        info_from_yaml(&bytes)?
+    // 某个信息文件解析失败只记一条警告，继续试下一个来源：
+    // 一张谱面的信息文件写坏了，不该让整张谱面都进不去。
+    fn soft<T>(res: Result<T>, what: &str) -> Option<T> {
+        match res {
+            Ok(it) => Some(it),
+            Err(err) => {
+                warn!("failed to parse {what}: {err}");
+                None
+            }
+        }
+    }
+    let info = if let Ok(bytes) = fs.load_file(":info").await {
+        soft(info_from_yaml(&bytes), ":info")
     } else if let Ok(bytes) = fs.load_file("info.yml").await {
-        info_from_yaml(&bytes)?
+        soft(info_from_yaml(&bytes), "info.yml")
     } else if let Ok(bytes) = fs.load_file("info.txt").await {
-        info_from_txt(&bytes_to_text_auto(&bytes))?
+        soft(info_from_txt(&bytes_to_text_auto(&bytes)), "info.txt")
     } else if let Ok(bytes) = fs.load_file("info.csv").await {
-        info_from_csv(&bytes_to_text_auto(&bytes))?
+        soft(info_from_csv(&bytes_to_text_auto(&bytes)), "info.csv")
     } else {
         warn!("none of info.yml, info.txt and info.csv is found, inferring");
-        let mut info = ChartInfo::default();
-        fix_info(fs, &mut info).await?;
-        info
+        None
     };
-    
+    let mut info = info.unwrap_or_default();
+    // 信息文件缺字段（或干脆没有）时，再从谱面文件本身补一遍。
+    fix_info(fs, &mut info).await?;
     split_difficulty(&mut info);
-
     Ok(info)
 }
 

@@ -3,8 +3,8 @@ dps::tl_file!("rate");
 use crate::page::Fader;
 use macroquad::prelude::*;
 use dps::{
-    ext::{semi_black, semi_white, RectExt, SafeTexture, ScaleType},
-    ui::{DRectButton, Ui},
+    ext::{semi_white, RectExt, SafeTexture, ScaleType},
+    ui::{window, DRectButton, Ui},
 };
 
 pub struct Rate {
@@ -170,18 +170,12 @@ impl RateDialog {
         self.fader.reset();
         if self.show || self.fader.transiting() {
             let p = if self.show { 1. } else { -self.fader.progress(t) };
-            ui.fill_rect(ui.screen_rect(), semi_black(p * 0.7));
+            window::mask(ui, p);
             let wr = self.dialog_rect();
             self.fader.for_sub(|f| {
                 f.render(ui, t, |ui, c| {
-                    ui.fill_path(&wr.rounded(0.02), Color { a: c.a, ..ui.background() });
-                    let r = ui
-                        .text(if self.rate_upper.is_some() { tl!("filter") } else { tl!("rate") })
-                        .pos(wr.x + 0.04, wr.y + 0.033)
-                        .size(0.9)
-                        .color(c)
-                        .draw();
-                    let bh = 0.09;
+                    window::panel(ui, wr, c.a);
+                    let r = window::title(ui, wr, if self.rate_upper.is_some() { tl!("filter") } else { tl!("rate") }, c.a);
                     ui.scope(|ui| {
                         ui.dy(r.bottom() + 0.04);
                         if self.rate_upper.is_some() {
@@ -216,16 +210,19 @@ impl RateDialog {
                             self.rate.score = self.rate.score.min(upper.score);
                         }
                     });
-                    let pad = 0.02;
                     if self.rate_upper.is_none() {
-                        let bw = (wr.w - pad * 3.) / 2.;
-                        let mut r = Rect::new(wr.x + pad, wr.bottom() - 0.02 - bh, bw, bh);
-                        self.btn_cancel.render_text(ui, r, t, c.a, tl!("cancel"), 0.5, true);
-                        r.x += bw + pad;
-                        self.btn_confirm.render_text(ui, r, t, c.a, tl!("confirm"), 0.5, true);
+                        window::actions(
+                            ui,
+                            wr,
+                            t,
+                            c.a,
+                            &mut [
+                                (&mut self.btn_cancel, tl!("cancel")),
+                                (&mut self.btn_confirm, tl!("confirm")),
+                            ],
+                        );
                     } else {
-                        let r = Rect::new(wr.x, wr.bottom() - 0.02 - bh, wr.w, bh).nonuniform_feather(-pad, 0.);
-                        self.btn_tags.render_text(ui, r, t, c.a, tl!("filter-by-tags"), 0.5, true);
+                        window::actions(ui, wr, t, c.a, &mut [(&mut self.btn_tags, tl!("filter-by-tags"))]);
                     }
                 });
             });

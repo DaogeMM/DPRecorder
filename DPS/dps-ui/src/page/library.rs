@@ -238,7 +238,6 @@ impl LibraryPage {
                 self.sync_local(s);
             } else {
                 self.charts_view.can_refresh = true;
-                self.charts_view.set_empty_hint(None);
                 self.load_online();
             }
         }
@@ -247,8 +246,6 @@ impl LibraryPage {
     fn sync_local(&mut self, s: &SharedState) {
         if self.chosen == ChartListType::Local {
             self.charts_view.can_refresh = false;
-            self.charts_view
-                .set_empty_hint(if s.charts_local.is_empty() { Some(tl!("empty-hint").into()) } else { None });
             self.charts_view
                 .set(s.t, s.charts_local.iter().map(|it| ChartDisplayItem::new(it.clone(), None)).collect());
         }
@@ -428,23 +425,6 @@ impl Page for LibraryPage {
 
     fn render(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
         let t = s.t;
-        s.render_fader(ui, |ui, c| {
-            // 联网功能暂时关掉：导航只留「本地」，在线分类的标签不画。
-            let mut tabs = vec![(&mut self.btn_local, tl!("local"), ChartListType::Local)];
-            if crate::ONLINE {
-                tabs.extend([
-                    (&mut self.btn_ranked, ttl!("chart-ranked"), ChartListType::Ranked),
-                    (&mut self.btn_special, ttl!("chart-special"), ChartListType::Special),
-                    (&mut self.btn_unstable, ttl!("chart-unstable"), ChartListType::Unstable),
-                    (&mut self.btn_popular, tl!("popular"), ChartListType::Popular),
-                ]);
-            }
-            ui.tab_rects(
-                c,
-                t,
-                tabs.into_iter().map(|(btn, text, ty)| (btn, text, ty == self.chosen)),
-            );
-        });
         let mut r = ui.content_rect();
         if crate::ONLINE && !matches!(self.chosen, ChartListType::Local) {
             r.h -= 0.08;
@@ -505,19 +485,15 @@ impl Page for LibraryPage {
         }
         s.fader.render(ui, t, |ui, c| {
             ui.panel(r, theme::RADIUS_MD, c.a);
-            // 本地页顶上留一条给导入按钮，别压在卡片上。
-            let cr = if matches!(self.chosen, ChartListType::Local) {
-                Rect::new(r.x, r.y + 0.14, r.w, r.h - 0.14)
-            } else {
-                r
-            };
-            self.render_charts(ui, c, s.t, cr.feather(-0.01));
+            self.render_charts(ui, c, s.t, r.feather(-0.01));
         });
         if matches!(self.chosen, ChartListType::Local) {
             s.render_fader(ui, |ui, c| {
-                let w = 0.24;
-                let r = Rect::new(r.right() - w - 0.03, r.y + 0.03, w, 0.1);
-                self.import_btn.render_text(ui, r, t, c.a, tl!("import"), 0.6, false);
+                // 右下角悬浮的导入按钮，比原来的顶部横条小一半。
+                let w = 0.12;
+                let h = 0.05;
+                let r = Rect::new(r.right() - w - 0.03, r.bottom() - h - 0.03, w, h);
+                self.import_btn.render_text(ui, r, t, c.a, tl!("import"), 0.3, false);
             });
         }
         if crate::ONLINE && !matches!(self.chosen, ChartListType::Local) {

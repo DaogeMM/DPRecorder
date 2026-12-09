@@ -9,6 +9,7 @@ mod color_hex;
 mod common;
 mod compare;
 mod debugger;
+mod diagnose;
 mod dpe;
 mod drafts;
 mod ffmpeg_download;
@@ -86,6 +87,8 @@ static MAIN_WINDOW_SIZE: std::sync::Mutex<Option<(u32, u32)>> = std::sync::Mutex
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<()> {
+    // 第一件事：Rust 侧以后再 panic，位置与回溯会落进日志，而不是只留一行容易被忽略的提示。
+    diagnose::install_panic_hook();
     common::init_console();
     set_taskbar_app_id();
 
@@ -158,6 +161,9 @@ pub fn run() -> Result<()> {
                 preview_chart,
                 preview_tweakoffset,
                 preview_play,
+                export_frame,
+                check_chart,
+                count_notes,
                 parse_chart,
                 read_chart_asset,
                 read_chart_config,
@@ -253,6 +259,9 @@ pub fn run() -> Result<()> {
                 cancel_ffmpeg_download,
                 get_encoder,
                 test_encoder,
+                get_diagnostics,
+                write_diagnostics_report,
+                export_feedback_bundle,
                 export_pez,
                 delete_path,
                 delete_file,
@@ -387,6 +396,8 @@ pub fn run() -> Result<()> {
             | Some("--batch")
             | Some("watch")
             | Some("--watch")
+            | Some("snapshot")
+            | Some("--snapshot")
     );
     common::set_console_log(render_role || config.print_stderr);
 
@@ -497,6 +508,20 @@ pub fn run() -> Result<()> {
             }
             "--tweakoffset" | "-t" => {
                 run_wrapped(preview::main(true, true, true), false);
+            }
+            // 静帧导出：父进程（`export_frame`）从 stdin 逐行给参数，跑到指定时刻存一张 PNG。
+            "--snapshot" | "snapshot" => {
+                run_wrapped(render::snapshot_main(), true);
+            }
+            // 谱面测试：父进程把参数从 stdin 递进来，子进程只读谱面、不建窗口。
+            "--check" | "check" => {
+                commands::check::run_cli();
+                exit_program(0);
+            }
+            // 物量统计：预览 / 渲染前的性能提示用，同样只读谱面、不建窗口。
+            "--count" | "count" => {
+                commands::check::count_cli();
+                exit_program(0);
             }
             // 编辑器那一半的预览窗口：同一个程序、另一个入口（不单独出 exe）。
             "dpe-preview" => {

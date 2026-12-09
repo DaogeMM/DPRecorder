@@ -17,14 +17,19 @@ use crate::{
     time::TimeManager,
     ui::{BillBoard, Dialog, Message, MessageHandle, MessageKind, TextPainter, Ui},
 };
-// 只有桌面输入框的 `render`（`TextInput`，见下面）用 `RectExt::rounded`。
+// 窗口皮肤只给桌面端输入框弹窗用；`TextInput::render` 在移动端整块不编。
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
-use crate::ext::RectExt;
+use crate::ui::window;
 use anyhow::{Error, Result};
 use cfg_if::cfg_if;
 use macroquad::prelude::*;
-use std::{any::Any, cell::RefCell, sync::Mutex};
+use std::{any::Any, cell::RefCell, sync::{Mutex, atomic::AtomicU32}};
 use tracing::warn;
+
+/// 上一次游玩结束时用的速度（`game` 场景写入，`song` 场景把速度记回谱面）。
+///
+/// 用 `f32::to_bits` 存成整数，`0` 表示还没写过；桌面与移动端都走同一条路径。
+pub static LAST_PLAY_SPEED: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Default)]
 pub enum NextScene {
@@ -307,9 +312,9 @@ impl TextInput {
         // 所以 x ∈ [-1, 1]、y ∈ [-ui.top, ui.top]（16:9 时 top = 0.5625），**不是像素**。
         let w = 0.9;
         let h = 0.34;
-        ui.fill_rect(ui.screen_rect(), Color::new(0., 0., 0., 0.35));
+        window::mask(ui, 1.);
         let panel = Rect::new(-w / 2., -h / 2., w, h);
-        ui.fill_path(&panel.rounded(0.02), Color::new(0.13, 0.13, 0.13, 0.95));
+        window::panel(ui, panel, 1.);
         ui.text(self.label.clone())
             .pos(0., panel.y + 0.045)
             .anchor(0.5, 0.)
@@ -318,7 +323,7 @@ impl TextInput {
             .color(WHITE)
             .draw();
         let bx = Rect::new(panel.x + 0.04, -0.045, w - 0.08, 0.09);
-        ui.fill_path(&bx.rounded(0.02), Color::new(0.05, 0.05, 0.05, 1.));
+        ui.fill_rect(bx, Color::new(0.05, 0.05, 0.05, 1.));
         let caret = |x: f32| Rect::new(x, bx.center().y - 0.028, 0.005, 0.056);
         let shown = self.shown();
         if shown.is_empty() {
@@ -357,6 +362,11 @@ impl TextInput {
 
 pub fn return_input(id: String, text: String) {
     *INPUT_TEXT.lock().unwrap() = (Some(id), Some(text));
+}
+
+/// 桌面端输入框按 Esc / 空输入确认：丢掉这次请求的 id，避免下一帧被当成「有新输入」。
+pub fn cancel_input() {
+    *INPUT_TEXT.lock().unwrap() = (None, None);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -486,6 +496,10 @@ pub trait Scene {
     fn render(&mut self, tm: &mut TimeManager, ui: &mut Ui) -> Result<()>;
     fn next_scene(&mut self, _tm: &mut TimeManager) -> NextScene {
         NextScene::None
+    }
+    /// 叠在下一层场景上显示（只占右侧内容区，下层照常渲染）。
+    fn is_overlay(&self) -> bool {
+        false
     }
     /// 把自己借出去供宿主定位：预览宿主（DPE）要找到栈里的 `GameScene`
     /// 才能热重载谱面、按命令拨播放头。只有需要外部操控的场景才返回 `Some`。
@@ -700,6 +714,11 @@ impl Main {
         }
         let mut ui = Ui::new(painter, self.viewport);
         ui.set_touches(self.touches.take().unwrap());
+        // 叠加场景（选曲详情）稳定后仍把下层场景画出来，谱面列表不会消失。
+        if self.scenes.last().map_or(false, |it| it.is_overlay()) && self.scenes.len() > 1 {
+            let n = self.scenes.len();
+            ui.scope(|ui| self.scenes[n - 2].render(&mut self.tm, ui))?;
+        }
         ui.scope(|ui| self.scenes.last_mut().unwrap().render(&mut self.tm, ui))?;
         if self.top_level {
             push_camera_state();

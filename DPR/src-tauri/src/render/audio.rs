@@ -97,9 +97,21 @@ pub(crate) fn write_audio_wav(ffmpeg: &str, output: &Path, sample_rate: u32, sam
     }
     let status = proc.wait()?;
     if !status.success() {
-        bail!("ffmpeg (audio wav) failed: {status}");
+        bail!("{}", wav_failure_message("audio", output, status.code()));
     }
     Ok(())
+}
+
+/// 写 wav 那趟 ffmpeg 失败时的报错文字：哪条音轨、写到哪个文件、退出码是什么意思。
+///
+/// 这条音轨是主 ffmpeg 的输入，没写成时下游只会报「Output file is empty, nothing was
+/// encoded」这种看不出根因的日志，所以把路径与解码后的退出码一起说清楚。
+fn wav_failure_message(track: &str, output: &Path, code: Option<i32>) -> String {
+    format!(
+        "写{track}音轨 {} 失败：ffmpeg 退出码 {}",
+        output.display(),
+        crate::diagnose::format_exit_code(code.unwrap_or_default())
+    )
 }
 
 /// 写一条指定长度的**静音** wav（分块写，避免再分配一整块静音缓冲）。
@@ -133,7 +145,7 @@ pub(crate) fn write_silent_wav(ffmpeg: &str, output: &Path, sample_rate: u32, sa
     }
     let status = proc.wait()?;
     if !status.success() {
-        bail!("ffmpeg (silent wav) failed: {status}");
+        bail!("{}", wav_failure_message("静音", output, status.code()));
     }
     Ok(())
 }
@@ -309,7 +321,10 @@ pub(crate) fn mix_water_sfx(
         }
         let status = proc.wait()?;
         if !status.success() {
-            bail!("ffmpeg (water wav) failed: {status}");
+            bail!(
+                "{}",
+                wav_failure_message("进水 / 受伤", water_wav.path(), status.code())
+            );
         }
     }
     drop(water);
@@ -400,7 +415,11 @@ pub(crate) fn mix_water_sfx(
         .wait()?;
     if !status.success() {
         let _ = std::fs::remove_file(&mixed_path);
-        bail!("ffmpeg (water remux) failed: {status}");
+        bail!(
+            "混入进水 / 打击音轨失败（ffmpeg 退出码 {}）：原视频 {} 已保留，只是少了这两条音轨",
+            crate::diagnose::format_exit_code(status.code().unwrap_or_default()),
+            output_path.display()
+        );
     }
     std::fs::rename(&mixed_path, output_path).with_context(|| {
         format!(

@@ -59,7 +59,7 @@ impl Scene for BaseScene {
 }
 
 pub async fn main(cmd: bool, tweak_offset: bool, autoplay: bool) -> Result<()> {
-    let (fs, _, config, info) = generate_resource(cmd, false)
+    let (fs, _, config, info, _) = generate_resource(cmd, false)
         .await
         .context("准备预览资源失败")?;
 

@@ -59,6 +59,7 @@ cargo tauri build               # 出安装包 → <仓库根>\target\release\bu
 - 只编 Rust 后端：`cargo build -p dpr` → `target\debug\DPRecorder.exe`；无界面渲染：`DPRecorder.exe --render -i <谱面.pez|.json> -o <输出目录>`；批量 / 监视：`--batch <目录>` / `--watch <目录>`（可加 `-o` / `-c` 透传给每张谱面）；另有 `--preview` / `--play` / `--tweakoffset`。
 - 预览窗口：`cargo build -p dpr` 之后由界面里的「预览」拉起（入口是 `DPRecorder.exe dpe-preview --input <谱面>`，用法见 `DPRecorder.exe dpe-preview --help`）。
 - 只要引擎：`cargo build -p dps-main` → `target\debug\DPSimulator.exe`；谱面格式转换：`cargo run -p prpr-pbc -- <输入> <输出.pbc>`。
+- Android APK：`DPS\android\` 是 Gradle 工程。先 `cargo build -p dps-ui --release --target aarch64-linux-android`（需 `rustup target add` 该 target 与 Android NDK），把 `libdps_ui.so` 与 NDK 的 `libc++_shared.so` 放进 `app\src\main\jniLibs\arm64-v8a\`，再在 `DPS\android` 里 `gradlew assembleDebug`；SDK 路径写 `local.properties` 的 `sdk.dir`。`.so`、`local.properties`、`build/` 都不进仓库。
 - `cargo build -p dpr` 默认是 dev 形态（不把前端打进 exe，加载 `devUrl`，要配合 `pnpm dev`）；正式形态带 `--features custom-protocol`，`cargo tauri build` 就是。改过前端要先 `pnpm build` 才会进 exe。
 - `prpr-avc` 需要的 FFmpeg 静态库**不在仓库里**（`DPS/prpr-avc/static-lib/<TARGET>/`，可用 `PRPR_AVC_LIBS` 覆盖），缺了编不过。
 - `target/` 默认在仓库根、已被 `.gitignore` 排除。DPR 的运行时工作目录跟着 exe 走（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 等都在 exe 旁边）。

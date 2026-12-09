@@ -51,7 +51,15 @@ pub(crate) async fn wrap_async<R>(f: impl Future<Output = Result<R>>) -> Result<
 pub(crate) fn run_wrapped(f: impl Future<Output = Result<()>> + 'static, headless: bool) {
     macroquad::Window::from_config(build_conf(headless), async {
         if let Err(err) = f.await {
-            error!("[进程] 执行失败：{}", common::error_chain(&err));
+            let chain = common::error_chain(&err);
+            error!("[进程] 执行失败：{chain}");
+            // 报告由**父进程**（界面那一层）写：它知道用户点了什么、用的是哪份配置；
+            // 被任务派生的渲染子进程只把错误打在 stderr 里，由父进程收走后一起写进去。
+            if std::env::var_os("DPR_CHILD_OF_TASK").is_none() {
+                if let Some(path) = crate::diagnose::write_report("child-crash", &[("错误", &chain)]) {
+                    crate::console!(error, "[诊断] 失败报告：{}", path.display());
+                }
+            }
             exit_program(1);
         }
     });

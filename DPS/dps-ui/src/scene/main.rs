@@ -85,10 +85,20 @@ impl MainScene {
         load_sfx!(UI_BTN_HITSOUND, "button.ogg");
         load_sfx!(UI_SWITCH_SOUND, "switch.ogg");
 
-        let background: SafeTexture = load_texture("background.png").await?.into();
+        // 背景图是可选的：assets 里没有 background.png 时用 1x1 深灰兜底，
+        // 主界面与个人页照常可用（以前桌面版靠 target 里旧的一份 assets 才没暴露缺文件）。
+        let background: SafeTexture = match load_texture("background.png").await {
+            Ok(it) => it.into(),
+            Err(_) => Texture2D::from_rgba8(1, 1, &[24, 24, 28, 255]).into(),
+        };
 
-        let image = image::load_from_memory(&load_file("background.png").await?).context("Failed to decode image")?;
-        let background_blur = blur_image(image, 80.)?;
+        let background_blur: SafeTexture = match load_file("background.png").await {
+            Ok(bytes) => image::load_from_memory(&bytes)
+                .ok()
+                .and_then(|image| blur_image(image, 80.).ok())
+                .unwrap_or_else(|| background.clone()),
+            Err(_) => background.clone(),
+        };
 
         let icon_back: SafeTexture = load_texture("back.png").await?.into();
 
@@ -179,6 +189,19 @@ impl Scene for MainScene {
         self.state.update(tm);
         self.pages.last_mut().unwrap().pause()?;
         Ok(())
+    }
+
+    /// 桌面端输入框确认/取消后走这里：页面自己的 `update` 会轮询 `take_input()`，
+    /// 所以这里把结果按原 id 塞回 `INPUT_TEXT` 认领（设置、搜索、登录、标签、联机聊天都靠这条通路）。
+    fn take_input(&mut self, _tm: &mut TimeManager, text: Option<String>) -> Result<bool> {
+        let Some(id) = dps::scene::pending_input_id() else {
+            return Ok(false);
+        };
+        match text {
+            Some(text) => dps::scene::return_input(id, text),
+            None => dps::scene::cancel_input(),
+        }
+        Ok(true)
     }
 
     fn touch(&mut self, tm: &mut TimeManager, touch: &Touch) -> Result<bool> {
@@ -394,8 +417,8 @@ impl Scene for MainScene {
             s.fader.for_sub(|f| f.render_title(ui, &mut s.painter, s.t, &title));
         }
 
-        // 2. page
-        if s.fader.transiting() {
+        // 2. page：切换动画中画下层；叠加页（如校准页）稳定后也继续画下层。
+        if s.fader.transiting() || self.pages.last().unwrap().is_overlay() {
             let pos = self.pages.len() - 2;
             ui.text_scale = self.pages[pos].text_scale();
             self.pages[pos].render(ui, s)?;
@@ -424,7 +447,7 @@ impl Scene for MainScene {
         if crate::ONLINE && get_data().config.mp_enabled {
             let r = 0.06;
             self.mp_btn_pos.y = self.mp_btn_pos.y.clamp(-ui.top, ui.top);
-            ui.fill_circle(self.mp_btn_pos.x, self.mp_btn_pos.y, r, ui.background());
+            ui.fill_rect(Rect::new(self.mp_btn_pos.x - r, self.mp_btn_pos.y - r, r * 2., r * 2.), ui.background());
             let r = Rect::new(self.mp_btn_pos.x, self.mp_btn_pos.y, 0., 0.).feather(r);
             self.mp_btn.set(ui, r);
             let r = r.feather(-0.02);

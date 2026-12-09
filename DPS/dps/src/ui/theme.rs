@@ -1,10 +1,10 @@
-//! 界面配色与圆角：取自 DPRecorder 的 DeepDark 主题（`DPR/src/design/tokens.css`）。
+//! 界面配色与直角几何：取自 DPRecorder 的 DeepDark 主题（`DPR/src/design/tokens.css`）。
 //!
 //! 两边的字体是同一份 `assets/font.ttf`，所以这里只管颜色与几何；改主题色时对着
 //! DPR 那份令牌改，两边才不会又走散。
 //!
 //! 长度单位与界面坐标一致：屏幕高 1.0（1280×720 的窗口下 1 个单位 = 1280 px），
-//! 于是 DPR 的 8 px 圆角是 `0.00625`、1 px 描边是 `0.00078125`。
+//! 于是 1 px 描边是 `0.00078125`。界面不用圆角，`RADIUS_*` 一律是 0。
 
 use macroquad::prelude::Color;
 
@@ -69,14 +69,17 @@ pub const WARNING: Color = rgb(0xf5, 0x9e, 0x0b);
 /// 错误（DPR `--phi-danger`，red-400 `#f25a5a`）。
 pub const DANGER: Color = rgb(0xf2, 0x5a, 0x5a);
 
-/// 8 px（DPR `--phi-radius-sm`）。
-pub const RADIUS_SM: f32 = 0.00625;
-/// 12 px（DPR `--phi-radius-md`）。
-pub const RADIUS_MD: f32 = 0.009375;
-/// 16 px（DPR `--phi-radius-lg`）。
-pub const RADIUS_LG: f32 = 0.0125;
-/// 28 px（DPR `--phi-radius-panel`）。
-pub const RADIUS_PANEL: f32 = 0.02188;
+/// 直角：界面不用圆角，面板、按钮、输入框、弹窗一律方角。
+///
+/// 这几个常量只留给「按 DPR 的 8 / 12 / 16 / 28 px 圆角」写死的调用点继续编译，
+/// 取值统一是 0，别再往这里填非零值。
+pub const RADIUS_SM: f32 = 0.;
+/// 见 [`RADIUS_SM`]。
+pub const RADIUS_MD: f32 = 0.;
+/// 见 [`RADIUS_SM`]。
+pub const RADIUS_LG: f32 = 0.;
+/// 见 [`RADIUS_SM`]。
+pub const RADIUS_PANEL: f32 = 0.;
 
 /// 1 px 描边（界面坐标下的宽度）。
 pub const HAIRLINE: f32 = 0.00078;

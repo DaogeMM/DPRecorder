@@ -138,6 +138,20 @@ pub struct Config {
     pub fxaa: bool,
     pub interactive: bool,
     pub note_scale: f32,
+    /// 「统一缩放」：各键型贴图按同一比例缩放，关掉时按各自宽高比拉伸
+    pub note_uniform_scale: bool,
+    /// 「长按局部遮挡」：长按条身被头尾端帽遮住的那一段按端帽裁掉
+    pub hold_partial_cover: bool,
+    /// 「负长度长按」：允许长按条长度为负（头尾互换），画出来是反向的条
+    pub negative_length_hold: bool,
+    /// 长按条粒子的间隔倍率：1.0 = 资源包默认，越小粒子越密
+    pub hold_particle_interval_ratio: f32,
+    /// 判定线长度（屏宽 / 10），默认 6.0
+    pub line_length: f32,
+    /// 背景黑色遮罩的不透明度（0~1），0 = 不压暗
+    pub background_dim: f32,
+    /// 玩家头像：结算界面用的图片路径，留空表示不画
+    pub player_avatar: String,
     pub mods: Mods,
     pub mp_enabled: bool,
     pub mp_address: String,
@@ -903,6 +917,9 @@ pub struct Config {
     /// （官方 `judge_range.glsl` 的语义 `alpha *= 1 - 噪域覆盖度`）；关闭时判定范围照常
     /// 叠在噪域之上。噪域本身没开时本项无效果。
     pub judge_range_noise_occlusion: bool,
+    /// 记住每张谱面的速度：开启后进入谱面时套用上次游玩该谱面时的速度，
+    /// 游戏内调速结束时会写回该谱面。关闭时永远用「谱面速度」的全局值。
+    pub remember_chart_speed: bool,
     /// 「拖影效果」：只保留最近几帧的残影。
     ///
     /// 谱面与界面画在一张专用累积缓冲上：每帧先把上一帧整屏铺回来，再整体压暗一点
@@ -1140,6 +1157,13 @@ impl Default for Config {
             mp_address: "mp2.phira.cn:12345".to_owned(),
             mp_enabled: false,
             note_scale: 1.0,
+            note_uniform_scale: false,
+            hold_partial_cover: false,
+            negative_length_hold: false,
+            hold_particle_interval_ratio: 1.0,
+            line_length: 6.0,
+            background_dim: 0.1,
+            player_avatar: String::new(),
             offline_mode: false,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             fullscreen_mode: false,
@@ -1179,7 +1203,7 @@ impl Default for Config {
             drag_alpha: 1.0,
             hold_body_alpha: 1.0,
             hold_width_scale: 1.0,
-            note_split_stretch: false,
+            note_split_stretch: true,
             rr_sp: false,
             rr_hit_fx_color: a.rr.hit_fx_color.clone(),
             rr_hit_fx_scale: a.rr.hit_fx_scale,
@@ -1198,7 +1222,7 @@ impl Default for Config {
             linecolor: "".to_string(),
             roman: false,
             chinese: false,
-            combo: "RECALL".to_string(),
+            combo: "COMBO".to_string(),
             lvl: 1.,
             difficulty: "".to_string(),
             diff: "".to_string(),
@@ -1457,6 +1481,7 @@ impl Default for Config {
             judge_range_alpha: 0.1,
             judge_range_color: [1., 1., 1.],
             judge_range_noise_occlusion: true,
+            remember_chart_speed: false,
             preserve_framebuffer: false,
             render_extra: true,
             pure_config_chart: false,

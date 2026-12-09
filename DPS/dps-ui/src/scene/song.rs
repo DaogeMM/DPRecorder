@@ -2,7 +2,7 @@ dps::tl_file!("song");
 
 use super::{confirm_delete, confirm_dialog, fs_from_path, render_ldb, LdbDisplayItem, ProfileScene};
 use crate::{
-    charts_view::NEED_UPDATE, client::{CLIENT_TOKEN, Chart, Client, Permissions, Ptr, Record, UserManager, basic_client_builder, recv_raw}, data::{BriefChartInfo, LocalChart}, dir, get_data, get_data_mut, icons::Icons, page::{ChartItem, Fader, Illustration, SFader, thumbnail_path}, popup::Popup, rate::RateDialog, save_data, scene::UnlockScene, tags::TagsDialog
+    charts_view::NEED_UPDATE, client::{CLIENT_TOKEN, Chart, Client, Permissions, Ptr, Record, UserManager, basic_client_builder, recv_raw}, data::{BriefChartInfo, LocalChart}, dir, get_data, get_data_mut, icons::Icons, page::{illustration_task, ChartItem, Fader, Illustration, SFader, thumbnail_path}, rate::RateDialog, save_data, scene::UnlockScene, tags::TagsDialog
 };
 use ::rand::{rng, Rng};
 use anyhow::{anyhow, bail, Context, Result};
@@ -41,7 +41,7 @@ use std::{
     },
     thread_local,
 };
-use tokio::net::TcpStream;
+use tokio::{net::TcpStream, sync::Notify};
 use tracing::warn;
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -210,17 +210,20 @@ pub struct SongScene {
 
     fetch_best_task: Option<Task<Result<SimpleRecord>>>,
 
-    menu: Popup,
-    menu_btn: RectButton,
-    need_show_menu: bool,
+    /// 右上角那一排菜单按钮里点中的项（`menu_options` 里的 id），下一帧 `update` 执行。
+    menu_click: Option<&'static str>,
     should_delete: Arc<AtomicBool>,
     menu_options: Vec<&'static str>,
+    /// 菜单项的点击区域，与 `menu_options` 一一对应；图标按钮靠它判点击。
+    menu_btns: Vec<(&'static str, RectButton)>,
 
     info_edit: Option<ChartInfoEdit>,
     edit_btn: RectButton,
     edit_scroll: Scroll,
 
     mods: Mods,
+    /// 这张谱面记住的速度（「记住谱面速度」关掉时恒为 `None`，见 `charts_view`）。
+    speed: Option<f32>,
     mod_btn: RectButton,
     mod_scroll: Scroll,
     mod_btns: Vec<(DRectButton, bool)>,
@@ -274,30 +277,43 @@ impl SongScene {
         icons: Arc<Icons>,
         rank_icons: [SafeTexture; 8],
         mods: Mods,
+        speed: Option<f32>,
     ) -> Self {
         if let Some(path) = &local_path {
             if let Some(id) = path.strip_prefix("download/") {
                 chart.info.id = Some(id.parse().unwrap());
             }
         }
+        // 列表项里的封面是 347x200 缩略图（铺满整屏会糊），详情页按原图重新加载一次；
+        // 有本地谱面文件时优先读本地，下载过的谱面不必再走网络。
         let illu = if let Some(illu) = local_illu {
             illu
-        } else if let Some(id) = chart.info.id {
-            Illustration {
-                texture: chart.illu.texture.clone(),
-                notify: Arc::default(),
-                task: Some(Task::new({
+        } else {
+            let notify = Arc::new(Notify::new());
+            let task = if let Some(path) = &local_path {
+                Some(illustration_task(Arc::clone(&notify), path.clone(), true))
+            } else if let Some(id) = chart.info.id {
+                Some(Task::new({
+                    let notify = Arc::clone(&notify);
                     async move {
+                        notify.notified().await;
                         let chart = Ptr::<Chart>::new(id).load().await?;
                         let image = chart.illustration.load_image().await?;
                         Ok((image, None))
                     }
-                })),
+                }))
+            } else {
+                None
+            };
+            // 场景不会自己发通知，这里直接放行，进页面就开始加载原图。
+            notify.notify_one();
+            Illustration {
+                texture: chart.illu.texture.clone(),
+                notify,
+                task,
                 loaded: Arc::default(),
                 load_time: f32::NAN,
             }
-        } else {
-            chart.illu
         };
         let record = get_data()
             .charts
@@ -360,17 +376,17 @@ impl SongScene {
 
             fetch_best_task,
 
-            menu: Popup::new(),
-            menu_btn: RectButton::new(),
-            need_show_menu: false,
+            menu_click: None,
             should_delete: Arc::new(AtomicBool::default()),
             menu_options: Vec::new(),
+            menu_btns: Vec::new(),
 
             info_edit: None,
             edit_btn: RectButton::new(),
             edit_scroll: Scroll::new(),
 
             mods,
+            speed,
             mod_btn: RectButton::new(),
             mod_scroll: Scroll::new(),
             mod_btns: Vec::new(),
@@ -531,6 +547,8 @@ impl SongScene {
                         local_path,
                         record: None,
                         mods: Mods::default(),
+                        mods_customized: false,
+                        speed: None,
                         played_unlock: false,
                     })
                 }
@@ -631,7 +649,6 @@ impl SongScene {
         {
             self.menu_options.push("review-del");
         }
-        self.menu.set_options(self.menu_options.iter().map(|it| tl!(it).into_owned()).collect());
     }
 
     fn launch(&mut self, mode: GameMode, force_unlock: bool) -> Result<()> {
@@ -643,7 +660,7 @@ impl SongScene {
                     .iter()
                     .find(|it| it.local_path == *local_path)
                     .is_some_and(|it| it.info.has_unlock && !it.played_unlock));
-        self.scene_task = Self::global_launch(self.info.id, local_path, self.mods, mode, None, is_unlock)?;
+        self.scene_task = Self::global_launch(self.info.id, local_path, self.mods, self.speed, mode, None, is_unlock)?;
         Ok(())
     }
 
@@ -652,6 +669,7 @@ impl SongScene {
         id: Option<i32>,
         local_path: &str,
         mods: Mods,
+        speed: Option<f32>,
         mode: GameMode,
         client: Option<Arc<phira_mp_client::Client>>,
         is_unlock: bool,
@@ -786,6 +804,9 @@ impl SongScene {
             };
             let chart_updated = info.chart_updated;
             config.mods = mods;
+            if let Some(speed) = speed {
+                config.speed = speed;
+            }
             let player = get_data().me.as_ref().map(|it| BasicPlayer {
                 avatar: UserManager::get_avatar(it.id).flatten(),
                 id: it.id,
@@ -861,41 +882,13 @@ impl SongScene {
         let pad = 0.03;
         let width = self.side_content.width() - pad;
 
-        let is_owner = self.is_owner();
+        // 底部只有「取消 / 保存」两颗，上传入口不再放在这里。
         let vpad = 0.02;
         let hpad = 0.01;
-        let dx = width / if is_owner { 3. } else { 2. };
+        let dx = width / 2.;
         let mut r = Rect::new(hpad, ui.top * 2. - h + vpad, dx - hpad * 2., h - vpad * 2.);
         if ui.button("cancel", r, tl!("edit-cancel")) {
             self.side_enter_time = -rt;
-        }
-        if is_owner {
-            r.x += dx;
-            if ui.button(
-                "upload",
-                r,
-                if self.info.id.is_none() {
-                    tl!("edit-upload")
-                } else {
-                    tl!("edit-update")
-                },
-            ) {
-                let path = self.local_path.as_ref().unwrap();
-                if get_data().me.is_none() {
-                    show_message(tl!("upload-login-first"));
-                } else if path.starts_with(':') {
-                    show_message(tl!("upload-builtin"));
-                } else {
-                    Dialog::plain(tl!("upload-rules"), tl!("upload-rules-content"))
-                        .buttons(vec![tl!("upload-cancel").to_string(), tl!("upload-confirm").to_string()])
-                        .listener(|pos| {
-                            if pos == 1 {
-                                CONFIRM_UPLOAD.store(true, Ordering::SeqCst);
-                            }
-                        })
-                        .show();
-                }
-            }
         }
         r.x += dx;
         if ui.button("save", r, tl!("edit-save")) {
@@ -910,11 +903,7 @@ impl SongScene {
             let (w, mut h) = render_chart_info(ui, self.info_edit.as_mut().unwrap(), width);
             h += 0.06;
             ui.dy(h);
-            if ui.button("edit_tags", Rect::new(0.04, 0., 0.2, 0.07), tl!("edit-tags")) {
-                self.tags.set(self.info_edit.as_ref().unwrap().info.tags.clone());
-                self.tags.enter(rt);
-            }
-            (w, h + 0.1)
+            (w, h)
         });
         Ok(())
     }
@@ -1247,10 +1236,6 @@ impl Scene for SongScene {
         if self.rate_dialog.touch(touch, rt) {
             return Ok(true);
         }
-        if self.menu.showing() {
-            self.menu.touch(touch, t);
-            return Ok(true);
-        }
         if !self.side_enter_time.is_infinite() {
             if self.side_enter_time > 0. && tm.real_time() as f32 > self.side_enter_time + EDIT_TRANSIT {
                 if touch.position.x < 1. - self.side_content.width() && touch.phase == TouchPhase::Started && self.save_task.is_none() {
@@ -1258,6 +1243,8 @@ impl Scene for SongScene {
                         let chart = &mut get_data_mut().charts[get_data().find_chart_by_path(self.local_path.as_deref().unwrap()).unwrap()];
                         if chart.mods != self.mods {
                             chart.mods = self.mods;
+                            // 改过就记下来，之后这张谱面不再跟随设置页的「默认 Mods」。
+                            chart.mods_customized = true;
                             save_data()?;
                         }
                     }
@@ -1333,10 +1320,12 @@ impl Scene for SongScene {
             }
             return Ok(true);
         }
-        if !self.menu_options.is_empty() && self.menu_btn.touch(touch) {
-            button_hit();
-            self.need_show_menu = true;
-            return Ok(true);
+        for (option, btn) in &mut self.menu_btns {
+            if btn.touch(touch) {
+                button_hit();
+                self.menu_click = Some(*option);
+                return Ok(true);
+            }
         }
         if let Some(path) = &self.local_path {
             if self.edit_btn.touch(touch) {
@@ -1375,7 +1364,6 @@ impl Scene for SongScene {
 
     fn update(&mut self, tm: &mut TimeManager) -> Result<()> {
         let t = tm.now() as f32;
-        self.menu.update(t);
         self.illu.settle(t);
         let rt = tm.real_time() as f32;
         self.tags.update(rt);
@@ -1501,7 +1489,20 @@ impl Scene for SongScene {
                             })
                             .show();
                     }
-                    Ok(scene) => self.next_scene = Some(scene),
+                    Ok(scene) => {
+                        // 把这次游玩用的速度记回谱面（「记住谱面速度」关掉时不动）。
+                        if get_data().config.remember_chart_speed {
+                            let speed = f32::from_bits(dps::scene::LAST_PLAY_SPEED.load(std::sync::atomic::Ordering::Relaxed));
+                            if speed > 0. {
+                                let idx = self.local_path.as_deref().and_then(|path| get_data().find_chart_by_path(path));
+                                if let Some(idx) = idx {
+                                    get_data_mut().charts[idx].speed = Some(speed);
+                                    save_data()?;
+                                }
+                            }
+                        }
+                        self.next_scene = Some(scene);
+                    }
                 }
                 self.scene_task = None;
             }
@@ -1519,8 +1520,7 @@ impl Scene for SongScene {
                 self.fetch_best_task = None;
             }
         }
-        if self.menu.changed() {
-            let option = self.menu_options[self.menu.selected()];
+        if let Some(option) = self.menu_click.take() {
             match option {
                 "delete" => {
                     confirm_delete(self.should_delete.clone());
@@ -1904,94 +1904,94 @@ impl Scene for SongScene {
         Ok(())
     }
 
+    fn is_overlay(&self) -> bool {
+        false
+    }
+
     fn render(&mut self, tm: &mut TimeManager, ui: &mut Ui) -> Result<()> {
         set_camera(&ui.camera());
         // 游玩相关的界面（选曲详情、打歌、成绩）用原尺寸字号，不跟菜单页一起缩小。
         ui.text_scale = 1.;
         let t = tm.now() as f32;
-        ui.fill_rect(ui.screen_rect(), (*self.illu.texture.1, ui.screen_rect()));
-        ui.fill_rect(ui.screen_rect(), semi_black(0.55));
+        // 详情页整屏、硬切换：不播展开/收起动画，封面压暗 50% 让前景文字可读。
+        let rc = ui.screen_rect();
+        ui.scissor(Some(rc));
+        ui.fill_rect(rc, (*self.illu.texture.1, rc, ScaleType::CropCenter, WHITE));
+        ui.fill_rect(rc, semi_black(0.5));
 
-        let c = semi_white((t / FADE_IN_TIME).clamp(-1., 0.) + 1.);
+        let c = semi_white(1.);
 
-        let r = ui.back_rect();
-        self.back_btn.set(ui, r);
+        let r = Rect::new(rc.x + 0.04, rc.y + 0.04, 0.055, 0.055);
         ui.fill_rect(r, (*self.icons.back, r, ScaleType::Fit, WHITE));
+        self.back_btn.set(ui, r);
 
-        let r = ui
-            .text(&self.info.name)
-            .max_width(0.57 - r.right())
-            .size(1.2)
-            .pos(r.right() + 0.02, r.y)
+        // 左上角一列：曲名、难度文本、曲师、画师、谱师。
+        let lx = rc.x + 0.08;
+        let pad = 0.07;
+        let name = if self.info.name.trim().is_empty() { "-" } else { self.info.name.trim() };
+        let name_size = 0.572;
+        let name_y = rc.y + 0.13;
+        let r = ui.text(name).pos(lx, name_y).max_width(rc.w * 0.6).size(name_size).color(c).draw();
+        // 字体只有一份字重：粗体靠同色错开约 1px 再画一遍加厚笔画，中文同样有效。
+        ui.text(name)
+            .pos(lx + 0.0011, name_y + 0.0006)
+            .max_width(rc.w * 0.6)
+            .size(name_size)
             .color(c)
             .draw();
-        ui.text(&self.info.composer)
-            .size(0.5)
-            .pos(r.x + 0.02, r.bottom() + 0.03)
-            .color(Color { a: c.a * 0.8, ..c })
-            .draw();
 
-        // bottom bar
-        let s = 0.25;
-        let r = Rect::new(-0.94, ui.top - s - 0.06, s, s);
-        let icon = self.record.as_ref().map_or(7, |it| icon_index(it.score as _, it.full_combo));
-        ui.fill_rect(r, (*self.rank_icons[icon], r, ScaleType::Fit, c));
-        let score = self.record.as_ref().map(|it| it.score).unwrap_or_default();
-        let score = (score as f64 / 1_000_000.0 * self.info.score_total as f64) as u32;
-        let accuracy = self.record.as_ref().map(|it| it.accuracy).unwrap_or_default();
-        let r = ui
-            .text(format!("{score:07}"))
-            .pos(r.right() + 0.01, r.center().y)
-            .anchor(0., 1.)
-            .size(1.2)
-            .color(c)
-            .draw();
-        ui.text(format!("{:.2}%", accuracy * 100.))
-            .pos(r.x, r.bottom() + 0.01)
+        // 难度文本由标识与定数拼出来，套 #545557 底色、白字。
+        let level = self.info.composed_difficulty();
+        let level = if level.trim().is_empty() { "-".to_owned() } else { level };
+        let lt = ui
+            .text(&level)
+            .pos(lx + 0.014, r.bottom() + 0.035)
             .anchor(0., 0.)
-            .size(0.7)
-            .color(semi_white(0.7 * c.a))
+            .max_width(rc.w * 0.4)
+            .size(0.33)
+            .no_baseline()
+            .measure();
+        ui.fill_rect(lt.nonuniform_feather(0.014, 0.008), Color { r: 0x54 as f32 / 255., g: 0x55 as f32 / 255., b: 0x57 as f32 / 255., a: c.a });
+        let lb = ui
+            .text(&level)
+            .pos(lx + 0.014, r.bottom() + 0.035)
+            .anchor(0., 0.)
+            .max_width(rc.w * 0.4)
+            .size(0.33)
+            .no_baseline()
+            .color(semi_white(c.a))
             .draw();
 
-        if self.info.id.is_some() {
-            let h = 0.09;
-            let mut r = Rect::new(r.x, r.y - h, h, h);
-            ui.fill_rect(r, (*self.icons.ldb, r, ScaleType::Fit, c));
-            if let Some((rank, _)) = &self.ldb {
-                ui.text(if let Some(rank) = rank {
-                    format!("#{rank}")
-                } else {
-                    tl!("ldb-no-rank").into_owned()
-                })
-                .pos(r.right() + 0.01, r.center().y)
-                .anchor(0., 0.5)
-                .no_baseline()
-                .color(c)
-                .size(0.7)
+        // 曲师 / 画师 / 谱师：灰色标签 + 白色值，值从同一列开始。
+        let label_w = 0.07;
+        let composer = if self.info.composer.trim().is_empty() { "-" } else { self.info.composer.trim() };
+        let illustrator = if self.info.illustrator.trim().is_empty() { "-" } else { self.info.illustrator.trim() };
+        let charter = if self.info.charter.trim().is_empty() { "-" } else { self.info.charter.trim() };
+        let info_line = |ui: &mut Ui, y: f32, label: &str, value: &str| -> Rect {
+            ui.text(label).pos(lx, y).size(0.3).color(semi_white(0.55 * c.a)).draw();
+            ui.text(value).pos(lx + label_w, y).max_width(rc.w * 0.45).size(0.3).color(c).draw()
+        };
+        let r = info_line(ui, lb.bottom() + 0.02, tl!("label-composer").as_ref(), composer);
+        let r = info_line(ui, r.bottom() + 0.012, tl!("label-illustrator").as_ref(), illustrator);
+        info_line(ui, r.bottom() + 0.012, tl!("label-charter").as_ref(), charter);
+
+        // 右上角：简介（有才显示），右对齐、自动换行。
+        if !self.info.intro.trim().is_empty() {
+            ui.text(self.info.intro.trim())
+                .pos(rc.right() - pad, rc.y + 0.14)
+                .anchor(1., 0.)
+                .max_width(rc.w * 0.45)
+                .size(0.3)
+                .color(semi_white(c.a * 0.9))
+                .multiline()
                 .draw();
-            } else {
-                ui.loading(
-                    r.right() + 0.04,
-                    r.center().y,
-                    t,
-                    c,
-                    LoadingParams {
-                        radius: 0.027,
-                        width: 0.007,
-                        ..Default::default()
-                    },
-                );
-            }
-            r.w += 0.13;
-            self.ldb_btn.set(ui, r);
         }
 
-        // play button
-        let w = 0.26;
-        let pad = 0.08;
-        let r = Rect::new(1. - pad - w, ui.top - pad - w, w, w);
+        // 开始按钮
+        let w = 0.2;
+        let r = Rect::new(rc.right() - pad - w, rc.bottom() - pad - w, w, w);
         let (r, _) = self.play_btn.render_shadow(ui, r, t, c.a, |_| semi_white(0.3 * c.a));
-        let r = r.feather(-0.04);
+        let r = r.feather(-0.035);
         ui.fill_rect(
             r,
             (
@@ -2006,31 +2006,123 @@ impl Scene for SongScene {
             ),
         );
 
-        ui.scope(|ui| {
-            ui.dx(1. - 0.03);
-            ui.dy(-ui.top + 0.03);
-            let s = 0.08;
-            let r = Rect::new(-s, 0., s, s);
-            let cc = semi_white(c.a * 0.4);
-            ui.fill_rect(r, (*self.icons.menu, r.feather(-0.02), ScaleType::Fit, if self.menu_options.is_empty() { cc } else { c }));
-            self.menu_btn.set(ui, r);
-            if self.need_show_menu {
-                self.need_show_menu = false;
-                self.menu.set_bottom(true);
-                self.menu.set_selected(usize::MAX);
-                let d = 0.28;
-                self.menu.show(ui, t, Rect::new(r.x - d, r.bottom() + 0.02, r.w + d, 0.5));
+        // 左下角：评级图标、准确度、分数；分数与右侧开始按钮竖直居中平齐。
+        let mid = r.center().y;
+        let score = self.record.as_ref().map(|it| it.score).unwrap_or_default();
+        let score = (score as f64 / 1_000_000.0 * self.info.score_total as f64) as u32;
+        let accuracy = self.record.as_ref().map(|it| it.accuracy).unwrap_or_default();
+        let icon = self.record.as_ref().map_or(7, |it| icon_index(it.score as _, it.full_combo));
+        let col = lx + 0.17;
+        let r = ui
+            .text(format!("{score:07}"))
+            .pos(col, mid)
+            .anchor(0., 0.5)
+            .size(0.44)
+            .color(c)
+            .draw();
+        let s = 0.14;
+        let ri = Rect::new(lx + 0.005, mid - s * 0.5, s, s);
+        ui.fill_rect(ri, (*self.rank_icons[icon], ri, ScaleType::Fit, c));
+        let r = ui
+            .text(format!("{:.2}%", accuracy * 100.))
+            .pos(col, r.top() - 0.006)
+            .anchor(0., 1.)
+            .size(0.28)
+            .color(semi_white(0.7 * c.a))
+            .draw();
+
+        // 云端排名入口在准确度上方。
+        self.ldb_btn.set(ui, Rect::new(0., 0., 0., 0.));
+        if self.info.id.is_some() {
+            let h = 0.045;
+            if let Some((rank, _)) = &self.ldb {
+                let label = rank.as_ref().map_or_else(|| tl!("ldb-no-rank").into_owned(), |rank| format!("#{rank}"));
+                let r = ui.text(label).pos(col, r.y - 0.008).anchor(0., 1.).size(0.28).color(c).draw();
+                let lr = Rect::new(r.right() + 0.012, r.center().y - h * 0.5, h, h);
+                ui.fill_rect(lr, (*self.icons.ldb, lr, ScaleType::Fit, c));
+                self.ldb_btn.set(ui, Rect::new(r.x, r.y - 0.01, lr.right() - r.x, r.h + 0.02));
+            } else {
+                ui.loading(
+                    col + 0.03,
+                    r.y - 0.03,
+                    t,
+                    c,
+                    LoadingParams {
+                        radius: 0.02,
+                        width: 0.005,
+                        ..Default::default()
+                    },
+                );
             }
-            ui.dx(-r.w - 0.03);
-            ui.fill_rect(r, (*self.icons.info, r, ScaleType::Fit, c));
-            self.info_btn.set(ui, r);
-            ui.dx(-r.w - 0.03);
-            ui.fill_rect(r, (*self.icons.edit, r, ScaleType::Fit, if self.local_path.is_some() { c } else { cc }));
-            self.edit_btn.set(ui, r);
-            ui.dx(-r.w - 0.03);
-            ui.fill_rect(r, (*self.icons.r#mod, r, ScaleType::Fit, if self.local_path.is_some() { c } else { cc }));
-            self.mod_btn.set(ui, r);
+        }
+
+        // 右上角：删除 / 编辑 / 练习 / 调整延迟 四个图标 + 其余菜单项的文字按钮
+        ui.scope(|ui| {
+            ui.dx(rc.right() - 0.04);
+            ui.dy(rc.y + 0.05);
+            let s = 0.065;
+            let cc = semi_white(c.a * 0.4);
+            if self.menu_btns.len() != self.menu_options.len()
+                || self
+                    .menu_btns
+                    .iter()
+                    .zip(self.menu_options.iter())
+                    .any(|((id, _), other)| id != other)
+            {
+                self.menu_btns = self
+                    .menu_options
+                    .iter()
+                    .map(|it| (*it, RectButton::new()))
+                    .collect();
+            }
+            let icons = self.icons.clone();
+            let mut x = 0.;
+            let mut click = None;
+            // 从右往左的固定顺序：删除、编辑、练习、调整延迟；其余项（联网相关的评分、审核等）继续往左排文字按钮。
+            // 点中的项：图标在 `touch` 里判、文字按钮在这里判，都在下一帧 update 里执行。
+            if let Some(i) = self.menu_options.iter().position(|it| *it == "delete") {
+                if let Some(icon) = menu_icon(&icons, "delete") {
+                    let slot = Rect::new(x - s, 0., s, s);
+                    ui.fill_rect(slot, (**icon, slot, ScaleType::Fit, c));
+                    self.menu_btns[i].1.set(ui, slot);
+                    x = slot.x - 0.014;
+                }
+            }
+            let slot = Rect::new(x - s, 0., s, s);
+            ui.fill_rect(slot, (*icons.edit, slot, ScaleType::Fit, if self.local_path.is_some() { c } else { cc }));
+            self.edit_btn.set(ui, slot);
+            x = slot.x - 0.014;
+            for opt in ["exercise", "offset"] {
+                if let Some(i) = self.menu_options.iter().position(|it| *it == opt) {
+                    if let Some(icon) = menu_icon(&icons, opt) {
+                        let slot = Rect::new(x - s, 0., s, s);
+                        ui.fill_rect(slot, (**icon, slot, ScaleType::Fit, c));
+                        self.menu_btns[i].1.set(ui, slot);
+                        x = slot.x - 0.014;
+                    }
+                }
+            }
+            for &option in self.menu_options.iter().rev() {
+                if matches!(option, "delete" | "exercise" | "offset") {
+                    continue;
+                }
+                let label = tl!(option);
+                let m = ui.text(label.as_ref()).pos(0., 0.).size(0.42).measure();
+                let w = m.w + 0.05;
+                let slot = Rect::new(x - w, 0., w, s);
+                if ui.button(&format!("song-menu-{option}"), slot, label.as_ref()) {
+                    click = Some(option);
+                }
+                x = slot.x - 0.014;
+            }
+            if click.is_some() {
+                self.menu_click = click;
+            }
+            // MODS 扳手与信息页入口都已隐藏：按钮收成零尺寸，避免还能点到。
+            self.mod_btn.set(ui, Rect::new(0., 0., 0., 0.));
+            self.info_btn.set(ui, Rect::new(0., 0., 0., 0.));
         });
+        ui.scissor(None);
 
         if let Some(dl) = &mut self.downloading {
             dl.render(ui, t);
@@ -2068,8 +2160,6 @@ impl Scene for SongScene {
             })?;
         }
 
-        self.menu.render(ui, t, 1.);
-
         if self.save_task.is_some() {
             ui.full_loading(tl!("edit-saving"), t);
         }
@@ -2100,5 +2190,15 @@ impl Scene for SongScene {
         } else {
             NextScene::default()
         }
+    }
+}
+
+/// 菜单项对应的图标；没有专门图标的项返回 `None`，改用文字按钮。
+fn menu_icon<'a>(icons: &'a Icons, option: &str) -> Option<&'a SafeTexture> {
+    match option {
+        "delete" => Some(&icons.delete),
+        "exercise" => Some(&icons.homework),
+        "offset" => Some(&icons.clock),
+        _ => None,
     }
 }

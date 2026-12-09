@@ -416,11 +416,55 @@ async function buildParams() {
   };
 }
 
+// 物量过大的谱面预览 / 渲染会非常慢：先数一遍物量，超限就提示一次。
+// 结果按谱面路径缓存，同一个谱面改配置不必重数。
+const PERF_NOTE_LIMIT = 10000;
+const noteCounts = new Map<string, number>();
+const perfDialog = ref(false);
+const perfMessage = ref('');
+let perfResolve: ((ok: boolean) => void) | null = null;
+
+async function noteCount(params: { path: string; config?: { chartMods?: unknown } }): Promise<number | null> {
+  // 谱面修改（复制音符 / 排列）会改变物量，所以缓存键里带上它
+  const key = `${params.path}|${JSON.stringify(params.config?.chartMods ?? null)}`;
+  const cached = noteCounts.get(key);
+  if (cached != null) return cached;
+  try {
+    const count = await invoke<number>('count_notes', { params });
+    noteCounts.set(key, count);
+    return count;
+  } catch {
+    // 数不出来时不挡预览 / 渲染，交给后面的流程报错
+    return null;
+  }
+}
+
+function openPerfDialog(count: number): Promise<boolean> {
+  perfMessage.value = t('perf-warn-body', { count: count.toLocaleString() });
+  perfDialog.value = true;
+  return new Promise((resolve) => {
+    perfResolve = resolve;
+  });
+}
+
+function resolvePerf(ok: boolean) {
+  perfDialog.value = false;
+  perfResolve?.(ok);
+  perfResolve = null;
+}
+
+async function confirmPerfIfNeeded(params: { path: string; config?: { chartMods?: unknown } }): Promise<boolean> {
+  const count = await noteCount(params);
+  if (count == null || count <= PERF_NOTE_LIMIT) return true;
+  return openPerfDialog(count);
+}
+
 // 渲染参数(ConfigView)与谱面信息都走各自的表单校验, 这里不再重复弹 toast
 async function postRender() {
   try {
     let params = await buildParams();
     if (!params) return false;
+    if (!(await confirmPerfIfNeeded(params))) return false;
     await invoke('post_render', { params });
     return true;
   } catch (e) {
@@ -439,6 +483,7 @@ async function previewChart() {
   try {
     let params = await buildParams();
     if (!params) return false;
+    if (!(await confirmPerfIfNeeded(params))) return false;
     await invoke('preview_chart', { params });
     return true;
   } catch (e) {
@@ -476,6 +521,7 @@ async function previewPlay() {
   try {
     let params = await buildParams();
     if (!params) return false;
+    if (!(await confirmPerfIfNeeded(params))) return false;
     await invoke('preview_play', { params });
     return true;
   } catch (e) {
@@ -483,6 +529,96 @@ async function previewPlay() {
     return false;
   } finally {
     loadingPlay.value = false;
+  }
+}
+
+interface CheckIssue {
+  level: string;
+  text: string;
+}
+interface ChartCheck {
+  ok: boolean;
+  duration: number;
+  frames: number;
+  issues: CheckIssue[];
+}
+
+const loadingCheck = ref(false);
+const checkDialog = ref(false);
+const checkResult = ref<ChartCheck | null>(null);
+const snapshotDialog = ref(false);
+const snapshotTime = ref('');
+const snapshotSaving = ref(false);
+
+/** 两项概览放进带边框的文本框，与 FFmpeg 弹窗同款。 */
+const checkSummary = computed(() => {
+  const result = checkResult.value;
+  if (!result) return '';
+  return [
+    `${t('check-duration')}：${result.duration.toFixed(2)}s`,
+    `${t('check-frames')}：${result.frames}`,
+  ].join('\n');
+});
+
+/** 问题列表放在文本框外；没有问题时整块不显示。 */
+const checkIssues = computed(() => {
+  const result = checkResult.value;
+  if (!result) return '';
+  return result.issues
+    .map((it) => `${it.level === 'error' ? t('check-error') : t('check-warn')}：${it.text}`)
+    .join('\n');
+});
+
+/** 谱面测试：能否解析、音频在不在、按键/判定线有没有问题，外加时长与体积/耗时估计。 */
+async function checkChart() {
+  loadingCheck.value = true;
+  try {
+    const params = await buildParams();
+    if (!params) return;
+    checkResult.value = await invoke<ChartCheck>('check_chart', { params });
+    checkDialog.value = true;
+  } catch (e) {
+    toastError(e);
+  } finally {
+    loadingCheck.value = false;
+  }
+}
+
+/** 时间点接受 `90`、`90.5`、`1:30`、`01:30.5` 几种写法。 */
+function parseSnapshotTime(text: string): number | null {
+  const value = text.trim();
+  if (!value) return null;
+  const clock = value.match(/^(\d+):([0-5]?\d(?:\.\d+)?)$/);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}
+
+/** 静帧导出：选好保存位置后交给后端跑一遍渲染管线，只把目标时刻那一帧写成 PNG。 */
+async function exportSnapshot() {
+  const time = parseSnapshotTime(snapshotTime.value);
+  if (time == null) {
+    toast(t('snapshot-time-invalid'), 'warning');
+    return;
+  }
+  const params = await buildParams();
+  if (!params) return;
+  const name = (chartInfo.value?.name || 'frame').replace(/[\\/:*?"<>|]/g, '_');
+  const output = await dialog.save({
+    title: t('snapshot-save-title'),
+    defaultPath: `${name}_${time.toFixed(3)}s.png`,
+    filters: [{ name: 'PNG', extensions: ['png'] }],
+  });
+  if (!output) return;
+  snapshotSaving.value = true;
+  try {
+    await invoke('export_frame', { params, time, output });
+    toast(t('snapshot-done'), 'success');
+    snapshotDialog.value = false;
+  } catch (e) {
+    toastError(e);
+  } finally {
+    snapshotSaving.value = false;
   }
 }
 
@@ -840,6 +976,8 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
     <!-- 内容区底部的固定操作条：这排按钮贴底、不随页面滚动 -->
     <div class="render-view__actions">
       <v-btn :loading="loadingTweakoffset" :disabled="!chartInfo" variant="text" @click="previewTweakoffset">{{ t('tweakoffset') }}</v-btn>
+      <v-btn :loading="loadingCheck" :disabled="!chartInfo" variant="text" @click="checkChart">{{ t('check') }}</v-btn>
+      <v-btn :disabled="!chartInfo" variant="text" @click="snapshotDialog = true">{{ t('snapshot') }}</v-btn>
       <!-- 带演出动画的谱面才有：打开 DPDebugger 调这套演出（只有开了「显示隐藏选项」才露面） -->
       <v-btn v-if="debugEnabled && debugFamily && chartInfo" :loading="loadingDebugger" variant="text" @click="openDebugger">{{ t('debug-open') }}</v-btn>
       <v-spacer />
@@ -848,6 +986,52 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
       <v-btn :loading="loadingPreview" :disabled="!chartInfo" variant="tonal" @click="previewChart" class="gradient-primary">{{ t('preview') }}</v-btn>
       <v-btn :loading="loadingNext" variant="tonal" :disabled="!chartInfo" @click="moveNext" class="gradient-primary">{{ t('render') }}</v-btn>
     </div>
+
+      <v-dialog v-model="perfDialog" width="auto" min-width="400px" persistent class="log-card-bg">
+        <v-card class="log-card-only-window">
+          <v-card-title v-t="'perf-warn-title'"></v-card-title>
+          <v-card-text>
+            <div class="block whitespace-pre-wrap overflow-auto">{{ perfMessage }}</div>
+          </v-card-text>
+          <v-card-actions class="justify-end">
+            <v-btn class="hover-scale" variant="text" @click="resolvePerf(false)" v-t="'cancel'"></v-btn>
+            <v-btn color="btn" class="hover-scale" variant="text" @click="resolvePerf(true)" v-t="'continue'"></v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-dialog v-model="checkDialog" width="auto" min-width="400px" class="log-card-bg">
+        <v-card class="log-card-window">
+          <v-card-title v-t="'check-title'"></v-card-title>
+          <v-card-text>
+            <div class="block whitespace-pre overflow-auto log-card-msg log-card-msg-ui select wrap">{{ checkSummary }}</div>
+            <div v-if="checkIssues" class="block whitespace-pre-wrap overflow-auto mt-3" style="max-height: 40vh">{{ checkIssues }}</div>
+          </v-card-text>
+          <v-card-actions class="justify-end">
+            <v-btn color="btn" class="hover-scale" variant="text" @click="checkDialog = false" v-t="'close'"></v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-dialog v-model="snapshotDialog" width="auto" min-width="420px" class="log-card-bg">
+        <v-card class="log-card-only-window">
+          <v-card-title v-t="'snapshot-title'"></v-card-title>
+          <v-card-text>
+            <v-text-field
+              v-model="snapshotTime"
+              :label="t('snapshot-time')"
+              :hint="t('snapshot-time-hint')"
+              persistent-hint
+              density="compact"
+              autofocus
+            ></v-text-field>
+          </v-card-text>
+          <v-card-actions class="justify-end">
+            <v-btn class="hover-scale" variant="text" :disabled="snapshotSaving" @click="snapshotDialog = false" v-t="'cancel'"></v-btn>
+            <v-btn class="hover-scale" variant="text" :loading="snapshotSaving" @click="exportSnapshot" v-t="'save'"></v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
 
       <v-dialog v-model="tagEditor" width="auto" min-width="90%" class="log-card-bg">
         <v-card class="log-card-only-window">

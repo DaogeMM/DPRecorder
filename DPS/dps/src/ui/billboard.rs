@@ -106,9 +106,9 @@ impl BillBoard {
     pub fn render(&mut self, ui: &mut Ui, t: f32) {
         let rt = 1. - PADDING;
         let tp = -ui.top + PADDING;
-        let h = 0.1;
-        let pd = 0.014;
-        let rh = h + 0.02;
+        let h = 0.05;
+        let pd = 0.007;
+        let rh = h + 0.01;
         let mut pos = 0;
         self.messages.retain_mut(|msg| {
             if msg.end_time > t && msg.handle.strong_count() == 0 {
@@ -141,15 +141,15 @@ impl BillBoard {
                 .pos(rt - pd, tp + h / 2.)
                 .anchor(1., 0.5)
                 .no_baseline()
-                .size(0.64)
-                .max_width(0.8);
+                .size(0.32)
+                .max_width(0.4);
             let r = tx.measure();
             let mut r = Rect::new(r.x - pd - h, tp, r.w + pd * 2. + h, h);
-            msg.width = r.w + 0.2;
+            msg.width = r.w + 0.1;
             tx.ui.fill_rect(r, msg.kind.color());
             if t < msg.end_time {
                 tx.ui.fill_rect(
-                    Rect::new(r.x, r.bottom() - 0.01, r.w * (1. - (t - msg.time) / (msg.end_time - msg.time)), 0.01),
+                    Rect::new(r.x, r.bottom() - 0.005, r.w * (1. - (t - msg.time) / (msg.end_time - msg.time)), 0.005),
                     Color::new(1., 1., 1., 0.3),
                 );
             }

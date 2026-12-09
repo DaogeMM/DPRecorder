@@ -46,8 +46,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "patch_bindgen failed" }
 
     # The player page loads the font, resource pack skins and sounds via `assets/...`, so keep a
-    # mirror of the repository's assets next to it.
+    # mirror of the repository's assets next to it. Two files are render-only (the recorder's
+    # background and the loading-screen character), never read by the wasm player, and dropping
+    # them keeps the installer from shipping a second ~5 MB copy.
     robocopy (Join-Path $repo "assets") (Join-Path $player "assets") /MIR /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+    foreach ($name in @("background.png", "char.png")) {
+        $stale = Join-Path (Join-Path $player "assets") $name
+        if (Test-Path $stale) { Remove-Item -Force $stale }
+    }
 } finally {
     Pop-Location
 }

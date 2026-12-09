@@ -9,14 +9,12 @@ use crate::{
 use anyhow::Result;
 use macroquad::prelude::*;
 use dps::{
-    core::Tweenable,
-    ext::{semi_black, RectExt, SafeTexture, BLACK_TEXTURE},
-    scene::{request_file, show_message, NextScene},
+    ext::{semi_black, semi_white, RectExt, SafeTexture, BLACK_TEXTURE},
+    scene::{show_message, NextScene},
     task::Task,
     ui::{button_hit_large, theme, DRectButton, Scroll, Ui},
 };
 use std::{
-    borrow::Cow,
     ops::Range,
     path::Path,
     sync::{
@@ -29,8 +27,6 @@ use tokio::sync::Notify;
 pub static NEED_UPDATE: AtomicBool = AtomicBool::new(false);
 
 const CHART_PADDING: f32 = 0.013;
-const TRANSIT_TIME: f32 = 0.4;
-const BACK_FADE_IN_TIME: f32 = 0.2;
 
 pub struct ChartDisplayItem {
     chart: ChartItem,
@@ -82,7 +78,6 @@ impl ChartDisplayItem {
 
 struct TransitState {
     id: u32,
-    rect: Option<Rect>,
     chart: ChartItem,
     start_time: f32,
     next_scene: Option<NextScene>,
@@ -98,15 +93,8 @@ pub struct ChartsView {
     icons: Arc<Icons>,
     rank_icons: [SafeTexture; 8],
 
-    back_fade_in: Option<(u32, f32)>,
-
     transit: Option<TransitState>,
     charts: Option<Vec<ChartDisplayItem>>,
-
-    /// 空列表时那块虚线框的点击区。
-    empty_btn: DRectButton,
-    /// 空列表时框里的说明；`None` 就还是显示「空空如也」。
-    empty_hint: Option<Cow<'static, str>>,
 
     pub row_num: u32,
     pub row_height: f32,
@@ -123,24 +111,15 @@ impl ChartsView {
             icons,
             rank_icons,
 
-            back_fade_in: None,
 
             transit: None,
             charts: None,
 
-            empty_btn: DRectButton::new(),
-            empty_hint: None,
-
-            row_num: 4,
-            row_height: 0.3,
+            row_num: 5,
+            row_height: 0.24,
 
             can_refresh: true,
         }
-    }
-
-    /// 空列表时画成虚线框（中间的加号可以点）。
-    pub fn set_empty_hint(&mut self, hint: Option<Cow<'static, str>>) {
-        self.empty_hint = hint;
     }
 
     fn charts_display_range(&self, content_size: (f32, f32)) -> Range<u32> {
@@ -180,10 +159,6 @@ impl ChartsView {
     }
 
     pub fn touch(&mut self, touch: &Touch, t: f32, rt: f32) -> Result<bool> {
-        if self.empty_hint.is_some() && self.empty_btn.touch(touch, t) {
-            request_file("_import");
-            return Ok(true);
-        }
         if self.scroll.touch(touch, t) {
             return Ok(true);
         }
@@ -212,6 +187,24 @@ impl ChartsView {
                             continue;
                         }
                         let download_path = chart.info.id.map(|it| format!("download/{it}"));
+                        // 谱面没改过 Mods 时用设置页的「默认 Mods」；速度只在开启「记住谱面速度」时带进来。
+                        let (mods, chart_speed) = {
+                            let data = get_data();
+                            let local = data.charts.iter().find(|it| Some(&it.local_path) == download_path.as_ref());
+                            let mods = local.map_or(data.config.mods, |it| {
+                                if it.mods_customized {
+                                    it.mods
+                                } else {
+                                    data.config.mods
+                                }
+                            });
+                            let speed = if data.config.remember_chart_speed {
+                                local.and_then(|it| it.speed)
+                            } else {
+                                None
+                            };
+                            (mods, speed)
+                        };
                         let scene = SongScene::new(
                             chart.clone(),
                             None,
@@ -227,21 +220,16 @@ impl ChartsView {
                             },
                             Arc::clone(&self.icons),
                             self.rank_icons.clone(),
-                            get_data()
-                                .charts
-                                .iter()
-                                .find(|it| Some(&it.local_path) == download_path.as_ref())
-                                .map(|it| it.mods)
-                                .unwrap_or_default(),
+                            mods,
+                            chart_speed,
                         );
                         self.transit = Some(TransitState {
                             id: id as _,
-                            rect: None,
                             chart: chart.clone(),
                             start_time: t,
                             next_scene: Some(NextScene::Overlay(Box::new(scene))),
                             back: false,
-                            done: false,
+                            done: true,
                             delete: false,
                         });
                         return Ok(true);
@@ -257,27 +245,21 @@ impl ChartsView {
         self.scroll.update(t);
         if let Some(transit) = &mut self.transit {
             transit.chart.illu.settle(t);
-            if t > transit.start_time + TRANSIT_TIME {
-                if transit.back {
-                    if transit.delete {
-                        let data = get_data_mut();
-                        let item = &self.charts.as_ref().unwrap()[transit.id as usize];
-                        let path = if let Some(path) = &item.chart.local_path {
-                            path.clone()
-                        } else {
-                            format!("download/{}", item.chart.info.id.unwrap())
-                        };
-                        std::fs::remove_dir_all(format!("{}/{path}", dir::charts()?))?;
-                        data.charts.remove(data.find_chart_by_path(path.as_str()).unwrap());
-                        save_data()?;
-                        NEED_UPDATE.store(true, Ordering::SeqCst);
+            if transit.back {
+                if transit.delete {
+                    let data = get_data_mut();
+                    let item = &self.charts.as_ref().unwrap()[transit.id as usize];
+                    let path = if let Some(path) = &item.chart.local_path {
+                        path.clone()
                     } else {
-                        self.back_fade_in = Some((transit.id, t));
-                    }
-                    self.transit = None;
-                } else {
-                    transit.done = true;
+                        format!("download/{}", item.chart.info.id.unwrap())
+                    };
+                    std::fs::remove_dir_all(format!("{}/{path}", dir::charts()?))?;
+                    data.charts.remove(data.find_chart_by_path(path.as_str()).unwrap());
+                    save_data()?;
+                    NEED_UPDATE.store(true, Ordering::SeqCst);
                 }
+                self.transit = None;
             }
         }
 
@@ -299,35 +281,6 @@ impl ChartsView {
             return;
         };
         if charts.is_empty() {
-            let ct = r.center();
-            if let Some(hint) = &self.empty_hint {
-                // 本地谱面为空时给一块和资源包页同款的方框：中间的加号点下去就是导入。
-                let w = (r.w * 0.5).min(0.9);
-                let h = (r.h * 0.6).min(0.42);
-                let br = Rect::new(ct.x - w / 2., ct.y - h / 2., w, h);
-                let (br, _) = self.empty_btn.render_shadow(ui, br, t, alpha, |_| theme::with_alpha(theme::SURFACE_1, alpha));
-                ui.border(br, theme::RADIUS_MD, alpha);
-                let arm = 0.05;
-                let thick = theme::HAIRLINE * 2.;
-                let cy = br.center().y - h * 0.14;
-                let color = theme::with_alpha(theme::TEXT_TERTIARY, alpha);
-                ui.fill_rect(Rect::new(ct.x - arm, cy - thick / 2., arm * 2., thick), color);
-                ui.fill_rect(Rect::new(ct.x - thick / 2., cy - arm, thick, arm * 2.), color);
-                ui.text(hint.as_ref())
-                    .pos(ct.x, br.bottom() - h * 0.2)
-                    .anchor(0.5, 0.5)
-                    .no_baseline()
-                    .size(0.62)
-                    .color(theme::with_alpha(theme::TEXT_TERTIARY, alpha))
-                    .draw();
-            } else {
-                ui.text(ttl!("list-empty"))
-                    .pos(ct.x, ct.y)
-                    .anchor(0.5, 0.5)
-                    .no_baseline()
-                    .color(theme::with_alpha(theme::TEXT_SECONDARY, alpha))
-                    .draw();
-            }
             return;
         }
         ui.scope(|ui| {
@@ -345,11 +298,6 @@ impl ChartsView {
                 self.fader.reset();
                 self.fader.for_sub(|f| {
                     ui.hgrids(content_size.0, ch, self.row_num, charts.len() as u32, |ui, id| {
-                        if let Some(transit) = &mut self.transit {
-                            if transit.id == id {
-                                transit.rect = Some(ui.rect_to_global(r));
-                            }
-                        }
                         if !range.contains(&id) {
                             if let Some(item) = charts.get_mut(id as usize) {
                                 item.btn.invalidate();
@@ -357,56 +305,43 @@ impl ChartsView {
                             return;
                         }
                         f.render(ui, t, |ui, nc| {
-                            let mut c = Color { a: nc.a * alpha, ..nc };
+                            let c = Color { a: nc.a * alpha, ..nc };
                             let item = &mut charts[id as usize];
                             item.chart.illu.notify();
                             let (r, path) = item.btn.render_shadow(ui, r, t, c.a, |_| semi_black(c.a));
                             ui.fill_path(&path, item.chart.illu.shading(r.feather(0.01), t, c.a));
-                            if let Some((that_id, start_time)) = &self.back_fade_in {
-                                if id == *that_id {
-                                    let p = ((t - start_time) / BACK_FADE_IN_TIME).max(0.);
-                                    if p > 1. {
-                                        self.back_fade_in = None;
-                                    } else {
-                                        ui.fill_path(&path, semi_black(0.55 * (1. - p)));
-                                        c.a *= p;
-                                    }
-                                }
-                            }
                             ui.fill_path(&path, (semi_black(0.4 * c.a), (0., 0.), semi_black(0.8 * c.a), (0., ch)));
                             let info = &item.chart.info;
-                            let mut level = info.difficulty.clone();
-                            if !level.contains("Lv.") {
-                                use std::fmt::Write;
-                                write!(&mut level, " Lv.{}", info.lvl as i32).unwrap();
-                            }
-                            let mut t = ui
-                                .text(level)
-                                .pos(r.right() - 0.016, r.y + 0.016)
-                                .max_width(r.w * 2. / 3.)
-                                .anchor(1., 0.)
-                                .size(0.52 * r.w / cw)
-                                .color(c);
-                            let ms = t.measure();
-                            t.ui.fill_path(
-                                &ms.feather(0.008).rounded(0.01),
-                                Color {
-                                    a: c.a * 0.7,
-                                    ..t.ui.background()
-                                },
-                            );
-                            t.draw();
-                            ui.text(&info.name)
-                                .pos(r.x + 0.01, r.bottom() - 0.02)
-                                .max_width(r.w)
-                                .anchor(0., 1.)
-                                .size(0.6 * r.w / cw)
+                            // 左上角曲名、右下角难度文本（标识 + 定数拼出来，深灰底白字）；
+                            // 左右各留一点空白，不贴卡片边缘。
+                            let px = r.w * 0.035;
+                            let size = 0.36 * r.w / cw;
+                            let name = elide(ui, &info.name, size, r.w - px * 2.);
+                            ui.text(&name)
+                                .pos(r.x + px, r.y + 0.012)
+                                .anchor(0., 0.)
+                                .size(size)
                                 .color(c)
                                 .draw();
+                            let level = info.composed_difficulty();
+                            let size = 0.315 * r.w / cw;
+                            let level = elide(ui, &level, size, r.w - px * 2.);
+                            let mut t = ui
+                                .text(&level)
+                                .pos(r.right() - px, r.bottom() - 0.012)
+                                .anchor(1., 1.)
+                                .size(size)
+                                .no_baseline()
+                                .color(semi_white(c.a));
+                            let ms = t.measure();
+                            t.ui.fill_rect(ms.nonuniform_feather(0.012, 0.006), Color { r: 0x54 as f32 / 255., g: 0x55 as f32 / 255., b: 0x57 as f32 / 255., a: c.a });
+                            t.draw();
                             if let Some(symbol) = item.symbol {
+                                // 右上角标（锁 / 云端等）。
                                 ui.text(symbol.to_string())
-                                    .pos(r.x + 0.01, r.y + 0.01)
-                                    .size(0.8 * r.w / cw)
+                                    .pos(r.right() - 0.01, r.y + 0.01)
+                                    .anchor(1., 0.)
+                                    .size(0.48 * r.w / cw)
                                     .color(c)
                                     .draw();
                             }
@@ -417,19 +352,7 @@ impl ChartsView {
         });
     }
 
-    pub fn render_top(&mut self, ui: &mut Ui, t: f32) {
-        if let Some(transit) = &self.transit {
-            if let Some(fr) = transit.rect {
-                let p = ((t - transit.start_time) / TRANSIT_TIME).clamp(0., 1.);
-                let p = (1. - p).powi(4);
-                let p = if transit.back { p } else { 1. - p };
-                let r = Rect::tween(&fr, &ui.screen_rect(), p);
-                let path = r.rounded(0.02 * (1. - p));
-                ui.fill_path(&path, (*transit.chart.illu.texture.1, r.feather(0.01 * (1. - p))));
-                ui.fill_path(&path, semi_black(0.55));
-            }
-        }
-    }
+    pub fn render_top(&mut self, _ui: &mut Ui, _t: f32) {}
 
     pub fn next_scene(&mut self) -> Option<NextScene> {
         if let Some(transit) = &mut self.transit {
@@ -439,4 +362,20 @@ impl ChartsView {
         }
         None
     }
+}
+
+/// 文本超出卡片宽度就截断并补省略号。
+fn elide(ui: &mut Ui, text: &str, size: f32, max_w: f32) -> String {
+    if ui.text(text).size(size).measure().w <= max_w {
+        return text.to_string();
+    }
+    let mut s = text.to_string();
+    while !s.is_empty() {
+        s.pop();
+        let t = format!("{s}…");
+        if ui.text(&t).size(size).measure().w <= max_w {
+            return t;
+        }
+    }
+    "…".into()
 }

@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+// 登录页暂未接进导航；实现留着，接回时不用重写。
 dps::tl_file!("login");
 
 use crate::{
@@ -7,14 +9,13 @@ use crate::{
     save_data,
 };
 use anyhow::Result;
-use macroquad::prelude::*;
-use once_cell::sync::Lazy;
 use dps::{
-    ext::{semi_black, RectExt},
     scene::{request_input, request_password, return_input, show_error, show_message, take_input},
     task::Task,
-    ui::{DRectButton, Dialog, Ui},
+    ui::{window, DRectButton, Dialog, Ui},
 };
+use macroquad::prelude::*;
+use once_cell::sync::Lazy;
 use regex::Regex;
 use std::{borrow::Cow, future::Future};
 
@@ -239,11 +240,11 @@ impl Login {
         self.fader.reset();
         if self.show || self.fader.transiting() {
             let p = if self.show { 1. } else { -self.fader.progress(t) };
-            ui.fill_rect(ui.screen_rect(), semi_black(p * 0.7));
+            window::mask(ui, p);
             self.fader.for_sub(|f| {
                 f.render(ui, t, |ui, c| {
                     let wr = Ui::dialog_rect();
-                    ui.fill_path(&wr.rounded(0.02), Color { a: c.a, ..ui.background() });
+                    window::panel(ui, wr, c.a);
                     ui.scissor(Some(wr));
 
                     let p = (if self.start_time.is_nan() {

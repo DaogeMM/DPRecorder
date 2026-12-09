@@ -2,7 +2,7 @@ use crate::page::Fader;
 use macroquad::prelude::*;
 use dps::{
     ext::RectExt,
-    ui::{button_hit, rounded_rect_shadow, theme, DRectButton, RectButton, Scroll, ShadowConfig, Ui},
+    ui::{button_hit, rounded_rect_shadow, theme, window, DRectButton, RectButton, Scroll, ShadowConfig, Ui},
 };
 
 pub struct Popup {
@@ -85,13 +85,13 @@ impl Popup {
                     let alpha = alpha * c.a;
                     let r = Rect::new(0., 0., r.w, r.h);
                     let mut cfg = ShadowConfig {
-                        radius: 0.01,
+                        radius: 0.,
                         elevation: 0.01,
                         ..Default::default()
                     };
                     cfg.base *= alpha;
                     rounded_rect_shadow(ui, r, &cfg);
-                    ui.fill_path(&r.rounded(0.01), Color { a: alpha, ..ui.background() });
+                    window::panel(ui, r, alpha);
                     self.scroll.render(ui, |ui| {
                         for (id, (opt, btn)) in self.options.iter_mut().enumerate() {
                             if id != 0 {

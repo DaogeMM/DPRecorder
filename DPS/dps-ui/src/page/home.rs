@@ -1,401 +1,245 @@
 dps::tl_file!("home");
 
-use std::{sync::Arc};
+use std::{borrow::Cow, sync::Arc};
 
-use super::{LibraryPage, NextPage, Page, ResPackPage, SFader, SettingsPage, SharedState};
-use crate::{
-    client::{recv_raw, Client, LoginParams, User, UserManager},
-    dir, get_data, get_data_mut,
-    icons::Icons,
-    login::Login,
-    save_data,
-    scene::ProfileScene,
-    sync_data,
-};
-use ::rand::{random, rng, Rng};
+use super::{LibraryPage, NextPage, Page, ResPackPage, SettingListType, SettingsPage, SharedState};
+use crate::icons::Icons;
 use anyhow::Result;
-use image::DynamicImage;
 use macroquad::prelude::*;
 use dps::{
-    ext::{RectExt, SafeTexture, ScaleType},
-    info::ChartInfo,
-    scene::{show_error, NextScene},
-    task::Task,
-    ui::{button_hit_large, theme, DRectButton, Ui},
+    core::Resource,
+    ext::{SafeTexture, ScaleType},
+    scene::NextScene,
+    ui::{theme, DRectButton, Ui},
 };
-use serde::Deserialize;
-use tracing::warn;
 
-const BOARD_SWITCH_TIME: f32 = 4.;
-// 板子的过场动画暂时注释掉了（见 `render` 里那段），时长先留着。
-#[allow(dead_code)]
-const BOARD_TRANSIT_TIME: f32 = 1.2;
+/// 左侧常驻导航栏的宽度（NDC）；`Ui::content_rect` 也从这个位置开始。
+const RAIL_W: f32 = 0.3;
+/// 导航项高度与间距：11 项要在半屏高里排完不算紧。
+const ITEM_H: f32 = 0.05;
+const ITEM_GAP: f32 = 0.006;
+/// 分组之间那条分隔线占的高度。
+const SEP: f32 = 0.022;
 
+/// 导航栏里选中项对应的页面。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavItem {
+    Library,
+    ResPack,
+    Settings(SettingListType),
+}
+
+/// 设置分组在导航栏里的顺序，与 `btn_settings` 的下标一一对应。
+/// 「谱面」按 DPRecorder 渲染页的面板拆回元素 / 界面 / 玩家 / 按键 / 判定线 /
+/// 噪域 / 谱面修改 / 更多 8 栏，条目内容与顺序都照搬那边。
+const SETTINGS_TABS: [SettingListType; 9] = [
+    SettingListType::General,
+    SettingListType::Elements,
+    SettingListType::Interface,
+    SettingListType::Player,
+    SettingListType::Keys,
+    SettingListType::JudgeLine,
+    SettingListType::Noise,
+    SettingListType::ChartMod,
+    SettingListType::More,
+];
+
+/// 主页面：左侧一根常驻导航栏，右半边嵌当前选中的页面。
+///
+/// 本地谱面 / 资源包 / 设置各是一个独立的 [`Page`] 实现，这里只负责切换与转发。
 pub struct HomePage {
-    icons: Arc<Icons>,
+    icon: SafeTexture,
 
-    btn_play: DRectButton,
-    // btn_event: DRectButton,
+    btn_library: DRectButton,
     btn_respack: DRectButton,
-    // btn_msg: DRectButton,
-    btn_settings: DRectButton,
-    btn_user: DRectButton,
+    btn_settings: [DRectButton; SETTINGS_TABS.len()],
+    chosen: NavItem,
 
-    next_page: Option<NextPage>,
-
-    login: Login,
-    update_task: Option<Task<Result<User>>>,
-
-    need_back: bool,
-    sf: SFader,
-
-    board_task: Option<Task<Result<Option<DynamicImage>>>>,
-    board_last_time: f32,
-    board_last: Option<String>,
-    board_tex_last: Option<SafeTexture>,
-    board_tex: Option<SafeTexture>,
-    board_dir: bool,
-
-    has_new_task: Option<Task<Result<bool>>>,
-    has_new: bool,
+    library: LibraryPage,
+    respack: ResPackPage,
+    settings: SettingsPage,
 }
 
 impl HomePage {
     pub async fn new() -> Result<Self> {
-        let update_task = if !crate::ONLINE {
-            None
-        } else if get_data().config.offline_mode {
-            None
-        } else if let Some(u) = &get_data().me {
-            UserManager::request(u.id);
-            Some(Task::new(async {
-                Client::login(LoginParams::RefreshToken {
-                    token: &get_data().tokens.as_ref().unwrap().1,
-                })
-                .await?;
-                Client::get_me().await
-            }))
-        } else {
-            None
-        };
+        let icons = Arc::new(Icons::new().await?);
         Ok(Self {
-            icons: Arc::new(Icons::new().await?),
+            icon: load_texture("icon.png").await?.into(),
 
-            btn_play: DRectButton::new().with_radius(theme::RADIUS_LG).with_delta(-0.006).with_elevation(0.000).no_sound(),
-            // btn_event: DRectButton::new().with_elevation(0.002).no_sound(),
-            btn_respack: DRectButton::new().with_delta(-0.003).with_elevation(0.000).no_sound(),
-            // btn_msg: DRectButton::new().with_radius(0.03).with_delta(-0.003).with_elevation(0.002),
-            btn_settings: DRectButton::new().with_delta(-0.003).with_elevation(0.000),
-            btn_user: DRectButton::new().with_delta(-0.000),
+            btn_library: DRectButton::new(),
+            btn_respack: DRectButton::new(),
+            btn_settings: std::array::from_fn(|_| DRectButton::new()),
+            chosen: NavItem::Library,
 
-            next_page: None,
-
-            login: Login::new(),
-            update_task,
-
-            need_back: false,
-            sf: SFader::new(),
-
-            board_task: None,
-            board_last_time: f32::NEG_INFINITY,
-            board_last: None,
-            board_tex_last: None,
-            board_tex: None,
-            board_dir: false,
-
-            has_new_task: None,
-            has_new: false,
+            library: LibraryPage::new(Arc::clone(&icons), Resource::load_icons().await?)?,
+            respack: ResPackPage::new(Arc::clone(&icons))?,
+            settings: SettingsPage::new(),
         })
     }
-}
 
-impl HomePage {
-    fn fetch_has_new(&mut self) {
-        let time = get_data().message_check_time.unwrap_or_default();
-        self.has_new_task = Some(Task::new(async move {
-            #[derive(Deserialize)]
-            struct Resp {
-                has: bool,
-            }
-            let resp: Resp = recv_raw(Client::get("/message/has_new").query(&[("checked", time)]))
-                .await?
-                .json()
-                .await?;
-            Ok(resp.has)
-        }));
+    fn select(&mut self, item: NavItem) {
+        if self.chosen == item {
+            return;
+        }
+        self.chosen = item;
+        if let NavItem::Settings(ty) = item {
+            self.settings.set_tab(ty);
+        }
+    }
+
+    fn render_rail(&mut self, ui: &mut Ui, t: f32, c: Color) {
+        let rail = Rect::new(-1., -ui.top, RAIL_W, ui.top * 2.);
+        ui.fill_rect(rail, theme::with_alpha(theme::NAV, c.a));
+        ui.fill_rect(
+            Rect::new(rail.right() - theme::HAIRLINE, rail.y, theme::HAIRLINE, rail.h),
+            theme::with_alpha(theme::BORDER_1, c.a),
+        );
+
+        let x = -0.98;
+        let w = 0.26;
+        let mut y = -ui.top + 0.09;
+
+        macro_rules! item {
+            ($btn:expr, $item:expr, $text:expr) => {{
+                $btn.render_nav(ui, Rect::new(x, y, w, ITEM_H), t, c.a, $text, self.chosen == $item);
+                y += ITEM_H + ITEM_GAP;
+            }};
+        }
+        macro_rules! sep {
+            () => {{
+                y += SEP * 0.5;
+                ui.fill_rect(
+                    Rect::new(x + 0.02, y, w - 0.04, theme::HAIRLINE),
+                    theme::with_alpha(theme::BORDER_1, c.a * 0.75),
+                );
+                y += SEP * 0.5;
+            }};
+        }
+
+        item!(self.btn_library, NavItem::Library, tl!("local-charts"));
+        sep!();
+        item!(self.btn_respack, NavItem::ResPack, tl!("respack"));
+        item!(
+            self.btn_settings[0],
+            NavItem::Settings(SettingListType::General),
+            tl!("general-settings")
+        );
+        sep!();
+        // 谱面面板的 8 栏，顺序与 DPRecorder 渲染页一致。
+        for (index, ty) in SETTINGS_TABS.into_iter().enumerate().skip(1) {
+            item!(self.btn_settings[index], NavItem::Settings(ty), tl!(ty.label()));
+        }
+        // 排到哪儿不影响别的，留着给以后插项时确认布局。
+        let _ = y;
+
+        // 栏底：程序图标 + 名字与版本号，整块在导航列里居中。
+        let by = ui.top - 0.13;
+        let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let name_w = ui.text("DPSimulator").size(0.32).measure().w;
+        let ver_w = ui.text(ver.as_str()).size(0.24).measure().w;
+        let group = 0.064 + 0.018 + name_w.max(ver_w);
+        let x0 = x + ((w - group) * 0.5).max(0.);
+        let icon = Rect::new(x0, by + 0.011, 0.064, 0.064);
+        ui.fill_rect(icon, (*self.icon, icon, ScaleType::Fit, c));
+        ui.text("DPSimulator")
+            .pos(x0 + 0.082, by + 0.024)
+            .anchor(0., 0.5)
+            .no_baseline()
+            .size(0.32)
+            .max_width(w - 0.086)
+            .color(theme::with_alpha(theme::TEXT_SECONDARY, c.a))
+            .draw();
+        ui.text(ver)
+            .pos(x0 + 0.082, by + 0.062)
+            .anchor(0., 0.5)
+            .no_baseline()
+            .size(0.24)
+            .color(theme::with_alpha(theme::TEXT_TERTIARY, c.a * 0.9))
+            .draw();
     }
 }
 
 impl Page for HomePage {
-    fn label(&self) -> std::borrow::Cow<'static, str> {
-        "DPSimulator".into()
+    fn label(&self) -> Cow<'static, str> {
+        "main".into()
     }
 
-    fn title(&self) -> Option<std::borrow::Cow<'static, str>> {
-        Some("DPSimulator".into())
-    }
-
-    fn enter(&mut self, s: &mut SharedState) -> Result<()> {
-        if self.need_back {
-            self.sf.enter(s.t);
-            self.need_back = false;
-        }
-        if crate::ONLINE {
-            self.fetch_has_new();
-        }
-        Ok(())
+    fn can_play_bgm(&self) -> bool {
+        true
     }
 
     fn touch(&mut self, touch: &Touch, s: &mut SharedState) -> Result<bool> {
-        if self.sf.transiting() {
-            return Ok(true);
-        }
         let t = s.t;
-        if crate::ONLINE && self.login.touch(touch, s.t) {
+        if self.btn_library.touch(touch, t) {
+            self.select(NavItem::Library);
             return Ok(true);
         }
-        if self.btn_play.touch(touch, t) {
-            button_hit_large();
-            self.next_page = Some(NextPage::Overlay(Box::new(LibraryPage::new(Arc::clone(&self.icons), s.icons.clone())?)));
-            return Ok(true);
-        }
-        // if self.btn_event.touch(touch, t) {
-        //     button_hit_large();
-        //     if get_data().me.is_none() {
-        //         self.login.enter(t);
-        //     } else {
-        //         self.next_page = Some(NextPage::Overlay(Box::new(EventPage::new(Arc::clone(&self.icons), s.icons.clone()))));
-        //     }
-        //     return Ok(true);
-        // }
         if self.btn_respack.touch(touch, t) {
-            button_hit_large();
-            self.next_page = Some(NextPage::Overlay(Box::new(ResPackPage::new(Arc::clone(&self.icons))?)));
+            self.select(NavItem::ResPack);
             return Ok(true);
         }
-        // if self.btn_msg.touch(touch, t) {
-        //     self.next_page = Some(NextPage::Overlay(Box::new(MessagePage::new())));
-        //     return Ok(true);
-        // }
-        if self.btn_settings.touch(touch, t) {
-            self.next_page = Some(NextPage::Overlay(Box::new(SettingsPage::new())));
-            return Ok(true);
-        }
-        if crate::ONLINE && self.btn_user.touch(touch, t) {
-            if let Some(me) = &get_data().me {
-                self.need_back = true;
-                self.sf.goto(t, ProfileScene::new(me.id, self.icons.user.clone(), s.icons.clone()));
-            } else {
-                self.login.enter(t);
+        for (index, ty) in SETTINGS_TABS.into_iter().enumerate() {
+            if self.btn_settings[index].touch(touch, t) {
+                self.select(NavItem::Settings(ty));
+                return Ok(true);
             }
-            return Ok(true);
         }
-        Ok(false)
+        match self.chosen {
+            NavItem::Library => self.library.touch(touch, s),
+            NavItem::ResPack => self.respack.touch(touch, s),
+            NavItem::Settings(_) => self.settings.touch(touch, s),
+        }
     }
 
     fn update(&mut self, s: &mut SharedState) -> Result<()> {
-        let t = s.t;
-        if crate::ONLINE {
-            self.login.update(t)?;
+        match self.chosen {
+            NavItem::Library => self.library.update(s),
+            NavItem::ResPack => self.respack.update(s),
+            NavItem::Settings(_) => self.settings.update(s),
         }
-        if let Some(task) = &mut self.update_task {
-            if let Some(res) = task.take() {
-                match res {
-                    Err(err) => {
-                        // wtf bro
-                        if format!("{err:?}").contains("invalid token") {
-                            get_data_mut().me = None;
-                            get_data_mut().tokens = None;
-                            let _ = save_data();
-                            sync_data();
-                        }
-                        show_error(err.context(tl!("failed-to-update")));
-                    }
-                    Ok(val) => {
-                        get_data_mut().me = Some(val);
-                        save_data()?;
-                    }
-                }
-                self.update_task = None;
-            }
-        }
-        if self.board_task.is_none() && t - self.board_last_time > BOARD_SWITCH_TIME {
-            let charts = &get_data().charts;
-            let last_index = self
-                .board_last
-                .as_ref()
-                .and_then(|path| charts.iter().position(|it| &it.local_path == path));
-            if charts.is_empty() || (charts.len() == 1 && last_index.is_some()) {
-                self.board_task = Some(Task::new(async move { Ok(None) }));
-            } else {
-                let mut index = rng().random_range(0..(charts.len() - last_index.is_some() as usize));
-                if last_index.map_or(false, |it| it <= index) {
-                    index += 1;
-                }
-                let path = charts[index].local_path.clone();
-                let dir = dps::dir::Dir::new(format!("{}/{}", dir::charts()?, path))?;
-                self.board_last = Some(path);
-                self.board_task = Some(Task::new(async move {
-                    let info: ChartInfo = serde_yaml::from_reader(dir.open("info.yml")?)?;
-                    let bytes = dir.read(info.illustration)?;
-                    Ok(Some(image::load_from_memory(&bytes)?))
-                }));
-            }
-        }
-        if let Some(task) = &mut self.board_task {
-            if let Some(res) = task.take() {
-                match res {
-                    Err(err) => {
-                        warn!("failed to load illustration for board: {:?}", err);
-                    }
-                    Ok(image) => {
-                        if let Some(image) = image {
-                            let tex: SafeTexture = image.into();
-                            self.board_tex_last = std::mem::replace(&mut self.board_tex, Some(tex));
-                            self.board_dir = random();
-                        }
-                    }
-                }
-                self.board_last_time = t;
-                self.board_task = None;
-            }
-        }
-        if let Some(task) = &mut self.has_new_task {
-            if let Some(res) = task.take() {
-                match res {
-                    Err(err) => {
-                        warn!("fail to load has new {:?}", err);
-                    }
-                    Ok(has) => {
-                        self.has_new = has;
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 
     fn render(&mut self, ui: &mut Ui, s: &mut SharedState) -> Result<()> {
         let t = s.t;
-
-        let offset = s.gyro_offset;
-
-        // play button
-        // let top = s.render_fader(ui, |ui, c| {
-        //     let r = Rect::new(0.60, -0.30, 0.3, 0.2);
-        //     let top = r.bottom();
-        //     let (r, path) = self.btn_play.render_shadow(ui, r, t, c.a, |_| semi_black(0.4 * c.a));
-        //     if let Some(cur) = &self.board_tex {
-        //         let p = (t - self.board_last_time) / BOARD_TRANSIT_TIME;
-        //         if p > 1. {
-        //             self.board_tex_last = None;
-        //             ui.fill_path(&path, (**cur, r, ScaleType::CropCenter, c));
-        //         } else if let Some(last) = &self.board_tex_last {
-        //             let (cur, last) = if self.board_dir { (last, cur) } else { (cur, last) };
-        //             let p = 1. - (1. - p).powi(3);
-        //             let p = if self.board_dir { 1. - p } else { p };
-        //             let rad = self.btn_play.config.radius;
-        //             rounded_rect(ui, r, rad, |ui| {
-        //                 let mut nr = r;
-        //                 nr.h = r.h * (1. - p);
-        //                 ui.fill_rect(nr, (**last, nr, ScaleType::CropCenter, c));
-
-        //                 nr.h = r.h * p;
-        //                 nr.y = r.bottom() - nr.h;
-        //                 ui.fill_rect(nr, (**cur, nr, ScaleType::CropCenter, c));
-        //             });
-        //         } else {
-        //             ui.fill_path(&path, (**cur, r, ScaleType::CropCenter, semi_white(p * c.a)));
-        //         }
-        //     }
-        //     ui.fill_path(&path, (semi_black(0.7 * c.a), (r.x, r.y), Color::default(), (r.x + 0.6, r.y)));
-        //     ui.text(tl!("play")).pos(r.x + pad, r.y + pad).color(c).size(0.6 * r.w / r.h).draw();
-        //     let r = Rect::new(r.x + 0.02, r.bottom() - 0.10, 0.08, 0.08);
-        //     ui.fill_rect(r, (*self.icons.play, r, ScaleType::Fit, semi_white(0.6 * c.a)));
-        //     top
-        // });
-
-        let text_and_icon = |ui: &mut Ui, r: Rect, btn: &mut DRectButton, text, icon, icon_size: f32, c: Color| {
-            let ow = r.w;
-            // 主菜单按钮：DPR 那种暗面板 + 1 px 边框，文字用正文色，图标用次级色。
-            let radius = btn.config.radius;
-            let (r, _) = btn.render_shadow(ui, r, t, c.a, |_| theme::with_alpha(theme::SURFACE_1, c.a));
-            ui.border(r, radius, c.a);
-            ui.text(text)
-                .pos(r.x + 0.026, r.y + 0.026)
-                .size(0.6 * r.w / ow)
-                .color(theme::with_alpha(theme::TEXT, c.a))
-                .draw();
-            let ir = Rect::new(r.x + 0.026, r.bottom() - 0.026 - icon_size, icon_size, icon_size);
-            ui.fill_rect(ir, (icon, ir, ScaleType::Fit, theme::with_alpha(theme::TEXT_SECONDARY, c.a)));
-        };
-
-        // 主菜单：左侧「游玩」，右上「资源包」、右下「设置」，整组居中、约占屏幕 60%。
-        s.render_fader(ui, |ui, c| {
-            let bw = 1.2;
-            let bh = 0.62;
-            let gap = 0.02;
-            let lw = 0.62;
-            let bx = -bw / 2. + offset.x * 0.02;
-            let by = -bh / 2. + 0.03 + offset.y * 0.02;
-            text_and_icon(ui, Rect::new(bx, by, lw, bh), &mut self.btn_play, tl!("play"), *self.icons.play, 0.2, c);
-            let rw = bw - lw - gap;
-            let rh = (bh - gap) / 2.;
-            text_and_icon(ui, Rect::new(bx + lw + gap, by, rw, rh), &mut self.btn_respack, tl!("respack"), *self.icons.respack, 0.14, c);
-            text_and_icon(ui, Rect::new(bx + lw + gap, by + rh + gap, rw, rh), &mut self.btn_settings, tl!("settings"), *self.icons.settings, 0.14, c);
-        });
-
-        s.fader.roll_back();
-        // 联网入口：登录状态、头像卡与登录浮层暂时都不显示。
-        if crate::ONLINE {
-            s.render_fader(ui, |ui, c| {
-                let rad = 0.05;
-                let ct = (0.9, -ui.top + 0.1);
-                self.btn_user.config.radius = rad;
-                let r = Rect::new(ct.0, ct.1, 0., 0.).feather(rad);
-                let (r, _) = self.btn_user.build(ui, t, r);
-                ui.avatar(
-                    ct.0,
-                    ct.1,
-                    r.w / 2.,
-                    c,
-                    t,
-                    get_data()
-                        .me
-                        .as_ref()
-                        .map(|user| UserManager::opt_avatar(user.id, &self.icons.user))
-                        .unwrap_or(Err(self.icons.user.clone())),
-                );
-                let rt = ct.0 - rad - 0.02;
-                if let Some(me) = &get_data().me {
-                    ui.text(&me.name).pos(rt, r.center().y + 0.002).anchor(1., 1.).size(0.6).color(c).draw();
-                    ui.text(format!("{:.2}", me.rks))
-                        .pos(rt, r.center().y + 0.008)
-                        .anchor(1., 0.)
-                        .size(0.4)
-                        .color(Color { a: c.a * 0.6, ..c })
-                        .draw();
-                } else {
-                    ui.text(tl!("not-logged-in"))
-                        .pos(rt, r.center().y)
-                        .anchor(1., 0.5)
-                        .no_baseline()
-                        .size(0.6)
-                        .color(c)
-                        .draw();
-                }
-            });
-            self.login.render(ui, t);
+        match self.chosen {
+            NavItem::Library => self.library.render(ui, s)?,
+            NavItem::ResPack => self.respack.render(ui, s)?,
+            NavItem::Settings(_) => self.settings.render(ui, s)?,
         }
-        self.sf.render(ui, t);
+        // 导航栏最后画，压住页面自己铺到左边缘的部分。
+        s.render_fader(ui, |ui, c| self.render_rail(ui, t, c));
         Ok(())
     }
 
     fn next_page(&mut self) -> NextPage {
-        self.next_page.take().unwrap_or_default()
+        match self.chosen {
+            NavItem::Library => self.library.next_page(),
+            NavItem::ResPack => self.respack.next_page(),
+            NavItem::Settings(_) => self.settings.next_page(),
+        }
     }
 
     fn next_scene(&mut self, s: &mut SharedState) -> NextScene {
-        self.sf.next_scene(s.t).unwrap_or_default()
+        match self.chosen {
+            NavItem::Library => self.library.next_scene(s),
+            NavItem::ResPack => self.respack.next_scene(s),
+            NavItem::Settings(_) => self.settings.next_scene(s),
+        }
+    }
+
+    fn on_result(&mut self, result: Box<dyn std::any::Any>, s: &mut SharedState) -> Result<()> {
+        match self.chosen {
+            NavItem::Library => self.library.on_result(result, s),
+            NavItem::ResPack => self.respack.on_result(result, s),
+            NavItem::Settings(_) => self.settings.on_result(result, s),
+        }
+    }
+
+    fn on_back_pressed(&mut self, s: &mut SharedState) -> bool {
+        match self.chosen {
+            NavItem::Library => self.library.on_back_pressed(s),
+            NavItem::ResPack => self.respack.on_back_pressed(s),
+            NavItem::Settings(_) => self.settings.on_back_pressed(s),
+        }
     }
 }

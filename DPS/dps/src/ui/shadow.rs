@@ -40,7 +40,7 @@ impl Default for ShadowConfig {
     fn default() -> Self {
         Self {
             elevation: 0.000,
-            // 圆角在这里统一给，控件就不用每个都写一遍（DPR 的控件圆角是 12 px）。
+            // 圆角在这里统一给，控件就不用每个都写一遍；界面是直角，所以取 0。
             radius: crate::ui::theme::RADIUS_MD,
             base: 0.7,
         }

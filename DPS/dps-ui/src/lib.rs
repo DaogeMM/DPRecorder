@@ -93,6 +93,17 @@ pub fn save_data() -> Result<()> {
     Ok(())
 }
 
+/// 安卓上没有终端可看：把启动 / 崩溃信息追加到 `<数据目录>/dps-log.txt`，用 adb 取。
+#[cfg(target_os = "android")]
+pub fn android_log(msg: &str) {
+    use std::io::Write;
+    // 数据目录要等 Java 那边 setDataPath 之后才有；没有就退回进程工作目录。
+    let base = DATA_PATH.lock().ok().and_then(|it| it.clone()).unwrap_or_else(|| ".".to_owned());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{base}/dps-log.txt")) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
 mod dir {
     use anyhow::Result;
 
@@ -179,6 +190,8 @@ async fn the_main() -> Result<()> {
     log::register();
 
     init_assets();
+    #[cfg(target_os = "android")]
+    android_log(&format!("assets: cwd={:?}", std::env::current_dir()));
 
     // 启动横幅直打 stderr，不受「日志输出到控制台」那个开关管：从 .bat 起的时候，
     // 至少能看出跑的是哪一份程序、数据和日志落在哪儿。
@@ -215,6 +228,11 @@ async fn the_main() -> Result<()> {
     }
 
     let dir = dir::root()?;
+    // 安卓没有终端：把 tracing 的日志也落到数据目录，排查时能一起取走。
+    #[cfg(target_os = "android")]
+    {
+        let _ = dps::log::init_log_file(std::path::Path::new(&dir), "dps");
+    }
     let mut data: Data = std::fs::read_to_string(format!("{dir}/data.json"))
         .map_err(anyhow::Error::new)
         .and_then(|s| Ok(serde_json::from_str(&s)?))
@@ -222,6 +240,8 @@ async fn the_main() -> Result<()> {
     data.init().await?;
     set_data(data);
     sync_data();
+    #[cfg(target_os = "android")]
+    android_log(&format!("data loaded: dir={dir:?}"));
 
     let activity_lifecycle = {
         let (tx, rx) = mpsc::channel();
@@ -253,8 +273,12 @@ async fn the_main() -> Result<()> {
     // 与 `SharedState` 的画笔共用 `font.ttf`：界面与游戏文字用同一份字体，省得再带一个字体文件。
     let font = FontArc::try_from_vec(load_file("font.ttf").await?)?;
     let mut painter = TextPainter::new(font);
+    #[cfg(target_os = "android")]
+    android_log("font loaded");
 
     let mut main = Main::new(Box::new(MainScene::new().await?), TimeManager::default(), None).await?;
+    #[cfg(target_os = "android")]
+    android_log("Main::new done");
 
     let tm = TimeManager::default();
 
@@ -287,6 +311,8 @@ async fn the_main() -> Result<()> {
         if let Err(err) = res {
             //error!("uncaught error: {err:?}");
             eprint!("uncaught error: {err:?}");
+            #[cfg(target_os = "android")]
+            android_log(&format!("frame error: {err:?}"));
             show_error(err);
         }
         if main.should_exit() {
@@ -393,10 +419,24 @@ fn build_global_window_conf() -> Conf {
 
 #[no_mangle]
 pub extern "C" fn quad_main() {
+    #[cfg(target_os = "android")]
+    {
+        android_log("quad_main: enter");
+        // panic 在安卓上只会进 stderr（看不到），统一落盘；带回溯方便定位。
+        std::panic::set_hook(Box::new(|info| {
+            android_log(&format!("panic: {info}\n{}", std::backtrace::Backtrace::force_capture()));
+        }));
+    }
     macroquad::Window::from_config(build_global_window_conf(), async {
+        #[cfg(target_os = "android")]
+        android_log("window created, the_main start");
         if let Err(err) = the_main().await {
             error!("Error: {:?}", err);
+            #[cfg(target_os = "android")]
+            android_log(&format!("the_main error: {err:?}"));
         }
+        #[cfg(target_os = "android")]
+        android_log("the_main returned");
     });
 }
 

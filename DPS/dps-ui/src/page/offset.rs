@@ -83,6 +83,10 @@ impl Page for OffsetPage {
         "CALIBRATION".into()
     }
 
+    fn is_overlay(&self) -> bool {
+        true
+    }
+
     fn exit(&mut self) -> Result<()> {
         save_data()?;
         Ok(())
@@ -159,12 +163,11 @@ impl Page for OffsetPage {
         let aspect = 1. / screen_aspect();
         let config = &get_data().config;
         s.render_fader(ui, |ui, c| {
-            let lf = -0.97;
-            let mut r = ui.content_rect();
-            r.w += r.x - lf;
-            r.x = lf;
+            // 面板只铺右侧内容区，横向坐标整体平移到内容区中心。
+            let r = ui.content_rect();
             ui.panel(r, theme::RADIUS_MD, c.a);
             let ct = r.center();
+            ui.dx(ct.x);
             let hw = 0.3 * aspect * 1.7777777;
             let hh = 0.0075;
             ui.fill_rect(Rect::new(0.0 - hh / 2., ct.y - aspect * 0.4 - hw / 2., hh, hw), c);
@@ -247,6 +250,7 @@ impl Page for OffsetPage {
             if config.auto_tweak_offset {
                 push_frame_time(&mut self.frame_times, self.tm.real_time());
             }
+            ui.dx(-ct.x);
         });
 
         fn calculate_pos(x: f32) -> f32 {

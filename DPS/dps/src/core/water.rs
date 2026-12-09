@@ -20,7 +20,6 @@ use crate::core::{
     note::{Note, NoteKind},
     CtrlObject, Matrix, Point, Resource,
 };
-use crate::judge::JudgeStatus;
 
 /// 屏幕**上方**额外多铺的水行数：抵消网格向下平移造成的顶部空缺（见 [`draw_water`]）。
 const WATER_EXTRA_ROWS: i32 = 2;
@@ -356,7 +355,7 @@ impl Default for WaterState {
 ///
 /// 规则：按键只要**出现在屏幕里**（中心点落在屏幕范围内）就按 `water_damage_interval` 的节奏
 /// 扣血（每这么多秒扣 `water_damage` 点）；每次扣血算一次「受伤」（闪红 + 随机 `hit` 音效）；
-/// **已经判定过的按键（`JudgeStatus::Judged`）不再扣血**；血量归零则进入死亡
+/// **分数已经结算过的按键（`JudgeStatus::is_scored`）不再扣血**；血量归零则进入死亡
 /// 动画：常红 + 倾斜 + 淡出 + 白色粒子，并把 `water_pending_miss` 交给 `Judge::update`
 /// 判一次 MISS（AUTOPLAY 也一样）。
 ///
@@ -436,9 +435,9 @@ pub fn update(note: &mut Note, res: &mut Resource, parent_tr: &Matrix, ctrl_obj:
     }
     // 「已经判定过的按键不再溺水」：判定过的按键分数 / combo 早就结算了，再让它掉血、变红、
     // 播死亡音效（尤其判定后还被画在屏幕上的那些）会被当成 BUG ⇒ 直接不扣血。
-    // 判定**之前**一律照旧（表演用的按键长期泡在水里也照样溺水）；正被按住的长条是
-    // `JudgeStatus::Hold` 而不是 `Judged`，仍然会溺水。
-    if matches!(note.judge, JudgeStatus::Judged) {
+    // 判定**之前**一律照旧（表演用的按键长期泡在水里也照样溺水）；正被按住、还没结算的
+    // 长条仍然会溺水（`is_scored` 只认「分数已经结算」）。
+    if note.judge.is_scored() {
         return;
     }
     // 「入水后一段时间才溺水」：在水里连续泡够 `water_drown_delay` 秒才开始扣血
@@ -463,7 +462,7 @@ pub fn update(note: &mut Note, res: &mut Resource, parent_tr: &Matrix, ctrl_obj:
         // `color.a` 与颜色，官方那条淡化残影被绕过（见 `note.rs` 的 draw 闭包）。
         note.water.death = total;
         note.water.death_total = total;
-        note.water.pending_miss = !matches!(note.judge, JudgeStatus::Judged);
+        note.water.pending_miss = !note.judge.is_scored();
         // 记下这个按键溺水死了：渲染器据此在视频音轨里去掉它自己的打击音效
         log_drowned_note(note);
         // 死亡时也播一次受击音效（与受伤共用素材、音量与并发上限）

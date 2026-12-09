@@ -6,7 +6,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use dps::{
     config::{Config, Mods},
-    info::ChartInfo,
+    info::{difficulty_text_of, ChartInfo},
     scene::SimpleRecord,
 };
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,11 @@ pub struct BriefChartInfo {
 }
 
 impl BriefChartInfo {
+    /// 难度文本：整串优先、缺 `Lv.` 补定数、都没有才由标识 + 定数拼（与 `ChartInfo` 同规则）。
+    pub fn composed_difficulty(&self) -> String {
+        difficulty_text_of(&self.difficulty, &self.diff, self.lvl)
+    }
+
     pub fn from_chart(chart: &Chart) -> Self {
         Self {
             id: Some(chart.id),
@@ -94,6 +99,12 @@ pub struct LocalChart {
     pub record: Option<SimpleRecord>,
     #[serde(default)]
     pub mods: Mods,
+    /// 谱面自己的 Mods 是否被玩家改过：没改过时套用设置页的「默认 Mods」。
+    #[serde(default)]
+    pub mods_customized: bool,
+    /// 上次游玩这张谱面时的速度，`None` = 还没记过（用全局值）。
+    #[serde(default)]
+    pub speed: Option<f32>,
     #[serde(default)]
     pub played_unlock: bool,
 }
@@ -137,6 +148,8 @@ impl Data {
                     local_path: filename,
                     record: None,
                     mods: Mods::default(),
+                    mods_customized: false,
+                    speed: None,
                     played_unlock: false,
                 });
             }
@@ -161,6 +174,8 @@ impl Data {
                     local_path: filename,
                     record: None,
                     mods: Mods::default(),
+                    mods_customized: false,
+                    speed: None,
                     played_unlock: false,
                 });
             }

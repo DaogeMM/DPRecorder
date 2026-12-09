@@ -149,6 +149,51 @@ pub struct ChartInfo {
     pub chart_updated: Option<DateTime<Utc>>,
 }
 
+/// 定数的显示文本：整数不带小数（`15` 不写成 `15.0`），有小数保留一位，0 / 负数给空串。
+pub fn format_level_text(lvl: f32) -> String {
+    if !lvl.is_finite() || lvl <= 0. {
+        return String::new();
+    }
+    let rounded = (lvl * 10.).round() / 10.;
+    if (rounded - rounded.round()).abs() < f32::EPSILON {
+        format!("{}", rounded as i32)
+    } else {
+        format!("{rounded:.1}")
+    }
+}
+
+/// 由难度标识与定数拼出难度文本：`IN` + `15.2` → `IN Lv.15.2`；缺一边时只写有的那半。
+pub fn compose_difficulty(diff: &str, lvl: f32) -> String {
+    let tag = diff.trim();
+    let num = format_level_text(lvl);
+    match (tag.is_empty(), num.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => format!("Lv.{num}"),
+        (false, true) => tag.to_string(),
+        (false, false) => format!("{tag} Lv.{num}"),
+    }
+}
+
+/// 难度文本：谱面里写了整串就用它（缺 `Lv.` 时补上定数），整串都没有才由标识 + 定数拼。
+pub fn difficulty_text_of(text: &str, diff: &str, lvl: f32) -> String {
+    let text = text.trim();
+    if !text.is_empty() {
+        if text.contains("Lv.") {
+            return text.to_string();
+        }
+        let num = format_level_text(lvl);
+        return if num.is_empty() { text.to_string() } else { format!("{text} Lv.{num}") };
+    }
+    compose_difficulty(diff, lvl)
+}
+
+impl ChartInfo {
+    /// 难度文本：谱面里写了整串就用它（缺 `Lv.` 时补上定数），整串都没有才由标识 + 定数拼。
+    pub fn composed_difficulty(&self) -> String {
+        difficulty_text_of(&self.difficulty, &self.diff, self.lvl)
+    }
+}
+
 impl Default for ChartInfo {
     fn default() -> Self {
         Self {

@@ -217,7 +217,7 @@ const {
   noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, reverse,
   stutterSpeed, stutterSpeedInterval, stutterSpeedFreeze,
   playerAvatar, playerName, playerRks, sampleCount, speed, volumeMusic, volumeSfx, musicLeftGain, musicRightGain, sfxLeftGain, sfxRightGain, separateTracks, stereoHit, watermark,
-  notecolor, rrHitFxColor, rrHitFxScale, rrHitFxSpeed, hitcolor, linecolor, roman, chinese, combo, difficulty, judgeOffset, forceLimit,
+  notecolor, rrHitFxColor, rrHitFxScale, rrHitFxSpeed, hitcolor, linecolor, combo, difficulty, judgeOffset, forceLimit,
   limitThreshold,
   loudnessEqualization, audioMixOptimization, fileNameFormat, renderLine, renderLineExtra, hideNotesOnNegativeLineAlpha,
   renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderDoubleHint, renderPendingNote, pendingNoteColor, renderUiPause, renderUiName, renderUiLevel, renderUiDifficulty,
@@ -842,7 +842,7 @@ defineExpose({
            最后是「文件名格式」与 Tip（Tip 是 RenderView
            插进来的 `#params-tip`）—— 这两项都是整行宽的长文本框，按惯例**单独放第二个
            `.cfg-grid`**（只有 full 条目的网格才不画栏间竖线，见下面那段注释）。
-           谱面侧那几项（强制宽高比 / 折叠式入场 / 宽:高 / 预览开始时间 / 预览结束时间）
+           谱面侧那几项（强制宽高比 / 折叠式入场 / 预览开始时间 / 预览结束时间）
            也是**配置项**，所以由本文件直接渲染、不走插槽；「总分」「偏移」则搬进了谱面信息
            （见 RenderView 的 chart-info 插槽）。
            「保留帧缓冲（拖影效果）」也搬到了谱面组的「更多」（`sec-more-chart`）。
@@ -896,16 +896,6 @@ defineExpose({
             <v-combobox v-if="dynamicBitrateControl" density="compact" hide-details="auto" :items="bitrateCrfList" type="number" :rules="[isCrf]" v-model="bitrate"></v-combobox>
             <v-combobox v-else density="compact" hide-details="auto" :items="bitrateList" :rules="[isBitrate]" v-model="bitrate"></v-combobox>
           </CfgField>
-          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
-            <!-- 配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
-                 `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值。
-                 两个框按剩余宽度平分（原来各限 96px，整行比上下两格窄一截）。 -->
-            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
-            <span class="cfg-colon">:</span>
-            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
-          </CfgField>
-          <!-- 这一格是最大粒子数；「偏移」「总分」在谱面信息里（见 RenderView 的 chart-info 插槽）。 -->
-          <CfgField field="maxParticles" :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle" :rules="[RULES.notEmpty]" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
           <CfgField field="previewStart" :label="t('info.previewStart')" :tip="t('info.previewStart-tip')">
             <v-text-field type="text" density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" v-model="previewStart" @change="previewStart = normalizeSecondsText(previewStart)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
@@ -933,26 +923,6 @@ defineExpose({
              + 音效限幅（文本框）
              + 无损音频 / 响度均衡 / 混音优化 / 强制限幅（勾选框，格式与「渲染项目」一致） -->
         <div class="cfg-grid"><CfgField :label="t('volume-music')" v-if="!loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField :label="t('volume-music-ratio')" v-if="loudnessEqualization" field="volumeMusic"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeMusic"></v-text-field></CfgField><CfgField field="volumeSfx"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="volumeSfx"></v-text-field></CfgField><PhiSubMenu id="sec3-channel" :label="t('channel-settings')" :tip="t('channel-settings-tip')" :model-value="false" no-toggle><div class="cfg-grid"><CfgField field="musicLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicLeftGain"></v-text-field></CfgField><CfgField field="musicRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="musicRightGain"></v-text-field></CfgField><CfgField field="sfxLeftGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxLeftGain"></v-text-field></CfgField><CfgField field="sfxRightGain"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.positiveOrZero]" v-model="sfxRightGain"></v-text-field></CfgField><CfgSwitch field="separateTracks" v-model="separateTracks" /><CfgSwitch field="stereoHit" v-model="stereoHit" /></div></PhiSubMenu><CfgField field="limitThreshold"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.alpha01]" :disabled="!forceLimit" v-model="limitThreshold"></v-text-field></CfgField><CfgSwitch field="hires" v-model="hires" /><CfgSwitch field="loudnessEqualization" v-model="loudnessEqualization" /><CfgSwitch field="audioMixOptimization" v-model="audioMixOptimization" /><CfgSwitch field="forceLimit" v-model="forceLimit" /></div>
-      </PhiSection>
-      <PhiSection id="sec-player" :title="t('title.player')">
-        <!-- 全部挤成一行：头像 / RKS / 课题模式颜色 / 课题模式等级 / 玩家名（各占 1/5） -->
-        <div class="cfg-grid"><CfgField :label="t('player-avatar')" :tip="t('player-avatar-tip')" field="playerAvatar"><v-text-field density="compact" hide-details="auto" readonly accept="image/*" @click="chooseAvatar" @click.clear="playerAvatar = undefined" clearable :model-value="playerAvatar ? playerAvatar.split('\\').pop()!.split('/').pop() : ''"></v-text-field></CfgField><CfgField field="playerRks"><v-text-field density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" type="number" v-model="playerRks"></v-text-field></CfgField><CfgField field="challengeColor"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('challenge-colors').split(',')" v-model="challengeColor"></v-autocomplete></CfgField><CfgField field="challengeRank"><v-text-field density="compact" hide-details="auto" :rules="[RULES.int, RULES.positiveOrZero]" type="number" v-model="challengeRank"></v-text-field></CfgField><CfgField field="playerName"><v-text-field density="compact" hide-details="auto" v-model="playerName"></v-text-field></CfgField></div>
-      </PhiSection>
-      <!-- ===== 更多（渲染组的尾巴）=====
-           「其他语言」在本组末尾这个二级分区「更多」里，
-           形态是「罗马模式」「中文模式」**两条独立开关**（各一个 ✅/❌）。 -->
-      <PhiSection id="sec-more-render" :title="t('more')">
-        <div class="cfg-grid">
-          <!-- 两条各自独立的条目（各一个 ✅/❌）：后端是 `roman` / `chinese`
-               两个独立布尔键，两条互不影响。
-               `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
-          <CfgSwitch field="roman" v-model="roman" />
-          <!-- 两个都开着时罗马音的优先级更高（`applyCouplings` 把中文压成关），所以中文在罗马音开着时不可点。 -->
-          <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
-          <!-- Milthm 界面还没完工，入口先不露出；配置项（renderUiMilthm）仍可由 config.toml 打开。
-               完工后把这一行放回去即可。 -->
-          <!-- <CfgSwitch field="renderUiMilthm" v-model="renderUiMilthm" /> -->
-        </div>
       </PhiSection>
     </PhiGroup>
 
@@ -1041,7 +1011,15 @@ defineExpose({
             </div>
           </PhiSubMenu>
           <CfgSwitch field="effectChartInput" v-model="effectChartInput" />
-          <!-- 配置里的 `render_bg_dim` 由下面这个数值派生（见 script 里的 watch），0 就是不压暗。 -->
+          <!-- 宽 : 高：整屏画幅比（先于「谱面缩放」：一个定画幅，一个定谱面在画幅里的占比）。 -->
+          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
+            <!-- 配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
+                 `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值。
+                 两个框按剩余宽度平分（原来各限 96px，整行比上下两格窄一截）。 -->
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
+            <span class="cfg-colon">:</span>
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
+          </CfgField>
           <CfgField field="chartRatio" :label="t('chart-ratio')"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.notEmpty, RULES.positive]" :model-value="String(chartRatio)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartRatio = n; }"></v-text-field></CfgField>
           <!-- 判定偏移与上隐 / 下隐窗口都是谱面怎么呈现的数值，挨着「谱面缩放」排：
                缩放 → 偏移 → 窗口。三项都是配置项，会进预设与 config.toml。 -->
@@ -1049,7 +1027,7 @@ defineExpose({
           <!-- 上隐 / 下隐裁的是按键的可视窗口，按键关掉时没有作用，跟着灰掉。 -->
           <CfgField field="fadeAbove"><v-text-field density="compact" hide-details="auto" v-model="fadeAbove" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="fadeBelow"><v-text-field density="compact" hide-details="auto" v-model="fadeBelow" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <!-- 0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用），0 等于不压暗（见上面的 watch）。 -->
+          <!-- 配置里的 `render_bg_dim` 由这个数值派生（见 script 里的 watch），0 就是不压暗；0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用）。 -->
           <CfgField field="backgroundDim" :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
           <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
           <CfgField field="watermark"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="watermark"></v-textarea></CfgField>
@@ -1058,6 +1036,10 @@ defineExpose({
           <CfgField field="solidBg" :label="t('solid-bg')" :tip="t('solid-bg-tip')" :default="null"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="solidBg" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
           <CfgField field="difficulty"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiDifficulty" v-model="difficulty"></v-textarea></CfgField>
         </div>
+      </PhiSection>
+      <PhiSection id="sec-player" :title="t('title.player')">
+        <!-- 全部挤成一行：头像 / RKS / 课题模式颜色 / 课题模式等级 / 玩家名（各占 1/5） -->
+        <div class="cfg-grid"><CfgField :label="t('player-avatar')" :tip="t('player-avatar-tip')" field="playerAvatar"><v-text-field density="compact" hide-details="auto" readonly accept="image/*" @click="chooseAvatar" @click.clear="playerAvatar = undefined" clearable :model-value="playerAvatar ? playerAvatar.split('\\').pop()!.split('/').pop() : ''"></v-text-field></CfgField><CfgField field="playerRks"><v-text-field density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" type="number" v-model="playerRks"></v-text-field></CfgField><CfgField field="challengeColor"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('challenge-colors').split(',')" v-model="challengeColor"></v-autocomplete></CfgField><CfgField field="challengeRank"><v-text-field density="compact" hide-details="auto" :rules="[RULES.int, RULES.positiveOrZero]" type="number" v-model="challengeRank"></v-text-field></CfgField><CfgField field="playerName"><v-text-field density="compact" hide-details="auto" v-model="playerName"></v-text-field></CfgField></div>
       </PhiSection>
       <!-- 二级总开关：「按键」标题行上那个开关就是「渲染项目」里的「按键」开关
            （`renderNote`），两处是同一个值，关掉时整块收起。 -->
@@ -1074,11 +1056,13 @@ defineExpose({
           <CfgField field="holdParticleIntervalRatio" :label="t('info.hold-particle-interval-ratio')" :tip="t('info.hold-particle-interval-ratio-tip')">
             <v-text-field type="number" density="compact" hide-details="auto" :disabled="!renderNote || !particle" :rules="[RULES.positive]" v-model="holdParticleIntervalRatio"></v-text-field>
           </CfgField>
+          <!-- 粒子限制紧接「按键缩放」之前：它是打击特效 / 特效粒子的数量上限，属「按键画多少」。 -->
+          <CfgField field="maxParticles" :label="t('max-particles')"><v-combobox density="compact" hide-details="auto" :disabled="!particle" :rules="[RULES.notEmpty]" :items="maxParticlesTextList" v-model="maxParticlesText"></v-combobox></CfgField>
           <CfgField field="noteScale" :label="t('note-scale')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
           <!-- 按键透明度：行里平时显示总透明度，齿轮里是四种键型各自的透明度 -->
           <PhiSubMenu id="sec3-note-alpha" field="noteAlpha" :default-value="DEFAULT_RENDER_CONFIG.noteAlpha" :label="t('note-alpha')" :tip="t('note-alpha-tip')" :disabled="!renderNote" no-toggle>
-            <template #inline>
-              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="noteAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field>
+            <template #inline="{ open, show }">
+              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="noteAlpha" :rules="[RULES.notEmpty, RULES.alpha01]" :append-inner-icon="show ? 'mdi-cog-outline' : undefined" @click:append-inner="open"></v-text-field>
             </template>
             <div class="cfg-grid">
               <CfgField field="tapAlpha"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" v-model="tapAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
@@ -1094,8 +1078,8 @@ defineExpose({
           <CfgField field="notecolor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderNote" v-model="notecolor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
           <!-- 打击特效染色：行里平时就显示「打击特效染色」，齿轮常驻；按类型分色的开关与四种类型色收进弹窗 -->
           <PhiSubMenu id="sec3-hit-fx-color" field="hitcolor" :default-value="DEFAULT_RENDER_CONFIG.hitcolor" :label="t('hit-fx-color')" :tip="t('hit-fx-color-tip')" :disabled="!particle" no-toggle>
-            <template #inline>
-              <v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitcolor" :rules="[RULES.hexColorOptional]"></v-textarea>
+            <template #inline="{ open, show }">
+              <v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitcolor" :rules="[RULES.hexColorOptional]" :append-inner-icon="show ? 'mdi-cog-outline' : undefined" @click:append-inner="open"></v-textarea>
             </template>
             <div class="cfg-grid">
               <CfgField field="hitFxColorTap"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!particle" v-model="hitFxColorTap" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
@@ -1108,8 +1092,8 @@ defineExpose({
                透明度行里平时显示总透明度，齿轮里是四种键型各自的透明度 -->
           <CfgField field="hitFxScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxScale" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
           <PhiSubMenu id="sec3-hit-fx-alpha" field="hitFxAlpha" :default-value="DEFAULT_RENDER_CONFIG.hitFxAlpha" :label="t('hit-fx-alpha')" :tip="t('hit-fx-alpha-tip')" :disabled="!particle" no-toggle>
-            <template #inline>
-              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlpha" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field>
+            <template #inline="{ open, show }">
+              <v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlpha" :rules="[RULES.notEmpty, RULES.alpha01]" :append-inner-icon="show ? 'mdi-cog-outline' : undefined" @click:append-inner="open"></v-text-field>
             </template>
             <div class="cfg-grid">
               <CfgField field="hitFxAlphaTap"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!particle" v-model="hitFxAlphaTap" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>

@@ -101,6 +101,29 @@ pub fn find_ffmpeg() -> Result<Option<String>> {
     Ok(None)
 }
 
+/// 读 ffmpeg 的版本号：`ffmpeg version 7.1-full_build …` → `(7, 1)`。
+///
+/// 只认以数字开头的那个词；master 构建是 `N-110123` 这种没有语义版本的写法，
+/// 解析不出来就返回 `None`（调用方跳过版本检查，不当成错误）。
+pub(crate) fn ffmpeg_version(ffmpeg: impl AsRef<OsStr>) -> Option<(u32, u32)> {
+    let program = ffmpeg.as_ref().to_string_lossy().into_owned();
+    let text = crate::diagnose::run_capture(&program, &["-version"], Duration::from_secs(5))?;
+    let token = text
+        .lines()
+        .next()?
+        .split_whitespace()
+        .skip_while(|part| !part.eq_ignore_ascii_case("version"))
+        .nth(1)?;
+    if !token.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut numbers = token
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse::<u32>().ok());
+    Some((numbers.next()?, numbers.next().unwrap_or(0)))
+}
+
 /// 设置页「FFmpeg 路径」那格显示的**目录**（那格写的是 exe 所在的文件夹，不是 exe 本身）。
 /// `find_ffmpeg()` 在 PATH 上找到时只会给出裸名字 `ffmpeg`（可执行文件交给系统按 PATH 解析），
 /// 裸名字再在各 PATH 目录里查一遍拿到绝对路径，最后取父目录；连绝对路径都查不到就原样返回

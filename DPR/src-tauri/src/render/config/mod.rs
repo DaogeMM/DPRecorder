@@ -930,6 +930,12 @@ impl RenderConfig {
         for key in Self::CONFIG_INFO_ONLY {
             map.remove(key);
         }
+        // 引擎的 `player_avatar` 是 `String`，界面这边头像没选时是 `None`（序列化成 `null`），
+        // 直接交给引擎会报 `invalid type: null, expected a string` 整个预览起不来。
+        // 头像只给 DPR 的 `render::build_player` 用，引擎那份填空串即可。
+        if map.get("playerAvatar").is_some_and(serde_json::Value::is_null) {
+            map.insert("playerAvatar".to_string(), serde_json::Value::String(String::new()));
+        }
         // 颜色在 `RenderConfig` 里序列化成 `#RRGGBB`，引擎要的是 `[r, g, b]`；直接取内存里的
         // 三分量，别绕十六进制（8 位量化会把默认值的小数改掉）
         for (key, rgb) in [

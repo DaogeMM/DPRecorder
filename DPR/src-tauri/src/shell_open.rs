@@ -239,10 +239,12 @@ pub(crate) fn open_external(url: String) -> Result<(), InvokeError> {
         let allowed = lower.starts_with("http://")
             || lower.starts_with("https://")
             || lower.starts_with("mailto:");
-        // cmd 会解析这些字符，URL 里出现就拒绝，避免命令行注入
+        // cmd 会解析这些字符，URL 里出现就拒绝，避免命令行注入。
+        // `&` 不在其中：带查询参数的链接（GitHub 的 issue 预填）本来就含 `&`，
+        // 这类链接改走不走 cmd 的那两条路（见下面的 launchers）。
         let risky = url
             .chars()
-            .any(|c| matches!(c, '"' | '&' | '|' | '^' | '<' | '>' | '\r' | '\n'));
+            .any(|c| matches!(c, '"' | '|' | '^' | '<' | '>' | '\r' | '\n'));
         if !allowed || risky {
             open_log(&format!("refused url={url}"));
             bail!("refused to open url: {}", url);
@@ -252,39 +254,31 @@ pub(crate) fn open_external(url: String) -> Result<(), InvokeError> {
 
         let mut fails: Vec<String> = Vec::new();
 
-        match start_via_cmd(&url) {
-            Ok(note) => {
-                open_log(&format!("cmd /c start: {note}"));
-                return Ok(());
-            }
-            Err(err) => {
-                let msg = format!("cmd /c start failed: {err}");
-                open_log(&msg);
-                fails.push(msg);
-            }
-        }
-
-        match shell_execute(None, std::ffi::OsStr::new(&url), None) {
-            Ok(()) => {
-                open_log("ShellExecuteExW: ok");
-                return Ok(());
-            }
-            Err(err) => {
-                let msg = format!("ShellExecuteExW failed: {err}");
-                open_log(&msg);
-                fails.push(msg);
-            }
-        }
-
-        match start_via_rundll32(&url) {
-            Ok(note) => {
-                open_log(&format!("rundll32: {note}"));
-                return Ok(());
-            }
-            Err(err) => {
-                let msg = format!("rundll32 failed: {err}");
-                open_log(&msg);
-                fails.push(msg);
+        // `cmd /c start` 是主路，但它会把 URL 里的 `&` 当成命令分隔符 —— 带参数的长链接
+        // 直接交给 cmd 只会在第一个 `&` 处断掉。这种链接先用 rundll32（URL 作为独立参数
+        // 交给系统），再退到 ShellExecuteExW，两条都不经过 cmd 的解析。
+        let launchers: &[&str] = if url.contains('&') {
+            &["rundll32", "shell"]
+        } else {
+            &["cmd", "shell", "rundll32"]
+        };
+        for launcher in launchers {
+            let result: anyhow::Result<String> = match *launcher {
+                "cmd" => start_via_cmd(&url),
+                "rundll32" => start_via_rundll32(&url),
+                _ => shell_execute(None, std::ffi::OsStr::new(&url), None)
+                    .map(|()| "ShellExecuteExW ok".to_owned()),
+            };
+            match result {
+                Ok(note) => {
+                    open_log(&format!("{launcher}: {note}"));
+                    return Ok(());
+                }
+                Err(err) => {
+                    let msg = format!("{launcher} failed: {err}");
+                    open_log(&msg);
+                    fails.push(msg);
+                }
             }
         }
 

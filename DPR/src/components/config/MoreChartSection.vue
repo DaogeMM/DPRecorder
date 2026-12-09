@@ -21,7 +21,7 @@ const { t } = useI18n();
 const ui = useConfigUi();
 if (!ui) throw new Error('MoreChartSection 需要 ConfigView 提供的配置界面状态');
 const {
-  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, alphaTint, judgeRangeTransition, judgeMode,
+  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, alphaTint, judgeRangeTransition, judgeMode, roman, chinese,
 } = toRefs(ui);
 
 /** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
@@ -112,6 +112,7 @@ const flipScreen = computed({
        - 判定范围三级菜单行 / 判定模式；
        - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
          强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
+       - 罗马音 / 中文（`roman` / `chinese`，从渲染组的「更多」搬来）排在「强制定位」后面；
        本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 
        速度 / 镜像角度）在后；镜像角度紧跟速度（判定偏移与上隐 / 下隐窗口已移到谱面组的「界面」分区）。 -->
 
@@ -256,6 +257,15 @@ const flipScreen = computed({
           <CfgField field="blockAreaForceDelay"><v-text-field density="compact" hide-details="auto" :disabled="!renderBlockArea" v-model="blockAreaForceDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
         </div>
       </PhiSubMenu>
+      <!-- 罗马音 / 中文：从渲染组「更多」搬来，排在「强制定位」后面。
+           两条独立开关（后端是 `roman` / `chinese` 两个布尔键）；两个都开时罗马音优先
+           （`applyCouplings` 把中文压成关），所以中文在罗马音开着时不可点。
+           `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
+      <CfgSwitch field="roman" v-model="roman" />
+      <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
+      <!-- Milthm 界面还没完工，入口先不露出；配置项（renderUiMilthm）仍可由 config.toml 打开。
+           完工后把这一行放回去（同时把它加进上面的 `toRefs(ui)` 解构）即可。 -->
+      <!-- <CfgSwitch field="renderUiMilthm" v-model="renderUiMilthm" /> -->
       <CfgField :label="t('judge-mode')" :tip="t('judge-mode-tip')" :default="t('judge-modes').split(',')[0]"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('judge-modes').split(',')" v-model="judgeMode"></v-autocomplete></CfgField>
       <!-- 速度在本分区（谱面组的「更多」）：判定偏移与上隐 / 下隐窗口在谱面组的「界面」分区。 -->
       <CfgField field="speed"><v-combobox density="compact" hide-details="auto" v-model="speed" type="number" :items="speedList" :rules="[RULES.notEmpty, RULES.positive, RULES.less100, RULES.greater0_01]"></v-combobox></CfgField>

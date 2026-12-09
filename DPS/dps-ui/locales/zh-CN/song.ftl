@@ -126,3 +126,10 @@ stabilize-approved-passed = 已通过，谱面已 stable
 stabilize-denied = 已拒绝
 stabilize-denied-passed = 已拒绝，谱面已打回
 upload-downloaded = 已下载的谱面无法上传
+
+label-name = 名字
+label-composer = 曲师
+label-illustrator = 画师
+label-charter = 谱师
+label-difficulty = 难度
+label-intro = 简介

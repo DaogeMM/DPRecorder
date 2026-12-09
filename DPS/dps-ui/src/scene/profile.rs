@@ -12,7 +12,7 @@ use anyhow::Result;
 use chrono::Local;
 use macroquad::prelude::*;
 use dps::{
-    ext::{semi_black, semi_white, RectExt, SafeTexture, ScaleType, BLACK_TEXTURE},
+    ext::{semi_black, semi_white, SafeTexture, ScaleType, BLACK_TEXTURE},
     judge::icon_index,
     scene::{request_file, return_file, show_error, show_message, take_file, NextScene, Scene},
     task::Task,
@@ -303,7 +303,7 @@ impl Scene for ProfileScene {
                 ..Default::default()
             },
         );
-        ui.fill_path(&r.rounded(radius), ui.background());
+        ui.fill_rect(r, ui.background());
 
         if let Some(user) = &self.user {
             let pad = 0.02;

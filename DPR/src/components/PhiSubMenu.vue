@@ -6,7 +6,8 @@
  * 一条「闸门行」= 条目名 + ✅/❌ 开关 + 一枚齿轮按钮；它自己的三级内容**不再就地展开**，
  * 而是收进齿轮点开的弹窗里。
  * 闸门行由父组件摆在平铺网格里它自己的位置（不是分区末尾的一条下拉栏）；
- * 齿轮放在勾选框**左侧**，内容进弹窗。
+ * 齿轮默认放在勾选框**左侧**，内容进弹窗；带 `inline` 插槽的行把齿轮收进输入框
+ * （`append-inner-icon`，插槽给 `open` / `show`），与「按键调试」一致。
  * 行高与内边距跟同级条目齐平；标题不加粗（16px / 400 / 纯白），
  * 且**不带** 0.5px 顶线、标题前也没有 3px 短竖条。
  * `App.vue` 的左栏导航**不列**三级内容（所以不要往 renderGroups 里加）；弹窗默认关闭。
@@ -19,7 +20,7 @@
  * 开关关着、或所在二级分区关着时，齿轮连同弹窗入口一起不渲染；没有默认插槽（纯开关、没有可配参数）
  * 时也不给齿轮入口。
  * `inline` 插槽给「行里平时就要显示一个输入框」的三级菜单用（例如「打击特效染色」：行里平时就是
- * 输入框，齿轮里才放四种类型色）；配 `noToggle` 用时齿轮常驻、开关收进弹窗。
+ * 输入框，齿轮里才放四种类型色）；齿轮由父组件放进输入框，配 `noToggle` 用时齿轮常驻、开关收进弹窗。
  * 弹窗标题**水平居中**，标题前与 body 左侧都没有竖线。
  *
  * `id` 只用于定位/调试，不参与左栏滚动联动。
@@ -132,24 +133,15 @@ onUnmounted(() => {
       <div class="phi-submenu__head">
         <span class="phi-submenu__title">{{ label }}</span>
         <v-spacer></v-spacer>
-        <!-- 齿轮：打开这个三级菜单的配置弹窗。有行内控件时贴在输入框**左侧**，
-             没有行内控件时放在 ✅/❌ 开关**左边**（`noToggle` 时开关不渲染）。
+        <!-- 齿轮：打开这个三级菜单的配置弹窗。只在没有行内控件时放在 ✅/❌ 开关**左边**
+             （`noToggle` 时开关不渲染）；有行内控件时齿轮由父组件收进输入框里
+             （`append-inner-icon`，和「按键调试」一样），槽里给 `open` 与 `show`。
              图标 22px、按钮不带 `density`；到开关的间距靠 `.phi-submenu__gear`
              的 `margin-right` 给正边距（不能用负边距去抵消 v-btn 内边距贴紧开关）。
              **没启用就不显示** —— 开关关着、或所在二级分区关着，都没什么可配的。 -->
-        <v-btn
-          v-if="$slots.inline && gearVisible"
-          class="phi-submenu__gear phi-submenu__gear--inline"
-          icon
-          variant="text"
-          size="small"
-          @click="openDialog"
-        >
-          <v-icon size="22">mdi-cog-outline</v-icon>
-        </v-btn>
         <!-- 行内控件：有些三级菜单的主体就是一个输入框（如「打击特效染色」的行里平时就显示染色值），
              由父组件塞进这个插槽，占标题右侧、齿轮右侧的宽度。 -->
-        <span v-if="$slots.inline" class="phi-submenu__inline"><slot name="inline"></slot></span>
+        <span v-if="$slots.inline" class="phi-submenu__inline"><slot name="inline" :open="openDialog" :show="gearVisible"></slot></span>
         <!-- 序号：谱面修改那九项按勾选的先后落地，齿轮左边这个数字就是落地次序（1 = 最先落地）。
              只有开着的时候才有序号，所以跟齿轮一样在关着 / 分区关着时不渲染。 -->
         <span v-if="badge && (modelValue || noToggle) && !disabled" class="phi-submenu__badge">{{ badge }}</span>
@@ -166,6 +158,7 @@ onUnmounted(() => {
         <CfgSwitch
           v-if="!noToggle"
           bare
+          no-hint
           :disabled="disabled"
           :field="field"
           :default="defaultValue"
@@ -257,7 +250,7 @@ onUnmounted(() => {
 }
 
 /* 行内控件：宽度与普通条目的控件一致（`.cfg-item__control` 的 `flex: 0 0 40%`），
-   靠右对齐；齿轮贴在它左边。 */
+   靠右对齐；齿轮收在输入框里（`append-inner-icon`）。 */
 .phi-submenu__inline {
   flex: 0 1 40%;
   min-width: 0;
@@ -276,10 +269,6 @@ onUnmounted(() => {
 }
 .phi-submenu__gear:hover {
   color: var(--phi-static-bluish-00);
-}
-/* 行内控件那一行：齿轮紧跟标题，与标题的间距交给 `.phi-submenu__head` 的 `gap`。 */
-.phi-submenu__gear--inline {
-  margin-right: 0;
 }
 
 /* 弹窗：外观与「配置页的内容区」一致。

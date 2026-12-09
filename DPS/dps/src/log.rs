@@ -197,6 +197,18 @@ pub fn init_log_file(dir: &Path, prefix: &str) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// 打开一份**指定文件名**的日志（不按天追加，每次运行一份）。
+///
+/// DPR 用它给每次启动写 `日期_时间_setup.log`：文件名里带时间与用途，翻日志时不用先猜
+/// 「今天是哪一份、里面混了几次运行」。DPS 仍然走上面的按天文件。
+pub fn init_log_file_named(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(file_name);
+    open_log(&path)?;
+    set_log_file_path(path.clone());
+    Ok(path)
+}
+
 /// 往日志文件里追加一行人看的文字（没初始化成功就什么也不做）。
 ///
 /// 行尾换行去掉、ANSI 颜色码剥掉 —— 这份文件是要给人看、给 issue 贴的纯文本。

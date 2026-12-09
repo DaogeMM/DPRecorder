@@ -3,9 +3,9 @@ dps::tl_file!("tags");
 use crate::{client::Permissions, page::Fader};
 use macroquad::prelude::*;
 use dps::{
-    ext::{semi_black, RectExt},
+    ext::RectExt,
     scene::{request_input, return_input, show_message, take_input},
-    ui::{DRectButton, Scroll, Ui},
+    ui::{window, DRectButton, Scroll, Ui},
 };
 use smallvec::{smallvec, SmallVec};
 
@@ -275,21 +275,16 @@ impl TagsDialog {
         self.fader.reset();
         if self.show || self.fader.transiting() {
             let p = if self.show { 1. } else { -self.fader.progress(t) };
-            ui.fill_rect(ui.screen_rect(), semi_black(p * 0.7));
+            window::mask(ui, p);
             let wr = self.dialog_rect();
             self.fader.for_sub(|f| {
                 f.render(ui, t, |ui, c| {
-                    ui.fill_path(&wr.rounded(0.02), Color { a: c.a, ..ui.background() });
-                    let r = ui
-                        .text(if self.unwanted.is_some() { tl!("filter") } else { tl!("edit") })
-                        .pos(wr.x + 0.04, wr.y + 0.033)
-                        .size(0.9)
-                        .color(c)
-                        .draw();
-                    let mw = wr.w - 0.08;
-                    let bh = 0.09;
+                    window::panel(ui, wr, c.a);
+                    let r = window::title(ui, wr, if self.unwanted.is_some() { tl!("filter") } else { tl!("edit") }, c.a);
+                    let mw = wr.w - window::PAD * 2.;
+                    let bh = window::ACTION_HEIGHT;
                     ui.scope(|ui| {
-                        ui.dx(r.x);
+                        ui.dx(wr.x + window::PAD);
                         ui.dy(r.bottom() + 0.02);
                         self.scroll.size((mw, wr.bottom() - r.bottom() - 0.06 - bh));
                         self.scroll.render(ui, |ui| {
@@ -339,16 +334,19 @@ impl TagsDialog {
                             (mw, h)
                         });
                     });
-                    let pad = 0.02;
                     if self.unwanted.is_none() {
-                        let bw = (wr.w - pad * 3.) / 2.;
-                        let mut r = Rect::new(wr.x + pad, wr.bottom() - 0.02 - bh, bw, bh);
-                        self.btn_cancel.render_text(ui, r, t, c.a, tl!("cancel"), 0.5, true);
-                        r.x += bw + pad;
-                        self.btn_confirm.render_text(ui, r, t, c.a, tl!("confirm"), 0.5, true);
+                        window::actions(
+                            ui,
+                            wr,
+                            t,
+                            c.a,
+                            &mut [
+                                (&mut self.btn_cancel, tl!("cancel")),
+                                (&mut self.btn_confirm, tl!("confirm")),
+                            ],
+                        );
                     } else {
-                        let r = Rect::new(wr.x, wr.bottom() - 0.02 - bh, wr.w, bh).nonuniform_feather(-pad, 0.);
-                        self.btn_rating.render_text(ui, r, t, c.a, tl!("filter-by-rating"), 0.5, true);
+                        window::actions(ui, wr, t, c.a, &mut [(&mut self.btn_rating, tl!("filter-by-rating"))]);
                     }
                 });
             });

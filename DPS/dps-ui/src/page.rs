@@ -20,7 +20,7 @@ mod respack;
 pub use respack::{ResPackItem, ResPackPage};
 
 mod settings;
-pub use settings::SettingsPage;
+pub use settings::{SettingListType, SettingsPage};
 use tokio::sync::Notify;
 
 use crate::{
@@ -31,8 +31,6 @@ use crate::{
     scene::{fs_from_path, ChartOrder},
 };
 use anyhow::Result;
-use image::DynamicImage;
-use macroquad::prelude::*;
 use dps::{
     core::Resource,
     ext::{semi_black, semi_white, SafeTexture, ScaleType, BLACK_TEXTURE},
@@ -42,8 +40,14 @@ use dps::{
     time::TimeManager,
     ui::{theme, FontArc, IntoShading, Shading, TextPainter, Ui},
 };
+use image::DynamicImage;
+use macroquad::prelude::*;
 use std::{
-    any::Any, borrow::Cow, ops::DerefMut, path::PathBuf, sync::{Arc, Mutex}
+    any::Any,
+    borrow::Cow,
+    ops::DerefMut,
+    path::PathBuf,
+    sync::{Arc, Mutex},
 };
 use tracing::warn;
 
@@ -285,6 +289,7 @@ impl Fader {
         }
     }
 
+    #[allow(dead_code)]
     pub fn roll_back(&mut self) {
         self.index = self.index.saturating_sub(1);
     }
@@ -346,6 +351,8 @@ impl SFader {
         }
     }
 
+    /// 场景切换转场是否在进行。目前没有地方需要问它，先留着。
+    #[allow(dead_code)]
     pub fn transiting(&self) -> bool {
         !self.time.is_nan()
     }
@@ -392,6 +399,8 @@ pub struct SharedState {
     pub painter: TextPainter,
     pub charts_local: Vec<ChartItem>,
 
+    /// 首页图标集；导航栏改成文字后暂时没有页面取用。
+    #[allow(dead_code)]
     pub icons: [SafeTexture; 8],
 
     pub gyro_offset: Vec2,
@@ -449,6 +458,11 @@ pub trait Page {
     /// 页面顶部那行大标题；`None` 时页面铺满整屏。
     fn title(&self) -> Option<Cow<'static, str>> {
         None
+    }
+
+    /// 叠在上一层页面上显示（下层页面照常渲染，例如校准页保留左侧切换栏）。
+    fn is_overlay(&self) -> bool {
+        false
     }
 
     /// 这个页面文字的缩放：菜单页整体调小一点，游玩界面保持原尺寸。

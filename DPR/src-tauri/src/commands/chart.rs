@@ -190,6 +190,48 @@ pub(crate) async fn preview_chart(params: RenderParams) -> Result<(), InvokeErro
     .await
 }
 
+/// 静帧导出：起一个 `--snapshot` 子进程，跑到指定时间点后把那一帧存成 PNG。
+///
+/// 等子进程退出才返回，前端据此提示结果；三个参数走 stdin 的三行 JSON
+/// （`RenderParams`、时间点秒数、输出路径），与 `render::snapshot_main` 的读取顺序一一对应。
+#[tauri::command]
+pub(crate) async fn export_frame(
+    params: RenderParams,
+    time: f64,
+    output: String,
+) -> Result<(), InvokeError> {
+    wrap_async(async move {
+        if !time.is_finite() || time < 0. {
+            anyhow::bail!("截图时间点无效");
+        }
+        let mut child = cmd_hidden(std::env::current_exe()?)
+            .arg("--snapshot")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+
+        let mut stdin = child.stdin.take().unwrap();
+        for line in [
+            serde_json::to_string(&params)?,
+            serde_json::to_string(&time)?,
+            serde_json::to_string(&output)?,
+        ] {
+            stdin.write_all(format!("{line}\n").as_bytes()).await?;
+        }
+        drop(stdin);
+
+        // 截图要等子进程把帧跑完，可能几十秒；`tokio::process::Child::wait` 是异步的，
+        // 等它不会占住线程。渲完之前 stdin 已关，子进程能读到 EOF。
+        let status = child.wait().await?;
+        if !status.success() {
+            anyhow::bail!("截图失败（退出码 {status}）");
+        }
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn preview_tweakoffset(params: RenderParams) -> Result<Option<f32>, InvokeError> {
     wrap_async(async move {

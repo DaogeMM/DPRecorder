@@ -88,6 +88,8 @@ pub async fn import_chart(path: String) -> Result<LocalChart> {
             local_path,
             record: None,
             mods: Mods::default(),
+            mods_customized: false,
+            speed: None,
             played_unlock: false,
         })
     }
@@ -154,7 +156,7 @@ pub fn render_ldb<'a>(
             for item in iter {
                 f.render(ui, rt, |ui, c| {
                     if me == Some(item.player_id) {
-                        ui.fill_path(&Rect::new(-0.02, 0., width, s).feather(-0.01).rounded(0.02), Color { a: c.a, ..ui.background() });
+                        ui.fill_rect(Rect::new(-0.02, 0., width, s).feather(-0.01), Color { a: c.a, ..ui.background() });
                     }
                     let r = s / 2. - 0.02;
                     ui.text(format!("#{}", item.rank))

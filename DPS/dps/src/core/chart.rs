@@ -733,6 +733,79 @@ impl Chart {
         );
     }
 
+    /// 「强制定位」在判定侧用的洞：全屏噪域里给每个按键挖掉的那块矩形，返回 chart 坐标的
+    /// `(x_min, y_min, x_max, y_max)`。
+    ///
+    /// 渲染侧那块全屏噪域只进画面（见 [`Self::render_block_area`]），判定侧原先只吃谱面自带的
+    /// `block_areas`，于是强制定位在游戏里只是「看着像噪域」—— 手指能从噪域上直接穿过去。判定
+    /// 改成走同一套几何：洞外全部吞掉、洞内（按键所在的位置）照常判定，这样它才是真的噪域。
+    ///
+    /// 洞的中心取按键**在判定线上**的横坐标（判定线自身变换之后的 chart 坐标），不跟按键在屏幕上
+    /// 的高度跑：手指是按在判定线上的，洞跟着判定线走才有意义。半宽 / 半高用渲染侧同一组配置
+    /// （`block_area_force_width` / `block_area_force_height`），判定时再按真实噪域的触摸内缩
+    /// （`touch_inset_world`）向外放宽一点。
+    ///
+    /// `None` = 判定侧不启用强制定位：开关关着、「反向强制定位」（只把洞那圈当噪域画，按键本来
+    /// 就在噪域里，接进判定会把按键全部挡死）、「揭示」模式，以及定轨 / 陈列 / 旋转 / 扫线这类
+    /// 把谱面拍平的转换 —— 与 [`Self::render_block_area`] 的提前返回条件保持一致。
+    /// 「保留原噪域」时谱面自带的方块仍由调用方叠加上去。
+    pub fn force_position_holes(&mut self, res: &Resource, t: f64) -> Option<Vec<[f32; 4]>> {
+        if !res.config.block_area_force_position
+            || res.config.block_area_force_invert
+            || res.config.block_area_reveal
+            // 噪域那一层本来就画不出来时（总开关关着、也不是「简化噪域」），判定侧不能凭空吞触摸
+            || !(res.config.render_block_area || res.config.simplified_block_area)
+            || res.config.pure_config_chart
+            || res.config.fixed_lane_chart
+            || res.config.chart_mod_arrange
+            || res.config.rotary_chart
+            || res.config.sweep_chart
+        {
+            return None;
+        }
+        let aspect = res.aspect_ratio;
+        let screen_height = 2. / aspect;
+        let hw = res.config.block_area_force_width * screen_height / 10.;
+        let hh = res.config.block_area_force_height * screen_height * 0.5;
+        if hw <= 0. || hh <= 0. {
+            return None;
+        }
+        let before = res.config.block_area_force_time as f64;
+        let after = res.config.block_area_force_delay as f64;
+        let mut holes = Vec::new();
+        for index in 0..self.lines.len() {
+            let xform = self.lines[index].now_transform(res, &self.lines);
+            let len = self.lines[index].notes.len();
+            for id in 0..len {
+                let note = &mut self.lines[index].notes[id];
+                // 时间窗与渲染侧一致：判定前 `block_area_force_time` 秒到判定后
+                // `block_area_force_delay` 秒（长按按尾端算）之间才挖洞。
+                let end_time = match note.kind {
+                    NoteKind::Hold { end_time, .. } => end_time,
+                    _ => note.time,
+                };
+                if note.time - t > before || t - end_time > after {
+                    continue;
+                }
+                if note.fake || !note.force_position_drawn(res) {
+                    continue;
+                }
+                note.object.translation.0.set_time(t);
+                let x = note.object.translation.0.now();
+                let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+                for (dx, dy) in [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)] {
+                    let p = xform.transform_point(&Point::new(x + dx, dy));
+                    x0 = x0.min(p.x);
+                    y0 = y0.min(p.y);
+                    x1 = x1.max(p.x);
+                    y1 = y1.max(p.y);
+                }
+                holes.push([x0, y0, x1, y1]);
+            }
+        }
+        Some(holes)
+    }
+
     pub fn render_block_area(&self, res: &mut Resource) {
         // 判定范围（`Chart::render` 里画的，在本函数之前）读的是**上一帧**烘出来的噪域掩码
         // 画布 + 判定范围材质；这里先清掉，等这一帧的管线跑完（`native/shader.rs` 里

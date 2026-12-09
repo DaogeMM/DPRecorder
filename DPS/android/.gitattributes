@@ -1,0 +1,6 @@
+# 仓库开了 core.autocrlf，这里把不该被换成 CRLF 的文件钉住
+gradlew text eol=lf
+gradle/wrapper/gradle-wrapper.properties text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf

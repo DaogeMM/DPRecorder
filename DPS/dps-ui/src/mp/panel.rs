@@ -466,6 +466,7 @@ impl MPPanel {
                         Some(id),
                         &format!("download/{id}"),
                         Mods::default(),
+                        None,
                         GameMode::NoRetry,
                         self.client.as_ref().map(Arc::clone),
                         false,
@@ -647,7 +648,7 @@ impl MPPanel {
                 ui.dy(-ui.top);
                 let h = ui.top * 2.;
                 let r = Rect::new(0., 0., w, h).feather(-0.02);
-                ui.fill_path(&r.rounded(0.02), ui.background());
+                ui.fill_rect(r, ui.background());
                 if let Some(id) = self.client.as_ref().and_then(|it| it.blocking_room_id()) {
                     ui.text(mtl!("room-id", "id" => id.to_string()))
                         .pos(r.right() - 0.02, r.y + 0.02)
@@ -679,7 +680,7 @@ impl MPPanel {
         let t = tm.now() as f32;
         let client = self.client.as_ref().unwrap();
         let mr = Rect::new(r.x, r.y, r.w * 0.8, r.h - if CHAT_ENABLED { 0.11 } else { 0. });
-        ui.fill_path(&mr.rounded(0.01), semi_black(0.4));
+        ui.fill_rect(mr, semi_black(0.4));
         ui.scope(|ui| {
             let mut mr = mr.feather(-0.015);
             mr.y -= 0.015;

@@ -159,12 +159,17 @@ pub fn logs_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// 打开这次运行的日志文件：**按天一份**（`logs/dpr-YYYY-MM-DD.log`），追加写。
+/// 打开这次运行的日志文件：**每次启动一份**（`logs/YYYY-MM-DD_HH-MM-SS_setup.log`）。
 ///
+/// 文件名里带时间与用途，翻日志时不用先猜「今天是哪一份、里面混了几次运行」；
 /// 同一个进程只做一次，返回文件路径。失败（目录不可写、文件被占住）不致命 ——
 /// 那就只打终端，程序照常跑。
 pub fn init_log_file() -> Result<PathBuf> {
-    Ok(dps::log::init_log_file(&logs_dir()?, "dpr")?)
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+    Ok(dps::log::init_log_file_named(
+        &logs_dir()?,
+        &format!("{stamp}_setup.log"),
+    )?)
 }
 
 /// 往日志文件里追加一行（没初始化成功就什么也不做）。

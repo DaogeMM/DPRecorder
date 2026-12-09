@@ -1,8 +1,13 @@
 crate::tl_file!("chart_info");
 
-use super::Ui;
-use crate::{ext::parse_time, info::ChartInfo, scene::show_message};
+use super::{theme, Ui};
+use crate::{
+    ext::parse_time,
+    info::{compose_difficulty, format_level_text, ChartInfo},
+    scene::show_message,
+};
 use anyhow::Result;
+use macroquad::prelude::Rect;
 use std::{borrow::Cow, collections::HashMap};
 
 #[derive(Clone)]
@@ -52,6 +57,9 @@ fn format_time(t: f64) -> String {
 
 pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (f32, f32) {
     let mut sy = 0.02;
+    // 面板里所有文本（标题 / 标签 / 输入框 / 文件名按钮）统一缩小 12%，画完恢复原来的比例。
+    let prev_scale = ui.text_scale;
+    ui.text_scale = prev_scale * 0.88;
     ui.scope(|ui| {
         let s = 0.01;
         ui.dx(0.01);
@@ -78,13 +86,37 @@ pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (
         let r = ui.input(tl!("illustrator"), &mut info.illustrator, len);
         dy!(r.h + s + 0.02);
 
-        let r = ui.input(tl!("level-displayed"), &mut info.difficulty, len);
+        // 难度拆成「值 / 标识 / 文本」三项：文本由前两项拼出来，这里只读展示。
+        let mut string = format_level_text(info.lvl);
+        let mut changed = false;
+        let r = ui.input(tl!("diff-value"), &mut string, (len, &mut changed));
+        if changed {
+            match string.trim().parse::<f32>() {
+                Ok(value) if value.is_finite() && value >= 0. => {
+                    info.lvl = value;
+                    info.difficulty = compose_difficulty(&info.diff, info.lvl);
+                }
+                _ => {
+                    show_message(tl!("illegal-input")).error();
+                }
+            }
+        }
         dy!(r.h + s);
-
-        ui.dx(-rt);
-        let r = ui.slider(tl!("diff"), 0.0..20.0, 0.1, &mut info.lvl, Some(width - 0.2));
+        let r = ui.input(tl!("diff-tag"), &mut info.diff, len);
+        info.difficulty = compose_difficulty(&info.diff, info.lvl);
+        dy!(r.h + s);
+        let r = ui.text(tl!("diff-text")).anchor(1., 0.).size(0.47).draw();
+        let r = Rect::new(0.02, r.y - 0.01, len, r.h + 0.02);
+        ui.fill_rect(r, ui.background());
+        ui.text(&info.difficulty)
+            .pos(r.center().x, r.center().y)
+            .anchor(0.5, 0.5)
+            .max_width(r.w)
+            .size(0.42)
+            .no_baseline()
+            .color(theme::TEXT_SECONDARY)
+            .draw();
         dy!(r.h + s + 0.01);
-        ui.dx(rt);
 
         let mut string = format!("{} - {}", format_time(info.preview_start), format_time(info.preview_end.unwrap_or(info.preview_start + 15.)));
         let mut changed = false;
@@ -112,10 +144,6 @@ pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (
                 }
             }
         }
-        dy!(ui.scope(|ui| {
-            ui.text(tl!("ps")).anchor(1., 0.).size(0.35).draw();
-            ui.text(tl!("preview-hint")).pos(0.02, 0.).size(0.35).max_width(len).multiline().draw().h + 0.03
-        }));
 
         let mut string = format!("{:.3}", info.offset);
         let mut changed = false;
@@ -156,75 +184,8 @@ pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (
                 }
             }
         }
-        dy!(ui.scope(|ui| {
-            ui.text(tl!("ps")).anchor(1., 0.).size(0.35).draw();
-            ui.text(tl!("aspect-hint")).pos(0.02, 0.).size(0.35).max_width(len).multiline().draw().h + 0.03
-        }));
 
-        let mut string = format!("{}", info.score_total);
-        let mut changed = false;
-        let r = ui.input(tl!("score-total"), &mut string, (len, &mut changed));
-        dy!(r.h + s);
-        if changed {
-            match string.parse::<u32>() {
-                Err(_) => {
-                    show_message(tl!("illegal-input")).error();
-                }
-                Ok(value) => {
-                    info.score_total = value;
-                }
-            }
-        }
-
-        let mut string = format!("{}", info.line_length);
-        let mut changed = false;
-        let r = ui.input(tl!("line-length"), &mut string, (len, &mut changed));
-        dy!(r.h + s);
-        if changed {
-            match string.parse::<f32>() {
-                Err(_) => {
-                    show_message(tl!("illegal-input")).error();
-                }
-                Ok(value) => {
-                    info.line_length = value;
-                }
-            }
-        }
-
-        let mut string = format!("{}", info.hold_particle_interval_ratio);
-        let mut changed = false;
-        let r = ui.input(tl!("hold-particle-interval-ratio"), &mut string, (len, &mut changed));
-        dy!(r.h + s);
-        if changed {
-            match string.parse::<f32>() {
-                Err(_) => {
-                    show_message(tl!("illegal-input")).error();
-                }
-                Ok(value) => {
-                    info.hold_particle_interval_ratio = value;
-                }
-            }
-        }
-
-        ui.dx(0.01);
-        let r = ui.checkbox(tl!("force-aspect-ratio"), &mut info.force_aspect_ratio);
-        dy!(r.h + s);
-        let r = ui.checkbox(tl!("hold-partial-cover"), &mut info.hold_partial_cover);
-        dy!(r.h + s);
-        let r = ui.checkbox(tl!("negative-length-hold"), &mut info.negative_length_hold);
-        dy!(r.h + s);
-        let r = ui.checkbox(tl!("note-uniform-scale"), &mut info.note_uniform_scale);
-        dy!(r.h + s);
-        let r = ui.checkbox(tl!("fold-animation"), &mut info.fold_animation);
-        dy!(r.h + s);
-        let r = ui.checkbox(tl!("berry-hold"), &mut info.berry_hold);
-        dy!(r.h + s);
-        ui.dx(-0.01);
-
-        ui.dx(-rt);
-        let r = ui.slider(tl!("dim"), 0.0..1.0, 0.05, &mut info.background_dim, Some(width - 0.2));
-        dy!(r.h + s + 0.01);
-        ui.dx(rt);
+        // 参数区（总分 / 判定线长度 / 特效倍率 / 各开关 / 背景亮度）不再显示。
 
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -266,5 +227,6 @@ pub fn render_chart_info(ui: &mut Ui, edit: &mut ChartInfoEdit, width: f32) -> (
         ui.input(tl!("intro"), &mut info.intro, len);
         ui.dx(-0.02);
     });
+    ui.text_scale = prev_scale;
     (width, sy)
 }

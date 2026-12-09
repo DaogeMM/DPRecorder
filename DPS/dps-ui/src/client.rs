@@ -4,8 +4,8 @@ pub use model::*;
 use crate::{anti_addiction_action, get_data, get_data_mut, save_data};
 use anyhow::{anyhow, bail, Context, Result};
 use arc_swap::ArcSwap;
-use once_cell::sync::Lazy;
 use dps::{l10n::LANG_IDENTS, scene::SimpleRecord};
+use once_cell::sync::Lazy;
 use reqwest::{header, ClientBuilder, Method, RequestBuilder, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -45,6 +45,8 @@ pub fn set_access_token_sync(access_token: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+// 登录 / 注册接口：登录页暂未接进导航，先留着实现，接上时直接用。
+#[allow(dead_code)]
 async fn set_access_token(access_token: &str) -> Result<()> {
     CLIENT.store(build_client(Some(access_token))?);
     Ok(())
@@ -65,6 +67,7 @@ pub async fn recv_raw(request: RequestBuilder) -> Result<Response> {
     Ok(response)
 }
 
+#[allow(dead_code)]
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum LoginParams<'a> {
@@ -101,7 +104,9 @@ impl Client {
     pub fn clear_cache<T: Object + 'static>(id: i32) -> Result<bool> {
         let map = obtain_map_cache::<T>();
         let mut guard = map.lock().unwrap();
-        let Some(actual_map) = guard.downcast_mut::<ObjectMap::<T>>() else { unreachable!() };
+        let Some(actual_map) = guard.downcast_mut::<ObjectMap<T>>() else {
+            unreachable!()
+        };
         Ok(actual_map.pop(&id).is_some())
     }
 
@@ -109,7 +114,9 @@ impl Client {
         {
             let map = obtain_map_cache::<T>();
             let mut guard = map.lock().unwrap();
-            let Some(actual_map) = guard.downcast_mut::<ObjectMap::<T>>() else { unreachable!() };
+            let Some(actual_map) = guard.downcast_mut::<ObjectMap<T>>() else {
+                unreachable!()
+            };
             if let Some(value) = actual_map.get(&id) {
                 return Ok(Arc::clone(value));
             }
@@ -129,7 +136,7 @@ impl Client {
         let value = Arc::new(value);
         let map = obtain_map_cache::<T>();
         let mut guard = map.lock().unwrap();
-        let Some(actual_map) = guard.downcast_mut::<ObjectMap::<T>>() else {
+        let Some(actual_map) = guard.downcast_mut::<ObjectMap<T>>() else {
             unreachable!()
         };
         actual_map.put(id, Arc::clone(&value));
@@ -163,6 +170,7 @@ impl Client {
         }
     }
 
+    #[allow(dead_code)]
     pub async fn register(email: &str, username: &str, password: &str) -> Result<()> {
         recv_raw(Self::post(
             "/register",
@@ -176,6 +184,7 @@ impl Client {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub async fn login(params: LoginParams<'_>) -> Result<()> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -194,6 +203,7 @@ impl Client {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub async fn get_me() -> Result<User> {
         Ok(recv_raw(Self::get("/me")).await?.json().await?)
     }

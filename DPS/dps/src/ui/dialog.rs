@@ -1,12 +1,83 @@
 crate::tl_file!("dialog");
 
-use super::{DRectButton, Scroll, Ui};
-use crate::{ext::RectExt, scene::show_message};
+use super::{theme, DRectButton, Scroll, Ui};
+use crate::scene::show_message;
 use anyhow::Error;
 use macroquad::prelude::*;
 
-const WIDTH_RADIO: f32 = 0.5;
-const HEIGHT_RATIO: f32 = 0.7;
+/// 弹窗皮肤：与 DPRecorder 的 `design/dialog.css` 对齐 —— 32% 黑遮罩、88% 不透明的
+/// 深底、1 px 描边、直角；标题居中不加粗，正文纯白，操作项是右对齐的纯文字按钮。
+///
+/// 常规提示框、评级框、标签框、下拉浮层都套这一套，改弹窗样式只改这里。
+pub mod window {
+    use super::*;
+    use std::borrow::Cow;
+
+    /// 遮罩透明度（DPR `.v-overlay__scrim` 的 32%）。
+    pub const MASK_ALPHA: f32 = 0.32;
+    /// 面板底色（DPR 弹窗卡片的 `#151517` 留 88%）。
+    pub const PANEL: Color = Color {
+        r: theme::BG_PAGE.r,
+        g: theme::BG_PAGE.g,
+        b: theme::BG_PAGE.b,
+        a: 0.88,
+    };
+    /// 标题字号：比正文大一档，不加粗。
+    pub const TITLE_SIZE: f32 = 0.62;
+    /// 正文字号。
+    pub const BODY_SIZE: f32 = 0.43;
+    /// 操作项字号。
+    pub const ACTION_SIZE: f32 = 0.45;
+    /// 操作项行高。
+    pub const ACTION_HEIGHT: f32 = 0.09;
+    /// 面板左右内边距。
+    pub const PAD: f32 = 0.05;
+
+    pub fn mask(ui: &mut Ui, alpha: f32) {
+        ui.fill_rect(ui.screen_rect(), Color::new(0., 0., 0., MASK_ALPHA * alpha));
+    }
+
+    pub fn panel(ui: &mut Ui, r: Rect, alpha: f32) {
+        ui.fill_rect(r, Color { a: PANEL.a * alpha, ..PANEL });
+        ui.outline(r, 0., theme::HAIRLINE, theme::with_alpha(theme::BORDER_2, alpha));
+    }
+
+    /// 居中标题，返回占用的矩形。
+    pub fn title(ui: &mut Ui, wr: Rect, text: impl AsRef<str>, alpha: f32) -> Rect {
+        ui.text(text.as_ref())
+            .pos(wr.center().x, wr.y + 0.05)
+            .anchor(0.5, 0.)
+            .size(TITLE_SIZE)
+            .max_width(wr.w - PAD * 2.)
+            .no_baseline()
+            .color(theme::with_alpha(theme::TEXT, alpha))
+            .draw()
+    }
+
+    /// 正文：纯白、自动换行，从当前坐标开始画。
+    pub fn body<'a>(ui: &mut Ui, text: impl Into<Cow<'a, str>>, width: f32, alpha: f32) -> Rect {
+        ui.text(text)
+            .pos(0., 0.)
+            .size(BODY_SIZE)
+            .max_width(width)
+            .multiline()
+            .color(theme::with_alpha(theme::TEXT, alpha))
+            .draw()
+    }
+
+    /// 右对齐的一排纯文字操作项，`items` 的顺序即从左到右。
+    pub fn actions<S: AsRef<str>>(ui: &mut Ui, wr: Rect, t: f32, alpha: f32, items: &mut [(&mut DRectButton, S)]) {
+        let y = wr.bottom() - 0.02 - ACTION_HEIGHT;
+        let mut x = wr.right() - PAD;
+        for (btn, label) in items.iter_mut().rev() {
+            let text = label.as_ref();
+            let w = ui.text(text).size(ACTION_SIZE).measure().w + 0.036;
+            let r = Rect::new(x - w, y, w, ACTION_HEIGHT);
+            btn.render_plain(ui, r, t, alpha, text, ACTION_SIZE);
+            x -= w;
+        }
+    }
+}
 
 #[must_use]
 pub struct Dialog {
@@ -144,57 +215,32 @@ impl Dialog {
     }
 
     pub fn render(&mut self, ui: &mut Ui, t: f32) {
-        ui.fill_rect(ui.screen_rect(), Color::new(0., 0., 0., 0.6));
-        let mut wr = Rect::new(0., 0., 2. * WIDTH_RADIO, ui.top * 2. * HEIGHT_RATIO);
-        wr.x = -wr.w / 2.;
-        wr.y = -wr.h / 2.;
+        window::mask(ui, 1.);
+        let wr = Ui::dialog_rect();
         self.window_rect = Some(ui.rect_to_global(wr));
-        ui.fill_path(&wr.rounded(0.02), ui.background());
+        window::panel(ui, wr, 1.);
 
-        let s = 0.02;
-        let pad = 0.02;
-        let bh = 0.09;
+        let pad = window::PAD;
+        let bh = window::ACTION_HEIGHT;
+        let (title, message) = (&self.title, &self.message);
         ui.scope(|ui| {
-            let s = 0.01;
-            let pad = 0.02;
-            let mut h = 0.;
-            macro_rules! dy {
-                ($val:expr) => {{
-                    let dy = $val;
-                    h += dy;
-                    ui.dy(dy);
-                }};
-            }
-            dy!(wr.y + s * 3.6);
-            let r = ui
-                .text(&self.title)
-                .pos(wr.x + pad * 2., 0.)
-                .anchor(0., 0.)
-                .size(0.9)
-                .max_width(wr.w - pad * 2.)
-                .no_baseline()
-                .draw();
-            dy!(r.h + s * 2.);
-            self.scroll.size((wr.w - pad * 2., wr.bottom() - h - bh - s * 2.));
+            let title = window::title(ui, wr, title, 1.);
+            let top = title.bottom() + 0.02;
             ui.dx(wr.x + pad);
+            ui.dy(top);
+            self.scroll.size((wr.w - pad * 2., wr.bottom() - top - bh - 0.04));
             self.scroll.render(ui, |ui| {
-                let r = ui
-                    .text(&self.message)
-                    .pos(pad, 0.)
-                    .size(0.43)
-                    .max_width(wr.w - pad * 3.)
-                    .multiline()
-                    .draw();
+                let r = window::body(ui, message, wr.w - pad * 2., 1.);
                 (r.w, r.h + 0.04)
             });
         });
         ui.scope(|ui| {
-            let bw = (wr.w - pad * (self.buttons.len() + 1) as f32) / self.buttons.len() as f32;
-            let mut r = Rect::new(wr.x + pad, wr.bottom() - s - bh, bw, bh);
-            for (text, btn) in self.buttons.iter().zip(self.rect_buttons.iter_mut()) {
-                btn.render_text(ui, r, t, 1., text, 0.5, true);
-                r.x += bw + pad;
-            }
+            let mut items: Vec<(&mut DRectButton, &str)> = self
+                .rect_buttons
+                .iter_mut()
+                .zip(self.buttons.iter().map(|it| it.as_str()))
+                .collect();
+            window::actions(ui, wr, t, 1., &mut items);
         });
     }
 }

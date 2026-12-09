@@ -1,6 +1,6 @@
 use super::{chart::ChartSettings, BpmList, CtrlObject, JudgeLine, Matrix, Object, Point, Resource, Vector};
 use crate::{
-    core::{Anim, HEIGHT_RATIO},
+    core::{Anim, HEIGHT_RATIO, NOTE_WIDTH_RATIO_BASE},
     ext::{parse_alpha, WHITE_TEXTURE},
     judge::JudgeStatus,
     parse::{RPE_HEIGHT, RPE_WIDTH},
@@ -485,6 +485,23 @@ fn rotary_local_point(note: &Note, res: &Resource, progress: f32) -> Option<Vec2
     Some(vec2(dx * cos - dy * sin, dx * sin + dy * cos))
 }
 
+/// 折线长条（`hold_path`）在 `progress`（0 = 头、1 = 尾）处的**谱面横坐标**。
+///
+/// 顶点是 `(进度, 谱面横坐标)`，按进度线性插值；`progress` 超出首尾时取端点。
+fn hold_path_x(path: &[Vec2], progress: f32) -> Option<f32> {
+    let first = path.first()?;
+    let mut x = first.y;
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if progress <= b.x {
+            let t = if b.x - a.x > 1e-6 { ((progress - a.x) / (b.x - a.x)).clamp(0., 1.) } else { 0. };
+            return Some(a.y + (b.y - a.y) * t);
+        }
+        x = b.y;
+    }
+    Some(x)
+}
+
 /// 滑动长条（`hold_path`）在判定线处的**局部横坐标偏移**（0 = 按键原来的位置）。
 ///
 /// 按住期间条身沿折线刚性下移，判定线切在折线的哪个进度上只看两头的高度：头在
@@ -496,21 +513,11 @@ fn slide_local_x(note: &Note, ctrl_obj: &CtrlObject, line_height: f64, path: &[V
         return None;
     };
     let span = end_height - note.height;
-    if span.abs() <= 1e-6 || path.is_empty() {
+    if span.abs() <= 1e-6 {
         return None;
     }
     let progress = ((line_height - note.height) / span).clamp(0., 1.) as f32;
-    // 折线的顶点是 (进度, 谱面横坐标)，按进度线性插值
-    let mut x = path[0].y;
-    for pair in path.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if progress <= b.x {
-            let t = if b.x - a.x > 1e-6 { ((progress - a.x) / (b.x - a.x)).clamp(0., 1.) } else { 0. };
-            x = a.y + (b.y - a.y) * t;
-            break;
-        }
-        x = b.y;
-    }
+    let x = hold_path_x(path, progress)?;
     // 粒子的模型不带按键自己的横向缩放（`now_transform(.., false, false)`），只有
     // `ctrl_obj.size` 这一层，所以局部偏移要按它折回去
     let size = ctrl_obj.size.now_opt().unwrap_or(1.0);
@@ -1182,11 +1189,16 @@ fn note_kind_tint(kind: &NoteKind) -> [f32; 3] {
 /// 顶点顺序是 左下 → 右下 → 右上 → 左上，对应 NoteBuffer::push 里的索引 [0,1,2, 0,2,3]。
 /// 它必须和音符共用同一套模型变换：调用点都写在音符的 with_model 作用域内，所以这里跟
 /// draw_tex_pts 一样用 res.world_to_screen 把局部坐标过一遍当前模型栈（音符的位置 / 旋转 /
-/// 判定线变换全都已经包含在里面了）。矩形中心取音符局部坐标 (0, y)。
+/// 判定线变换全都已经包含在里面了）。矩形中心取音符局部坐标 (x, y)：`y` 是长条下沿，`x`
+/// 是条身与判定线交点的局部横坐标（普通按键两项都是 0）。
+///
+/// `stretch` 是谱面写的横向拉伸倍率（见 [`Note::judge_stretch`]）：模型矩阵会把这个宽度也
+/// 乘一次 `scale_x`，而判定宽度只该按 `Ranges::half` 那样变宽（蓝键 / 长条只多出条身那一段、
+/// 黄红键整段跟着拉伸）⇒ 局部半宽先按拉伸补上、再除回 `scale_x`（见下面的注释）。
 ///
 /// order = -1 让它排在所有音符（0..=3）之前；判定线是立即绘制、不进缓冲区的，
 /// 因此图层顺序为「判定线 < 判定范围 < 音符」。
-fn draw_judge_range(res: &Resource, kind: &NoteKind, y: f32, alpha: f32) {
+fn draw_judge_range(res: &Resource, kind: &NoteKind, x: f32, y: f32, alpha: f32, stretch: f64, scale_x: f32) {
     // 屏幕尺寸（世界坐标单位）：相机 zoom = vec2(1., -config.aspect_ratio)（core/resource.rs:698），
     // 世界坐标要过 ±1/zoom 才进裁剪空间，所以可见横向恒为 ±1 ——宽度就是 2.0，与宽高比无关；
     // 纵向是 ±1/aspect_ratio，即高度 2/aspect_ratio。
@@ -1194,18 +1206,27 @@ fn draw_judge_range(res: &Resource, kind: &NoteKind, y: f32, alpha: f32) {
     // 所以宽度**不能**写成 2. * res.aspect_ratio，那会把可见宽度高估 aspect_ratio 倍。
     let screen_height = 2. / res.aspect_ratio;
     let screen_width = 2.;
-    let hw = if matches!(kind, NoteKind::Flick | NoteKind::Drag) {
+    let is_slide = matches!(kind, NoteKind::Flick | NoteKind::Drag);
+    let mut hw = if is_slide {
         // Flick / Drag 与 Tap / Hold 同一单位：半宽 = 配置值 × 屏幕高度 / 10。
         res.config.judge_range_width_flick * screen_height / 10.
     } else {
         res.config.judge_range_width * screen_height / 10.
     };
+    // 横向拉伸的按键：判定侧（judge.rs 的 `Ranges::half`）加的是同一段宽度 —— 蓝键 / 长条
+    // 只多出「条身变宽的那一段」（`NOTE_WIDTH_RATIO_BASE * (stretch - 1)`，与谱面 x 坐标同单位；
+    // `hw` 的数值也正好等于谱面 x 单位下的判定半宽），黄红键整段跟着拉伸。
+    // 模型矩阵还会把整个矩形乘一次 `scale_x`，所以先除回去。
+    if stretch > 1. {
+        let target = if is_slide { hw as f64 * stretch } else { hw as f64 + NOTE_WIDTH_RATIO_BASE * (stretch - 1.) };
+        hw = target as f32 / scale_x.max(1e-4);
+    }
     let hh = res.config.judge_range_length * screen_width / 2.;
     let p = [
-        Point::new(-hw, y - hh),
-        Point::new(hw, y - hh),
-        Point::new(hw, y + hh),
-        Point::new(-hw, y + hh),
+        Point::new(x - hw, y - hh),
+        Point::new(x + hw, y - hh),
+        Point::new(x + hw, y + hh),
+        Point::new(x - hw, y + hh),
     ];
     let p = p.map(|it| res.world_to_screen(it));
     let c = res.config.judge_range_color;
@@ -1545,6 +1566,50 @@ impl Note {
         }
     }
 
+    /// 谱面给这颗按键写的**横向拉伸倍率**（1 = 没有拉伸）。
+    ///
+    /// 只认固定不变的横向缩放：PEC 的 `& <size>` 就是它（解析时只写 `object.scale.0`，见
+    /// `parse/pec.rs`）。RPE 的 `size` 同时写 x / y（等比放大），`ctrl_obj.size`（全局按键
+    /// 大小）与皮肤贴图都不进 `object.scale`，所以它们不会改变判定宽度。
+    pub fn judge_stretch(&self) -> f64 {
+        // 带关键帧 / 后续段的横向缩放是做动画用的，不当作「拉伸参数」
+        if self.object.scale.0.keyframes.len() > 1 || self.object.scale.0.next.is_some() {
+            return 1.;
+        }
+        let x = self.object.scale.0.now_opt().unwrap_or(1.) as f64;
+        let y = self.object.scale.1.now_opt().unwrap_or(1.) as f64;
+        // 变窄（`& 0.5`）与等比放大都不放大判定：只取「x 比 1 大、且比 y 大」的那部分
+        if x > 1. && x > y {
+            x
+        } else {
+            1.
+        }
+    }
+
+    /// 长条条身与判定线的交点相对按键头的**谱面横坐标偏移**（普通长条恒为 0）。
+    ///
+    /// 弧线长条沿圆周扫、折线长条沿折线滑，按住期间条身会离开按键头；判定点要跟着条身走，
+    /// 否则跟着条身移动的手指会被误判断连。公式与渲染时贴持续粒子同源
+    /// （`rotary_local_point` / `slide_local_x`），判定点与粒子落在同一处。
+    pub fn judge_body_offset(&self, res: &Resource, ctrl_obj: &CtrlObject, line_height: f64) -> f32 {
+        let NoteKind::Hold { end_time, .. } = self.kind else {
+            return 0.;
+        };
+        if self.rotary_arc.is_some() {
+            // 判定线扫过的比例就是按住时长的比例（与绘制时同一个进度）
+            let span = (end_time.max(self.time) - self.time).max(1e-6);
+            let progress = ((res.time - self.time) / span).clamp(0., 1.) as f32;
+            return rotary_local_point(self, res, progress).map_or(0., |it| it.x);
+        }
+        if let Some(path) = &self.hold_path {
+            // `slide_local_x` 已经把偏移按 `ctrl_obj.size` 折成了局部值，乘回去才是谱面横坐标
+            if let Some(dx) = slide_local_x(self, ctrl_obj, line_height, path) {
+                return dx * ctrl_obj.size.now_opt().unwrap_or(1.0);
+            }
+        }
+        0.
+    }
+
     pub fn now_transform(&self, res: &Resource, ctrl_obj: &CtrlObject, base: f32, incline_sin: f32, can_scale_x: bool, can_scale_y: bool) -> Matrix {
         self.now_transform_shifted(res, ctrl_obj, base, 0., incline_sin, can_scale_x, can_scale_y)
     }
@@ -1640,7 +1705,7 @@ impl Note {
     /// 标中的按键才推，此时**不看** `block_area_force_position`。强制定位要铺一整层全屏噪域再由按键挖洞，
     /// 而纯配置模式把那一层关掉了、只把四边形本身当噪域画（见 `Chart::render_block_area`），两个开关叠在
     /// 一起就会让每个按键周围都糊上一块噪域。
-    fn force_position_drawn(&self, res: &Resource) -> bool {
+    pub(crate) fn force_position_drawn(&self, res: &Resource) -> bool {
         // 「定轨谱面」「旋转式谱面」「扫线式谱面」不画噪域，四边形也跟着不推
         //（`Chart::render_block_area` 会把已经攒下的清掉）。
         if res.config.fixed_lane_chart || res.config.rotary_chart || res.config.sweep_chart {
@@ -1765,18 +1830,27 @@ impl Note {
         // 跟着音符一起画的话 judgeRangeTime → judgeRangeFadeTime 的淡入根本看不到。
         // 所以这里画在下面所有提前返回之前（fake 音符本来就不判定，不给它画）。
         if !self.fake && !tint {
+            let stretch = self.judge_stretch();
+            let scale_x = self.body_scale(res, ctrl_obj, true, false).x;
             match self.kind {
                 NoteKind::Hold { .. } => {
                     if let Some(alpha) = self.judge_range_alpha(res, f64::NEG_INFINITY) {
                         let h = if self.time <= res.time { line_height } else { height };
                         let bottom = (h - line_height) as f32; //StartY
-                        res.with_model(self.now_transform(res, ctrl_obj, 0., 0., true, false), |res| draw_judge_range(res, &self.kind, bottom, alpha));
+                        // 弧线 / 折线长条的判定区跟着条身与判定线的交点走。折线条身在局部坐标里
+                        // 已经按「按键宽度」折回去过（`draw_slide_hold` 的 `sx`），弧线没有 ⇒
+                        // 只有折线这一支要再除一次模型 x 缩放。
+                        let offset = self.judge_body_offset(res, ctrl_obj, line_height);
+                        let x = if self.hold_path.is_some() { offset / scale_x.max(1e-4) } else { offset };
+                        res.with_model(self.now_transform(res, ctrl_obj, 0., 0., true, false), |res| {
+                            draw_judge_range(res, &self.kind, x, bottom, alpha, stretch, scale_x)
+                        });
                     }
                 }
                 _ => {
                     if let Some(alpha) = self.judge_range_alpha(res, 0.) {
                         res.with_model(self.now_transform(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
-                            draw_judge_range(res, &self.kind, 0., alpha)
+                            draw_judge_range(res, &self.kind, 0., 0., alpha, stretch, scale_x)
                         });
                     }
                 }
