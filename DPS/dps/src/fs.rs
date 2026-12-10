@@ -772,7 +772,9 @@ pub async fn fix_info(fs: &mut dyn FileSystem, info: &mut ChartInfo) -> Result<(
                     if info.name.trim().is_empty() {
                         info.name = meta.name;
                     }
-                    if info.difficulty.trim().is_empty() {
+                    // 难度文本还是模板占位值（没填过）时，用谱面自带的 META 换掉；
+                    // 只判空会把默认的 `UK  Lv.1` 当成已填写，游玩时难度就一直显示占位值。
+                    if info.difficulty.trim().is_empty() || is_placeholder_level(&info.difficulty) {
                         if info.lvl <= 0. {
                             infer_diff(info, &meta.difficulty);
                         }
@@ -844,6 +846,19 @@ fn yaml_scalar_text(value: &serde_yaml::Value) -> Option<String> {
     }
 }
 
+/// 模板里「还没填难度」的占位文本：`UK  Lv.1`（空格数、大小写不定），空串同样算没填。
+///
+/// `ChartInfo::default()` 的 `level` / `difficulty` 就是这个值；旧谱面的 `info.yml`
+/// 也常把 `level` 留成它，所以不能把它当成真难度文本。
+fn is_placeholder_level(text: &str) -> bool {
+    let compact = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    compact.is_empty() || compact == "uklv.1"
+}
+
 /// 读 `:info` / `info.yml`。
 ///
 /// 这两种文件的约定与其它来源不同：`difficulty` 是**定数**（`18.0` 这种数字），
@@ -867,7 +882,7 @@ fn info_from_yaml(bytes: &[u8]) -> Result<ChartInfo> {
                 serde_yaml::Value::String(rating),
             );
         }
-        if let Some(level) = level.filter(|it| !it.trim().is_empty()) {
+        if let Some(level) = level.filter(|it| !is_placeholder_level(it)) {
             map.insert(
                 serde_yaml::Value::String("difficulty".to_string()),
                 serde_yaml::Value::String(level),

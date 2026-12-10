@@ -197,8 +197,9 @@ public class MainActivity extends Activity {
 
         QuadNative.activityOnCreate(this);
 
-        // 冷启动就是这么进来的：用户从文件管理器点了 .pez / .zip，直接把那份文件喂给导入流程。
-        handleViewIntent(getIntent());
+        // 冷启动就是这么进来的：用户从文件管理器点了 .pez / .zip（经 ImportChart/Respack 转交），
+        // 直接把那份文件喂给导入流程。
+        handleImportIntent(getIntent());
     }
 
     /**
@@ -283,21 +284,25 @@ public class MainActivity extends Activity {
             // 这里什么都不做就等于让请求继续挂着，下次点导入再覆盖。
             return;
         }
-        copyAndImport(data.getData(), false);
+        copyAndImport(data.getData(), false, false);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleViewIntent(intent);
+        handleImportIntent(intent);
     }
 
-    /** 处理 ACTION_VIEW / ACTION_SEND 带进来的文件：复制到缓存后走「导入谱面」。 */
-    private void handleViewIntent(Intent intent) {
+    /**
+     * 处理带文件的 intent：两个「打开方式」入口（导入为谱面 / 导入为资源包）会在 extra 里写明
+     * 模式，这里按模式把文件复制进缓存再通知 Rust；没有模式的（旧入口 / 直接 VIEW）按导入谱面。
+     */
+    private void handleImportIntent(Intent intent) {
         if (intent == null) {
             return;
         }
+        boolean respack = ImportTarget.MODE_RESPAK.equals(intent.getStringExtra(ImportTarget.EXTRA_IMPORT_MODE));
         Uri uri = null;
         String action = intent.getAction();
         if (Intent.ACTION_VIEW.equals(action)) {
@@ -308,14 +313,14 @@ public class MainActivity extends Activity {
         if (uri == null) {
             return;
         }
-        copyAndImport(uri, true);
+        copyAndImport(uri, true, respack);
     }
 
     /**
      * 复制 Uri 到缓存再通知 Rust 侧，复制放在后台线程：谱面包动辄几十 MB，卡在 UI 线程会 ANR。
-     * `markImport` 先于 `setChosenFile`，Rust 侧看到路径时才已经有「导入谱面」的意图。
+     * 先 mark 再 setChosenFile：Rust 侧看到路径时就已经有「按哪种方式导入」的意图。
      */
-    private void copyAndImport(final Uri uri, final boolean markImport) {
+    private void copyAndImport(final Uri uri, final boolean markImport, final boolean respack) {
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -328,7 +333,11 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (markImport) {
-                            QuadNative.markImport();
+                            if (respack) {
+                                QuadNative.markImportRespack();
+                            } else {
+                                QuadNative.markImport();
+                            }
                         }
                         QuadNative.setChosenFile(path);
                     }

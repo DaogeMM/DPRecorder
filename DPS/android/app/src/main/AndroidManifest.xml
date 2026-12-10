@@ -24,26 +24,71 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 「用 DPSimulator 打开」.pez / .zip：content:// 的 Uri 往往不带扩展名，
-                 所以除了按扩展名的 pathPattern，还按 zip/octet-stream 两种 MIME 兜底。 -->
+        </activity>
+
+        <!-- 「用 DPSimulator 打开」/「分享到 DPSimulator」.pez / .zip 的入口放在两个转交活动上：
+             ImportChartActivity = 导入为谱面，ImportRespackActivity = 导入为资源包。
+             系统「打开方式」列表里就是两个带名字的选项。真正的复制 / 解压 / 写数据在
+             MainActivity 里做（两个活动只把文件与模式转交过去）。
+             content:// 的 Uri 往往不带扩展名，所以按扩展名的 pathPattern 与按 MIME 各写一条
+             filter，两条并列，命中任意一条即可。 -->
+        <activity
+            android:name=".ImportChartActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="导入为谱面"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" android:mimeType="application/zip" />
                 <data android:scheme="content" android:mimeType="application/octet-stream" />
+                <data android:scheme="file" android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" android:host="*" android:pathPattern=".*\\.pez" />
                 <data android:scheme="content" android:host="*" android:pathPattern=".*\\.zip" />
                 <data android:scheme="file" android:host="*" android:pathPattern=".*\\.pez" />
                 <data android:scheme="file" android:host="*" android:pathPattern=".*\\.zip" />
             </intent-filter>
-
-            <!-- 从别的应用「分享」过来同一个文件 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ImportRespackActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="导入为资源包"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="application/zip" />
+                <data android:scheme="file" android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:pathPattern=".*\\.zip" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
             </intent-filter>
         </activity>
     </application>

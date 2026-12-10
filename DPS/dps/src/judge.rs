@@ -1287,22 +1287,16 @@ impl Judge {
         // 官方一旦判定这根手指被噪域挡住，就一直挡到松手：中途滑出噪域也不会解除，
         // 光晕跟着手指走。所以挡住的触点是**持续**的，不能只看当前位置。
         chart.blocked_touches.clear();
-        // 「强制定位」：渲染侧铺的是合成出来的全屏噪域（谱面一条噪域都没有也照样生效），判定侧
-        // 原先只看谱面自带的 `block_areas`，于是那块噪域在游戏里只是画面 —— 手指能直接穿过去。
-        // 这里把它接进判定：落在洞外的手指算「被噪域挡住」，洞内（按键所在的位置）照常判定；
-        // 勾了「保留原噪域」时谱面自带的方块再叠一层。
-        let forced_holes = chart.force_position_holes(res, t);
-        let keep_chart_noise = match &forced_holes {
-            Some(_) => res.config.block_area_force_keep_noise,
-            None => true,
-        };
-        let chart_noise = keep_chart_noise && (!chart.block_areas.is_empty() || !chart.next_block_areas.is_empty());
-        if forced_holes.is_some() || chart_noise {
+        // 口径统一走 `Chart::touch_noise`：渲染没画的噪域不挡；画出来的合成噪域（强制定位的
+        // 整屏噪域、反向强制定位与纯配置的按键矩形）照样挡；「保留原噪域」与噪域总开关决定
+        // 原谱方块还算不算噪域。
+        let noise = chart.touch_noise(res, t);
+        if noise.chart_areas || noise.fullscreen || !noise.rects.is_empty() {
             let aspect = res.aspect_ratio;
             // 真实噪域的减算块在判定时按触摸内缩往外放宽（见 `block_touch_blocked`）；强制定位的
-            // 洞相当于「反过来的减算块」，这里同样放宽，免得洞边缘差一点点按不下去。
+            // 洞相当于「反过来的减算块」，这里同样放宽，免得洞边缘差一点点按不下去。`rects` 是
+            // 噪域本体时就是画出来的那块矩形，按原样判，不再内缩。
             let inset = touch_inset_world(aspect);
-            let holes = forced_holes.as_deref().unwrap_or(&[]);
             let areas = &chart.block_areas;
             let next = &chart.next_block_areas;
             let live: Vec<u64> = touches.iter().map(|touch| touch.id).collect();
@@ -1314,7 +1308,7 @@ impl Judge {
                 let p = Vector::new(touch.position.x, -touch.position.y);
                 // 已经被挡住的触点不再重复测试（它可能已经滑出噪域），仍然算挡着
                 let inside = !self.blocked_finger_ids.contains(&touch.id) && {
-                    let in_chart_noise = chart_noise
+                    let in_chart_noise = noise.chart_areas
                         && block_touch_blocked(
                             areas,
                             next,
@@ -1324,15 +1318,19 @@ impl Judge {
                             chart.next_single_inversion,
                             res.config.block_area_swap_activation,
                         );
-                    match &forced_holes {
-                        // 强制定位开着：洞内才是可以打击的地方，洞外全部吞掉
-                        Some(_) => {
-                            let in_hole = holes.iter().any(|h| {
-                                p.x >= h[0] - inset && p.x <= h[2] + inset && p.y >= h[1] - inset && p.y <= h[3] + inset
-                            });
-                            !in_hole || in_chart_noise
+                    let in_rect = noise.rects.iter().any(|r| {
+                        if noise.fullscreen {
+                            p.x >= r[0] - inset && p.x <= r[2] + inset && p.y >= r[1] - inset && p.y <= r[3] + inset
+                        } else {
+                            p.x >= r[0] && p.x <= r[2] && p.y >= r[1] && p.y <= r[3]
                         }
-                        None => in_chart_noise,
+                    });
+                    if noise.fullscreen {
+                        // 强制定位：洞内才是可以打击的地方，洞外全部吞掉
+                        !in_rect || in_chart_noise
+                    } else {
+                        // 反向强制定位 / 纯配置：矩形本身就是噪域
+                        in_rect || in_chart_noise
                     }
                 };
                 if finger_blocked(&mut self.blocked_finger_ids, touch.id, touch.phase, inside) {
