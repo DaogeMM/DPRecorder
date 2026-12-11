@@ -15,6 +15,13 @@ members = [
 	"DPR/src-tauri",
 	"DPR/pez-icon",
 ]
+# DPS/vendor 下是三个 fork 的源码，只作为路径依赖被 [patch] 引入，不是工作区成员。
+# 不 exclude 的话 cargo 会把它们当成待构建的包，和各自的依赖要求对不上。
+exclude = [
+	"DPS/vendor/prpr-macroquad",
+	"DPS/vendor/prpr-miniquad",
+	"DPS/vendor/sasa",
+]
 
 # 各 member 的公共元数据在这里统一下发，member 里写 `license.workspace = true`
 # 这种写法继承。license 统一 GPL-3.0-only（与仓库根的 `LICENSE` 全文一致）；
@@ -70,3 +77,17 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.dps-main]
 opt-level = 2
+
+# macroquad / miniquad / sasa 三个 fork 已经从上游 github.com/2278535805 拿不到了
+# （账号与仓库都 404），直接把 git 依赖写在新 clone 里会拉不动。源码放在 DPS/vendor
+# （来源与 commit 见 DPS/vendor/README.md），这里按原 git 源打 patch：各 member 的
+# Cargo.toml 不用改，`cargo` 会把它们解析成路径依赖；升级这两个库就替换 vendor 目录。
+# 注意：patch 只对「直接写 git = …」的依赖生效，`Cargo.lock` 里对应条目会变成 path 源。
+[patch."https://github.com/2278535805/prpr-macroquad"]
+macroquad = { path = "DPS/vendor/prpr-macroquad" }
+
+[patch."https://github.com/2278535805/prpr-miniquad"]
+miniquad = { path = "DPS/vendor/prpr-miniquad" }
+
+[patch."https://github.com/2278535805/sasa"]
+sasa = { path = "DPS/vendor/sasa" }

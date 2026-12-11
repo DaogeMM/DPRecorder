@@ -27,7 +27,8 @@ pub type UpdateFn = Box<dyn FnMut(f64, &mut Resource, &mut Judge)>;
 pub struct BasicPlayer {
     pub avatar: Option<SafeTexture>,
     pub id: i32,
-    pub rks: f32,
+    /// 结算界面画在名字下面的 RKS；`None` = 不显示这一行。
+    pub rks: Option<f32>,
 }
 
 pub struct LoadingScene {

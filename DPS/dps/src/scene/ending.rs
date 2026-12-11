@@ -498,7 +498,8 @@ impl Scene for EndingScene {
                     format!("{rks:.2}")
                 }
             } else {
-                "16.00".to_string()
+                // 没给 RKS（DPR 那边界面上留空）就画空串，不再拿一个编出来的数顶上
+                String::new()
             }
             ,
             sub.center().x,

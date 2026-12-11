@@ -265,6 +265,11 @@ impl DRectButton {
         self.inner.rect = Rect::default();
     }
 
+    /// 上一帧画出来的可点区域（`render_*` 时更新，`invalidate` 之后是空矩形）。
+    pub fn rect(&self) -> Rect {
+        self.inner.rect
+    }
+
     pub fn render_shadow<T: IntoShading>(&mut self, ui: &mut Ui, r: Rect, t: f32, alpha: f32, shading: impl FnOnce(Rect) -> T) -> (Rect, Path) {
         let (r, path) = self.build(ui, t, r);
         let p = self.progress(t);

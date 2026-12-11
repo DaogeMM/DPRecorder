@@ -3,7 +3,7 @@ use crate::{
     core::{Matrix, Point, Vector},
     ui::Ui,
 };
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use image::DynamicImage;
 use lyon::{
     math::Box2D,
@@ -802,6 +802,35 @@ pub fn blur_image(image: DynamicImage, blur: f32) -> Result<SafeTexture> {
 
 }
 
+
+/// 玩家头像的最大边长。
+///
+/// `Texture2D` 的边长是 u16，尺寸碰上限的图还会超过 GL 的纹理上限；而结算界面里头像只占
+/// 半个屏幕的零头，缩小了画反而更省显存。
+const AVATAR_MAX_SIDE: u32 = 2048;
+
+/// 读文件里的一张玩家头像（PNG / JPG / WebP / BMP / GIF 等常见格式都认）。
+///
+/// 不能用 `Texture2D::from_file_with_format`：它在解码失败时直接 `panic!`，而 macroquad
+/// 自带的那份 `image` 只开了 png / tga —— 选一张 JPG 头像就会把整个进程崩掉。这里用引擎
+/// 自己的 `image`（默认 feature 全开）解码，解不开就返回错误，由调用方决定怎么报。
+pub fn load_avatar(path: impl AsRef<std::path::Path>) -> Result<SafeTexture> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("读不到头像文件：{}", path.display()))?;
+    decode_avatar(&bytes).with_context(|| format!("头像解码失败：{}", path.display()))
+}
+
+/// 图片字节 → 头像纹理：`load_avatar` 的最后一步，已经拿到字节时直接用它。
+pub fn decode_avatar(bytes: &[u8]) -> Result<SafeTexture> {
+    let image = image::load_from_memory(bytes).context("不是能解码的图片")?;
+    let image = if image.width() > AVATAR_MAX_SIDE || image.height() > AVATAR_MAX_SIDE {
+        image.resize(AVATAR_MAX_SIDE, AVATAR_MAX_SIDE, image::imageops::FilterType::Lanczos3)
+    } else {
+        image
+    };
+    Ok(image.into())
+}
 
 mod shader {
     pub const VERTEX: &str = r#"#version 100

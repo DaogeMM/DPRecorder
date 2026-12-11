@@ -63,7 +63,7 @@ impl Default for RenderConfig {
             stutter_speed_freeze: 0.8,
             reverse: false,
             player_name: "DaogeMM".to_string(),
-            player_rks: 17.0,
+            player_rks: Some(17.0),
             sample_count: 8,
             res_pack_path: None,
             speed: 1.0,

@@ -2495,7 +2495,7 @@ impl Scene for GameScene {
                             &self.res.config,
                             self.res.res_pack.endings.clone(),
                             self.upload_fn.as_ref().map(Arc::clone),
-                            self.player.as_ref().map(|it| it.rks),
+                            self.player.as_ref().and_then(|it| it.rks),
                             record_data,
                             record,
                         )?))),

@@ -241,7 +241,7 @@ pub fn generate_filename(info: &ChartInfo, config: &RenderConfig, source: Option
             "particle_square" => config.particle_square.to_string(),
             "player_avatar" => config.player_avatar.clone().unwrap_or_default(),
             "player_name" => config.player_name.clone(),
-            "player_rks" => config.player_rks.to_string(),
+            "player_rks" => config.player_rks.map(|it| it.to_string()).unwrap_or_default(),
             "sample_count" => config.sample_count.to_string(),
             "fxaa" => config.fxaa.to_string(),
             "res_pack_path" => config.res_pack_path.clone().unwrap_or_default(),

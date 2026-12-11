@@ -96,6 +96,9 @@ pub struct LocalChart {
     #[serde(flatten)]
     pub info: BriefChartInfo,
     pub local_path: String,
+    /// 加入本地谱面库的时间，导入 / 下载时记下；老数据没有这一项，列表排序时退回文件时间。
+    #[serde(default)]
+    pub added: Option<DateTime<Utc>>,
     pub record: Option<SimpleRecord>,
     #[serde(default)]
     pub mods: Mods,
@@ -126,32 +129,30 @@ pub struct Data {
 
 impl Data {
     pub async fn init(&mut self) -> Result<()> {
-        let charts = dir::charts()?;
-        self.charts.retain(|it| Path::new(&format!("{}/{}", charts, it.local_path)).exists());
+        // 集合式谱面一档难度一条记录，记录名带 `#<难度>`，磁盘上仍是同一个文件夹
+        self.charts.retain(|it| dir::chart_path(&it.local_path).is_ok_and(|path| Path::new(&path).exists()));
         let occurred: HashSet<_> = self.charts.iter().map(|it| it.local_path.clone()).collect();
+        // 已经记在册的谱面文件夹不用再扫一遍：一个文件夹里的各档难度开头就都扫出来了
+        let known: HashSet<_> = self.charts.iter().map(|it| dir::chart_folder(&it.local_path).to_owned()).collect();
         for entry in std::fs::read_dir(dir::custom_charts()?)? {
             let entry = entry?;
             let filename = entry.file_name();
-            let filename = filename.to_str().unwrap();
-            let filename = format!("custom/{filename}");
-            if occurred.contains(&filename) {
+            let filename = filename.to_string_lossy().into_owned();
+            // 导入时的暂存目录（`.import-*`）不是谱面
+            if filename.starts_with('.') {
                 continue;
             }
-            let path = entry.path();
-            let Ok(mut fs) = dps::fs::fs_from_file(&path) else {
+            let local = format!("custom/{filename}");
+            if known.contains(&local) {
                 continue;
-            };
-            let result = dps::fs::load_info(fs.deref_mut()).await;
-            if let Ok(info) = result {
-                self.charts.push(LocalChart {
-                    info: BriefChartInfo { id: None, ..info.into() },
-                    local_path: filename,
-                    record: None,
-                    mods: Mods::default(),
-                    mods_customized: false,
-                    speed: None,
-                    played_unlock: false,
-                });
+            }
+            // 每档难度一条记录；手抄进来的集合式谱面在这里顺手补齐 `info_<难度>.yml`
+            let entries = crate::import::local_chart_entries(&local, None).await.unwrap_or_default();
+            for chart in entries {
+                if occurred.contains(&chart.local_path) {
+                    continue;
+                }
+                self.charts.push(chart);
             }
         }
         for entry in std::fs::read_dir(dir::downloaded_charts()?)? {
@@ -172,6 +173,7 @@ impl Data {
                 self.charts.push(LocalChart {
                     info: BriefChartInfo { id: Some(id), ..info.into() },
                     local_path: filename,
+                    added: None,
                     record: None,
                     mods: Mods::default(),
                     mods_customized: false,

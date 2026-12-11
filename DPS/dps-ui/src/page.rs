@@ -31,6 +31,7 @@ use crate::{
     scene::{fs_from_path, ChartOrder},
 };
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use dps::{
     core::Resource,
     ext::{semi_black, semi_white, SafeTexture, ScaleType, BLACK_TEXTURE},
@@ -52,7 +53,9 @@ use std::{
 use tracing::warn;
 
 pub fn thumbnail_path(path: &str) -> Result<PathBuf> {
-    Ok(format!("{}/{}", dir::cache_image_local()?, path.replace('/', "_")).into())
+    // 同一文件夹里的各档难度共用一张封面，缓存名去掉 `#<难度>` 后缀，免得各存一份
+    let folder = dps::fs::split_local_path(path).0;
+    Ok(format!("{}/{}", dir::cache_image_local()?, folder.replace('/', "_")).into())
 }
 
 pub fn illustration_task(notify: Arc<Notify>, path: String, full: bool) -> Task<Result<(DynamicImage, Option<DynamicImage>)>> {
@@ -90,6 +93,16 @@ pub fn local_illustration(path: String, def: SafeTexture, full: bool) -> Illustr
     }
 }
 
+/// 谱面加入本地库的时间，给列表排序用：优先用 `LocalChart::added`（导入 / 下载时记下的），
+/// 老数据没有这一项，退回谱面文件的时间 —— 复制进 `charts/` 时目录的创建时间就是它，
+/// 拿不到再退到修改时间。都没有就排在最前（正序）/ 最后（倒序）。
+fn local_chart_added(local_path: &str) -> Option<DateTime<Utc>> {
+    let path = dir::chart_path(local_path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let time = meta.created().or_else(|_| meta.modified()).ok()?;
+    Some(time.into())
+}
+
 pub fn load_local(order: &(ChartOrder, bool)) -> Vec<ChartItem> {
     let tex = BLACK_TEXTURE.clone();
     let mut res: Vec<_> = get_data()
@@ -98,6 +111,7 @@ pub fn load_local(order: &(ChartOrder, bool)) -> Vec<ChartItem> {
         .map(|it| ChartItem {
             info: it.info.clone(),
             local_path: Some(it.local_path.clone()),
+            added: it.added.or_else(|| local_chart_added(&it.local_path)),
             illu: {
                 let notify = Arc::new(Notify::new());
                 Illustration {
@@ -211,6 +225,8 @@ pub struct ChartItem {
     pub info: BriefChartInfo,
     pub local_path: Option<String>,
     pub illu: Illustration,
+    /// 加入本地库的时间，本地列表按它排序；在线谱面没有这个值。
+    pub added: Option<DateTime<Utc>>,
 }
 
 // srange name, isn't it?

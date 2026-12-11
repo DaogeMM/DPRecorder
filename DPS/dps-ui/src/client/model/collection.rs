@@ -111,12 +111,11 @@ impl ChartRef {
     }
 
     pub fn exists(&self) -> bool {
-        std::fs::exists(format!("{}/{}", dir::charts().unwrap(), self.path)).unwrap()
+        dir::chart_path(&self.path).is_ok_and(|path| std::fs::exists(path).unwrap_or(false))
     }
 
     pub fn find_local_path<'a>(&'a self) -> Result<Option<Cow<'a, str>>> {
-        let charts = dir::charts()?;
-        if std::fs::exists(format!("{charts}/{}", self.path))? {
+        if self.exists() {
             return Ok(Some(Cow::Borrowed(&self.path)));
         }
         let Some(id) = self.id() else {
@@ -252,12 +251,12 @@ impl LocalCollection {
     #[must_use]
     pub fn update(mut self, _uuid: Uuid, charts: &[ChartRef], add: bool) -> CollectionUpdate {
         if self.id.is_some() && charts.iter().any(|it| !it.is_online()) {
-            let dir = dir::charts().unwrap();
             let charts: Vec<_> = charts
                 .iter()
                 .filter(|it| !it.is_online())
                 .filter_map(|it| {
-                    let path = format!("{dir}/{}/info.yml", it.path);
+                    let path = dir::chart_path(&it.path).ok()?;
+                    let path = format!("{path}/{}", dir::chart_info_file(&it.path));
                     let info = std::fs::read_to_string(path).ok()?;
                     serde_yaml::from_str::<ChartInfo>(&info).ok().map(|info| info.name)
                 })

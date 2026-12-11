@@ -1,4 +1,4 @@
-use super::{import_chart, L10N_LOCAL};
+use super::L10N_LOCAL;
 use crate::{
     charts_view::NEED_UPDATE,
     data::LocalChart,
@@ -13,7 +13,7 @@ use macroquad::prelude::*;
 use dps::{
     core::ResPackInfo,
     ext::{blur_image, unzip_into, RectExt, SafeTexture, ScaleType},
-    scene::{return_file, show_error, show_message, take_file, NextScene, Scene},
+    scene::{return_file, return_files, show_error, show_message, take_file, take_files, NextScene, Scene},
     task::Task,
     time::TimeManager,
     ui::{button_hit, icon, theme, RectButton, Ui, UI_AUDIO},
@@ -49,7 +49,7 @@ pub struct MainScene {
 
     pages: Vec<Box<dyn Page>>,
 
-    import_task: Option<Task<Result<LocalChart>>>,
+    import_task: Option<Task<Result<Vec<LocalChart>>>>,
 
     mp_btn: RectButton,
     mp_icon: SafeTexture,
@@ -325,9 +325,10 @@ impl Scene for MainScene {
                     Err(err) => {
                         show_error(err.context(itl!("import-failed")));
                     }
-                    Ok(chart) => {
+                    Ok(charts) => {
                         show_message(itl!("import-success")).ok();
-                        get_data_mut().charts.push(chart);
+                        let data = get_data_mut();
+                        data.charts.extend(charts);
                         save_data()?;
                         self.state.reload_local_charts();
                         NEED_UPDATE.store(true, Ordering::Relaxed);
@@ -336,10 +337,20 @@ impl Scene for MainScene {
                 self.import_task = None;
             }
         }
+        if let Some((id, files)) = take_files() {
+            match id.as_str() {
+                "_import_files" | "_import_folder" => {
+                    self.import_task = Some(Task::new(crate::import::import_paths(files)));
+                }
+                _ => return_files(id, files),
+            }
+        }
         if let Some((id, file)) = take_file() {
             match id.as_str() {
-                "_import" => {
-                    self.import_task = Some(Task::new(import_chart(file)));
+                // 桌面端多选 / 选目录从 `take_files` 拿；安卓与 iOS 的系统选择器只能选一个文件，
+                // 那边退化成 `request_file`，结果仍从这里进来。
+                "_import" | "_import_files" | "_import_folder" => {
+                    self.import_task = Some(Task::new(crate::import::import_paths(vec![file])));
                 }
                 "_import_respack" => {
                     let item: Result<ResPackItem> = (|| {

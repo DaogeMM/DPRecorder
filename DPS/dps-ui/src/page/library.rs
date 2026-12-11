@@ -1,6 +1,6 @@
 dps::tl_file!("library");
 
-use super::{Page, SharedState};
+use super::{ChartItem, Page, SharedState};
 use crate::{
     charts_view::{ChartDisplayItem, ChartsView, NEED_UPDATE},
     client::{Chart, Client},
@@ -15,7 +15,7 @@ use anyhow::{anyhow, Result};
 use macroquad::prelude::*;
 use dps::{
     ext::{JoinToString, RectExt, SafeTexture, ScaleType},
-    scene::{request_file, request_input, return_input, show_error, show_message, take_input, NextScene},
+    scene::{request_files, request_folder, request_input, return_input, show_error, show_message, take_input, NextScene},
     task::Task,
     ui::{button_hit, theme, DRectButton, RectButton, Ui},
 };
@@ -28,6 +28,30 @@ use std::{
 use tap::Tap;
 
 const PAGE_NUM: u64 = 28;
+
+/// 本地列表的排序键。在线列表的 `ChartOrder` 走服务器，这里只排本地谱面。
+#[derive(Clone, Copy)]
+enum LocalSortKey {
+    /// 曲名
+    Name,
+    /// 难度（按谱面里写的定数）
+    Level,
+    /// 加入本地谱面库的时间
+    Added,
+}
+
+/// 排序字段（第一个按钮）与正序 / 倒序（第二个按钮）分开：字段按钮点开三选一，
+/// 顺序按钮直接在第一项与第二项之间切换。
+const LOCAL_SORT_NUM: usize = 3;
+/// 三个排序字段。
+const LOCAL_SORT_KEYS: [&str; LOCAL_SORT_NUM] = ["sort-field-name", "sort-field-level", "sort-field-added"];
+/// 与 `LOCAL_SORT_KEYS` 一一对应。
+static LOCAL_SORTS: [LocalSortKey; LOCAL_SORT_NUM] = [LocalSortKey::Name, LocalSortKey::Level, LocalSortKey::Added];
+/// 顺序按钮上的文字，索引与 `local_sort_rev` 一致。
+const LOCAL_SORT_ORDER_KEYS: [&str; 2] = ["sort-order-asc", "sort-order-desc"];
+/// 默认按加入时间倒序：新导入的谱面排在最前，和以前的列表顺序一致。
+const LOCAL_SORT_DEFAULT: usize = 2;
+const LOCAL_SORT_REV_DEFAULT: bool = true;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChartListType {
@@ -61,6 +85,34 @@ pub struct LibraryPage {
     icons: Arc<Icons>,
 
     import_btn: DRectButton,
+    /// 导入按钮点开的二选一菜单：导入文件（可多选）/ 导入文件夹。
+    import_menu: Popup,
+    need_show_import_menu: bool,
+
+    sort_field_btn: DRectButton,
+    sort_order_btn: DRectButton,
+    sort_menu: Popup,
+    need_show_sort_menu: bool,
+    local_sort: usize,
+    local_sort_rev: bool,
+    /// 排序字段 / 顺序 / 导入按钮压在列表上，记下上一帧的位置，触摸先过它们，
+    /// 免得被下面的谱面卡片吃掉（返回给 `render` 的 rect 还是局部坐标，这里存全局的）。
+    sort_field_btn_rect: Rect,
+    sort_order_btn_rect: Rect,
+    import_btn_rect: Rect,
+
+    /// 长按本地谱面进多选后，左下角的操作栏：取消 / 全选 / 反选 / 删除。
+    sel_cancel_btn: DRectButton,
+    sel_all_btn: DRectButton,
+    sel_invert_btn: DRectButton,
+    sel_delete_btn: DRectButton,
+    /// 操作栏压在列表下沿，触摸不交给列表。
+    sel_bar_rect: Rect,
+
+    /// 本地列表的搜索按钮（左下角），点开输入框按曲名 / 曲师 / 难度过滤。
+    local_search_btn: DRectButton,
+    /// 搜索按钮同样压在列表上，触摸不交给列表。
+    local_search_btn_rect: Rect,
 
     search_btn: DRectButton,
     search_str: String,
@@ -103,6 +155,35 @@ impl LibraryPage {
             icons,
 
             import_btn: DRectButton::new(),
+            import_menu: Popup::new()
+                .with_options(vec![tl!("import-file").into_owned(), tl!("import-folder").into_owned()])
+                .with_size(0.3)
+                .with_height(0.05)
+                .with_left(0.012),
+            need_show_import_menu: false,
+
+            sort_field_btn: DRectButton::new(),
+            sort_order_btn: DRectButton::new(),
+            sort_menu: Popup::new()
+                .with_options(LOCAL_SORT_KEYS.iter().map(|key| tl!(*key).into_owned()).collect())
+                .with_size(0.3)
+                .with_height(0.05)
+                .with_left(0.012),
+            need_show_sort_menu: false,
+            local_sort: LOCAL_SORT_DEFAULT,
+            local_sort_rev: LOCAL_SORT_REV_DEFAULT,
+            sort_field_btn_rect: Rect::default(),
+            sort_order_btn_rect: Rect::default(),
+            import_btn_rect: Rect::default(),
+
+            sel_cancel_btn: DRectButton::new(),
+            sel_all_btn: DRectButton::new(),
+            sel_invert_btn: DRectButton::new(),
+            sel_delete_btn: DRectButton::new(),
+            sel_bar_rect: Rect::default(),
+
+            local_search_btn: DRectButton::new(),
+            local_search_btn_rect: Rect::default(),
 
             search_btn: DRectButton::new(),
             search_str: String::new(),
@@ -233,6 +314,8 @@ impl LibraryPage {
     fn switch_to_type(&mut self, s: &mut SharedState, ty: ChartListType) {
         if self.chosen != ty {
             self.chosen = ty;
+            // 多选只在本地列表里存在，切到在线页要把选中项清掉。
+            self.charts_view.set_select_enabled(ty == ChartListType::Local);
             self.charts_view.reset_scroll();
             if ty == ChartListType::Local {
                 self.sync_local(s);
@@ -243,11 +326,46 @@ impl LibraryPage {
         }
     }
 
+    /// 删除多选里的谱面档；单个文件删不掉报错但其余照删，之后刷新本地列表。
+    fn delete_selected(&mut self, s: &mut SharedState) {
+        if let Err(err) = self.charts_view.delete_selected() {
+            show_error(err);
+        }
+        s.reload_local_charts();
+        self.sync_local(s);
+    }
+
+    /// 按当前的排序字段与顺序重排本地列表。排的是列表项的引用，`SharedState` 里的那份顺序不动。
+    fn sort_local(&self, charts: &mut [&ChartItem]) {
+        let key = LOCAL_SORTS[self.local_sort];
+        match key {
+            LocalSortKey::Name => charts.sort_by(|x, y| x.info.name.cmp(&y.info.name)),
+            // 定数相同时保持原来的顺序（稳定排序）
+            LocalSortKey::Level => charts.sort_by(|x, y| x.info.lvl.total_cmp(&y.info.lvl)),
+            LocalSortKey::Added => charts.sort_by(|x, y| x.added.cmp(&y.added)),
+        }
+        if self.local_sort_rev {
+            charts.reverse();
+        }
+    }
+
     fn sync_local(&mut self, s: &SharedState) {
         if self.chosen == ChartListType::Local {
             self.charts_view.can_refresh = false;
-            self.charts_view
-                .set(s.t, s.charts_local.iter().map(|it| ChartDisplayItem::new(it.clone(), None)).collect());
+            self.charts_view.set_select_enabled(true);
+            let query = self.search_str.to_lowercase();
+            let mut charts: Vec<&ChartItem> = s
+                .charts_local
+                .iter()
+                .filter(|it| {
+                    query.is_empty()
+                        || [it.info.name.as_str(), it.info.composer.as_str(), it.info.difficulty.as_str()]
+                            .iter()
+                            .any(|key| key.to_lowercase().contains(&query))
+                })
+                .collect();
+            self.sort_local(&mut charts);
+            self.charts_view.set(s.t, charts.into_iter().map(|it| ChartDisplayItem::new((*it).clone(), None)).collect());
         }
     }
 }
@@ -255,6 +373,15 @@ impl LibraryPage {
 impl Page for LibraryPage {
     fn label(&self) -> Cow<'static, str> {
         "LIBRARY".into()
+    }
+
+    /// 多选时退一步先退出多选，不离开谱面列表。
+    fn on_back_pressed(&mut self, _s: &mut SharedState) -> bool {
+        if self.charts_view.selecting() {
+            self.charts_view.exit_select();
+            return true;
+        }
+        false
     }
 
     fn on_result(&mut self, res: Box<dyn Any>, s: &mut SharedState) -> Result<()> {
@@ -272,6 +399,14 @@ impl Page for LibraryPage {
         let t = s.t;
         if self.order_menu.showing() {
             self.order_menu.touch(touch, t);
+            return Ok(true);
+        }
+        if self.sort_menu.showing() {
+            self.sort_menu.touch(touch, t);
+            return Ok(true);
+        }
+        if self.import_menu.showing() {
+            self.import_menu.touch(touch, t);
             return Ok(true);
         }
         if self.tags.touch(touch, t) {
@@ -321,14 +456,65 @@ impl Page for LibraryPage {
                 return Ok(true);
             }
         }
-        if self.charts_view.touch(touch, t, s.rt)? {
+        // 左下角搜索与右下角排序 / 导入按钮压着列表，落在它们上面的触摸不交给列表，
+        // 否则会同时把下面的谱面卡片按下去。多选时换成长按后的操作栏。
+        let over_local_btns = if self.chosen != ChartListType::Local {
+            false
+        } else if self.charts_view.selecting() {
+            self.sel_bar_rect.contains(touch.position)
+        } else {
+            [
+                self.local_search_btn_rect,
+                self.sort_field_btn_rect,
+                self.sort_order_btn_rect,
+                self.import_btn_rect,
+            ]
+            .iter()
+            .any(|it| it.contains(touch.position))
+        };
+        if !over_local_btns && self.charts_view.touch(touch, t, s.rt)? {
             return Ok(true);
         }
         match self.chosen {
             ChartListType::Local => {
-                if self.import_btn.touch(touch, t) {
-                    request_file("_import");
-                    return Ok(true);
+                // 多选时左下角操作栏顶替排序 / 导入按钮。
+                if self.charts_view.selecting() {
+                    if self.sel_cancel_btn.touch(touch, t) {
+                        self.charts_view.exit_select();
+                        return Ok(true);
+                    }
+                    if self.sel_all_btn.touch(touch, t) {
+                        self.charts_view.select_all();
+                        return Ok(true);
+                    }
+                    if self.sel_invert_btn.touch(touch, t) {
+                        self.charts_view.invert_select();
+                        return Ok(true);
+                    }
+                    if self.sel_delete_btn.touch(touch, t) {
+                        button_hit();
+                        self.delete_selected(s);
+                        return Ok(true);
+                    }
+                } else {
+                    if self.local_search_btn.touch(touch, t) {
+                        request_input("search", &self.search_str, tl!("search"));
+                        return Ok(true);
+                    }
+                    if self.sort_field_btn.touch(touch, t) {
+                        self.need_show_sort_menu = true;
+                        return Ok(true);
+                    }
+                    if self.sort_order_btn.touch(touch, t) {
+                        button_hit();
+                        self.local_sort_rev = !self.local_sort_rev;
+                        self.sync_local(s);
+                        return Ok(true);
+                    }
+                    if self.import_btn.touch(touch, t) {
+                        self.need_show_import_menu = true;
+                        return Ok(true);
+                    }
                 }
             }
             ChartListType::Ranked | ChartListType::Special | ChartListType::Unstable => {
@@ -396,6 +582,20 @@ impl Page for LibraryPage {
             }
         }
         self.order_menu.update(t);
+        self.sort_menu.update(t);
+        if self.sort_menu.changed() {
+            self.local_sort = self.sort_menu.selected();
+            self.sync_local(s);
+        }
+        self.import_menu.update(t);
+        self.import_menu.update(t);
+        if self.import_menu.changed() {
+            if self.import_menu.selected() == 0 {
+                request_files("_import_files");
+            } else {
+                request_folder("_import_folder");
+            }
+        }
         for chart in &mut s.charts_local {
             chart.illu.settle(t);
         }
@@ -411,6 +611,10 @@ impl Page for LibraryPage {
                 self.search_str = text;
                 self.current_page = 0;
                 self.load_online();
+                // 本地页的过滤在 sync_local 里做，输入完要重排一次列表。
+                if self.chosen == ChartListType::Local {
+                    self.sync_local(s);
+                }
             } else {
                 return_input(id, text);
             }
@@ -489,11 +693,72 @@ impl Page for LibraryPage {
         });
         if matches!(self.chosen, ChartListType::Local) {
             s.render_fader(ui, |ui, c| {
-                // 右下角悬浮的导入按钮，比原来的顶部横条小一半。
+                // 底部一排按钮：左边是搜索，右边依次是排序字段、正序 / 倒序、导入，
+                // 四个按钮同宽同高，都压在列表面板上。
                 let w = 0.12;
                 let h = 0.05;
-                let r = Rect::new(r.right() - w - 0.03, r.bottom() - h - 0.03, w, h);
-                self.import_btn.render_text(ui, r, t, c.a, tl!("import"), 0.3, false);
+                let gap = 0.02;
+                let y = r.bottom() - h - 0.03;
+                // 多选时长按后的操作栏顶替这一排，排在左下角。
+                if self.charts_view.selecting() {
+                    let x = r.x + 0.03;
+                    self.sel_bar_rect = ui.rect_to_global(Rect::new(x, y, (w + gap) * 4. - gap, h));
+                    self.sel_cancel_btn.render_text(ui, Rect::new(x, y, w, h), t, c.a, tl!("select-cancel"), 0.3, false);
+                    self.sel_all_btn.render_text(ui, Rect::new(x + w + gap, y, w, h), t, c.a, tl!("select-all"), 0.3, false);
+                    self.sel_invert_btn.render_text(ui, Rect::new(x + (w + gap) * 2., y, w, h), t, c.a, tl!("select-invert"), 0.3, false);
+                    self.sel_delete_btn.render_text(ui, Rect::new(x + (w + gap) * 3., y, w, h), t, c.a, tl!("select-delete"), 0.3, false);
+                    return;
+                }
+                // 左下角搜索按钮：按下打开输入框，有过滤词时按钮上换成截断的过滤词。
+                let mut search_label = self.search_str.clone();
+                if search_label.chars().count() > 6 {
+                    search_label = search_label.chars().take(6).collect::<String>() + "…";
+                }
+                let search_label = if search_label.is_empty() { tl!("search").into_owned() } else { search_label };
+                let (sr, _) = self
+                    .local_search_btn
+                    .render_text(ui, Rect::new(r.x + 0.03, y, w, h), t, c.a, search_label, 0.3, false);
+                self.local_search_btn_rect = ui.rect_to_global(sr);
+                // 排序字段按钮：点开是三选一。
+                let (fr, _) = self.sort_field_btn.render_text(
+                    ui,
+                    Rect::new(r.right() - (w + gap) * 3. - 0.03, y, w, h),
+                    t,
+                    c.a,
+                    tl!(LOCAL_SORT_KEYS[self.local_sort]),
+                    0.3,
+                    false,
+                );
+                self.sort_field_btn_rect = ui.rect_to_global(fr);
+                if self.need_show_sort_menu {
+                    self.need_show_sort_menu = false;
+                    self.sort_menu.set_bottom(false);
+                    self.sort_menu.set_selected(self.local_sort);
+                    self.sort_menu.show(ui, t, Rect::new(fr.right() - w, fr.y - h * LOCAL_SORT_NUM as f32 - 0.02, w, h * LOCAL_SORT_NUM as f32));
+                }
+                // 顺序按钮：正序 / 倒序直接切换。
+                let (orr, _) = self.sort_order_btn.render_text(
+                    ui,
+                    Rect::new(r.right() - (w + gap) * 2. - 0.03, y, w, h),
+                    t,
+                    c.a,
+                    tl!(LOCAL_SORT_ORDER_KEYS[self.local_sort_rev as usize]),
+                    0.3,
+                    false,
+                );
+                self.sort_order_btn_rect = ui.rect_to_global(orr);
+                let (ir, _) = self
+                    .import_btn
+                    .render_text(ui, Rect::new(r.right() - w - 0.03, y, w, h), t, c.a, tl!("import"), 0.3, false);
+                self.import_btn_rect = ui.rect_to_global(ir);
+                if self.need_show_import_menu {
+                    self.need_show_import_menu = false;
+                    self.import_menu.set_bottom(false);
+                    // 清掉上次选中的项，否则再点同一个选项时 `changed` 不会触发
+                    self.import_menu.set_selected(usize::MAX);
+                    // 两项菜单与导入按钮同宽同高，右对齐地叠在按钮上方。
+                    self.import_menu.show(ui, t, Rect::new(ir.right() - w, ir.y - h * 2. - 0.02, w, h * 2.));
+                }
             });
         }
         if crate::ONLINE && !matches!(self.chosen, ChartListType::Local) {
@@ -520,6 +785,8 @@ impl Page for LibraryPage {
         }
         self.charts_view.render_top(ui, t);
         self.order_menu.render(ui, t, 1.);
+        self.sort_menu.render(ui, t, 1.);
+        self.import_menu.render(ui, t, 1.);
         self.tags.render(ui, t);
         self.rating.render(ui, t);
         Ok(())

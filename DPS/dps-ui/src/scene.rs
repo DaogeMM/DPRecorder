@@ -20,25 +20,22 @@ pub use profile::ProfileScene;
 mod unlock;
 pub use unlock::UnlockScene;
 
-use crate::{client::UserManager, data::LocalChart, dir, get_data, page::Fader};
-use anyhow::{bail, Context, Result};
+use crate::{client::UserManager, dir, get_data, page::Fader};
+use anyhow::{Context, Result};
 use dps::{
-    config::Mods,
-    ext::{semi_white, unzip_into, RectExt, SafeTexture},
+    ext::{semi_white, RectExt, SafeTexture},
     fs::{self, FileSystem},
     ui::{Dialog, RectButton, Scroll, Ui},
 };
 use std::{
     cell::RefCell,
-    fs::File,
-    io::{BufReader, Write},
+    collections::HashMap,
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
 };
-use uuid::Uuid;
 
 thread_local! {
     pub static TEX_BACKGROUND: RefCell<Option<SafeTexture>> = RefCell::new(None);
@@ -46,12 +43,25 @@ thread_local! {
     pub static TEX_ICON_BACK: RefCell<Option<SafeTexture>> = RefCell::new(None);
 }
 
+/// 本地谱面记录 → 文件系统。
+///
+/// 记录名带 `#<难度>` 时（集合式谱面的一档难度），把该难度的信息文件顶成 `:info`，
+/// 读谱、封面、音乐就都走同一份信息，不用每个调用点各自区分。
 pub fn fs_from_path(path: &str) -> Result<Box<dyn FileSystem + Send + Sync + 'static>> {
-    if let Some(name) = path.strip_prefix(':') {
-        fs::fs_from_assets(format!("charts/{name}/"))
+    let (folder, diff) = fs::split_local_path(path);
+    let inner = if let Some(name) = folder.strip_prefix(':') {
+        fs::fs_from_assets(format!("charts/{name}/"))?
     } else {
-        fs::fs_from_file(Path::new(&format!("{}/{path}", dir::charts()?)))
-    }
+        fs::fs_from_file(Path::new(&format!("{}/{folder}", dir::charts()?)))?
+    };
+    let diff = match diff {
+        Some(diff) if !folder.starts_with(':') => diff,
+        _ => return Ok(inner),
+    };
+    let name = fs::difficulty_info_name(Some(diff));
+    let bytes = std::fs::read(format!("{}/{folder}/{name}", dir::charts()?))
+        .with_context(|| itl!("info-fail"))?;
+    Ok(Box::new(fs::PatchedFileSystem(inner, HashMap::from([(":info".to_string(), bytes)]))))
 }
 
 pub fn confirm_dialog(title: impl Into<String>, content: impl Into<String>, res: Arc<AtomicBool>) {
@@ -70,45 +80,6 @@ pub fn confirm_delete(res: Arc<AtomicBool>) {
     confirm_dialog(ttl!("del-confirm"), ttl!("del-confirm-content"), res)
 }
 
-pub async fn import_chart(path: String) -> Result<LocalChart> {
-    async fn inner(dir: &Path, id: Uuid, path: String) -> Result<LocalChart> {
-        let path = Path::new(&path);
-        if !path.exists() || !path.is_file() {
-            bail!("not a file");
-        }
-        let dir = dps::dir::Dir::new(dir)?;
-        unzip_into(BufReader::new(File::open(path)?), &dir, true)?;
-        let local_path = format!("custom/{id}");
-        let mut fs = fs_from_path(&local_path)?;
-        let mut info = fs::load_info(fs.as_mut()).await.with_context(|| itl!("info-fail"))?;
-        fs::fix_info(fs.as_mut(), &mut info).await.with_context(|| itl!("invalid-chart"))?;
-        dir.create("info.yml")?.write_all(serde_yaml::to_string(&info)?.as_bytes())?;
-        Ok(LocalChart {
-            info: info.into(),
-            local_path,
-            record: None,
-            mods: Mods::default(),
-            mods_customized: false,
-            speed: None,
-            played_unlock: false,
-        })
-    }
-    let dir = dir::custom_charts()?;
-    let dir = Path::new(&dir);
-    let mut id = Uuid::new_v4();
-    while dir.join(&id.to_string()).exists() {
-        id = Uuid::new_v4();
-    }
-    let dir = dir.join(id.to_string());
-    std::fs::create_dir(&dir)?;
-    match inner(&dir, id, path).await {
-        Err(err) => {
-            std::fs::remove_dir_all(dir)?;
-            Err(err)
-        }
-        Ok(val) => Ok(val),
-    }
-}
 
 pub struct LdbDisplayItem<'a> {
     pub player_id: i32,

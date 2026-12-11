@@ -43,12 +43,17 @@ Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方
 
 ## 构建方式
 
-需要 Windows 10/11 (x64)、Rust（MSVC target）、Microsoft C++ Build Tools、WebView2 Runtime、Node.js + pnpm；**出片**还需要 `ffmpeg`（在设置里指定它的目录，或放进 `PATH` / exe 同目录）。
+需要 Windows 10/11 (x64)、Rust（MSVC target）、Microsoft C++ Build Tools、WebView2 Runtime、Node.js 20.19+ 或 22.12+ + pnpm。**出片**用的 `ffmpeg.exe` 不用预装：程序没检测到时会提示「尝试下载 FFmpeg」，自动放进程序目录的 `ffmpeg\`（也可以自己放到程序目录、`PATH`，或在设置里指定路径）。
+
+初次构建按顺序走：
+
+1. **FFmpeg 静态库**（`prpr-avc` 链接用，仓库不带）：到 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载 `x86_64-pc-windows-msvc.tar.gz`，把里面的 `libavcodec.a`、`libavformat.a`、`libavutil.a`、`libswresample.a`、`libswscale.a` 解压到 `DPS\prpr-avc\static-lib\x86_64-pc-windows-msvc\`。这个预编译包不用 FFmpeg 源码，直接用即可；它不含 zlib，仓库在该目录放了 `z.lib`（缺了链接器会报 `LNK1181: 无法打开输入文件 z.lib`）。想换自己编的一套就设 `PRPR_AVC_LIBS` 指向那个目录。
+2. **前端依赖**：`pnpm --dir DPR install`（只需一次）。
+3. **网页版引擎**（编辑器预览用，产物不进仓库）：`powershell -NoProfile -ExecutionPolicy Bypass -File DPR\public\player\build.ps1`。需要 `rustup target add wasm32-unknown-unknown`，以及 `cargo install wasm-bindgen-cli --version 0.2.129`（版本要与 `Cargo.lock` 里的 `wasm-bindgen` 一致，脚本从 `%USERPROFILE%\.cargo\bin` 或 `PATH` 找它）。
 
 ```powershell
 cd <仓库根>
 
-pnpm --dir DPR install          # 前端依赖，只需一次
 .\run_recorder.bat              # 开发模式启动记录器（等价于在 DPR\ 里 cargo tauri dev）
 .\run_simulator.bat             # 开发模式启动 DPSimulator（cargo run -p dps-main）
 
@@ -61,8 +66,9 @@ cargo tauri build               # 出安装包 → <仓库根>\target\release\bu
 - 只要引擎：`cargo build -p dps-main` → `target\debug\DPSimulator.exe`；谱面格式转换：`cargo run -p prpr-pbc -- <输入> <输出.pbc>`。
 - Android APK：`DPS\android\` 是 Gradle 工程。先 `cargo build -p dps-ui --release --target aarch64-linux-android`（需 `rustup target add` 该 target 与 Android NDK），把 `libdps_ui.so` 与 NDK 的 `libc++_shared.so` 放进 `app\src\main\jniLibs\arm64-v8a\`，再在 `DPS\android` 里 `gradlew assembleDebug`；SDK 路径写 `local.properties` 的 `sdk.dir`。`.so`、`local.properties`、`build/` 都不进仓库。
 - `cargo build -p dpr` 默认是 dev 形态（不把前端打进 exe，加载 `devUrl`，要配合 `pnpm dev`）；正式形态带 `--features custom-protocol`，`cargo tauri build` 就是。改过前端要先 `pnpm build` 才会进 exe。
-- `prpr-avc` 需要的 FFmpeg 静态库**不在仓库里**（`DPS/prpr-avc/static-lib/<TARGET>/`，可用 `PRPR_AVC_LIBS` 覆盖），缺了编不过。
-- `target/` 默认在仓库根、已被 `.gitignore` 排除。DPR 的运行时工作目录跟着 exe 走（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 等都在 exe 旁边）。
+- `prpr-avc` 需要的 FFmpeg 静态库**不在仓库里**（见上面第 1 步，`DPS/prpr-avc/static-lib/<TARGET>/`，可用 `PRPR_AVC_LIBS` 覆盖），缺了编不过。
+- `macroquad`、`miniquad`、`sasa` 三个 fork 的上游仓库已不可访问，源码随仓库放在 `DPS/vendor/`，根 `Cargo.toml` 用 `[patch]` 指过去（来源与 commit 见 `DPS/vendor/README.md`）。各子 crate 不用改依赖写法；升级这几个库时替换 `DPS/vendor/` 内容并更新 `Cargo.lock`。
+- `target/` 默认在仓库根、已被 `.gitignore` 排除；用 `CARGO_TARGET_DIR` 或 `.cargo/config.toml` 改到别处也可以，构建脚本会按这两处找产物。DPR 的运行时工作目录跟着 exe 走（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 等都在 exe 旁边）。
 
 ## 许可与出处
 

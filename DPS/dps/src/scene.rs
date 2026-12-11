@@ -130,6 +130,9 @@ pub fn show_message(msg: impl Into<String>) -> MessageBuilder {
 pub static INPUT_TEXT: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
 #[cfg(not(target_arch = "wasm32"))]
 pub static CHOSEN_FILE: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
+/// 多选文件 / 选目录的结果：`(触发动作的 id, 选中的路径列表)`，供批量导入用。
+#[cfg(not(target_arch = "wasm32"))]
+pub static CHOSEN_FILES: Mutex<(Option<String>, Option<Vec<String>>)> = Mutex::new((None, None));
 
 #[inline]
 pub fn request_input(id: impl Into<String>, text: &str, title: impl Into<String>) {
@@ -463,6 +466,54 @@ pub fn take_file() -> Option<(String, String)> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn return_file(id: String, file: String) {
     *CHOSEN_FILE.lock().unwrap() = (Some(id), Some(file));
+}
+
+/// 选文件，可多选（一次导入多个谱面包）。
+///
+/// 安卓 / iOS 的系统选择器一次只给一个文件，那里退化成 `request_file`，结果仍从 `take_file` 取。
+#[cfg(not(target_arch = "wasm32"))]
+pub fn request_files(id: impl Into<String>) {
+    cfg_if! {
+        if #[cfg(any(target_os = "android", target_os = "ios"))] {
+            request_file(id);
+        } else {
+            *CHOSEN_FILES.lock().unwrap() = (
+                Some(id.into()),
+                rfd::FileDialog::new()
+                    .add_filter("chart", &["zip", "pez"])
+                    .pick_files()
+                    .map(|it| it.iter().map(|it| it.display().to_string()).collect()),
+            );
+        }
+    }
+}
+
+/// 选目录（一次导入一个装着多张谱面的文件夹）。
+///
+/// 安卓 / iOS 的系统选择器挑不了目录，那里退化成 `request_file`，让用户选一个压缩包。
+#[cfg(not(target_arch = "wasm32"))]
+pub fn request_folder(id: impl Into<String>) {
+    cfg_if! {
+        if #[cfg(any(target_os = "android", target_os = "ios"))] {
+            request_file(id);
+        } else {
+            *CHOSEN_FILES.lock().unwrap() = (
+                Some(id.into()),
+                rfd::FileDialog::new().pick_folder().map(|it| vec![it.display().to_string()]),
+            );
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_files() -> Option<(String, Vec<String>)> {
+    let mut w = CHOSEN_FILES.lock().unwrap();
+    w.0.clone().zip(std::mem::take(&mut w.1))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn return_files(id: String, files: Vec<String>) {
+    *CHOSEN_FILES.lock().unwrap() = (Some(id), Some(files));
 }
 
 pub trait Scene {

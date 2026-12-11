@@ -162,6 +162,37 @@ pub fn format_level_text(lvl: f32) -> String {
     }
 }
 
+/// 把难度文本拆回难度标识与定数：`AT Lv.15.0` → (`AT`, 15.0)，`IN 16.5` → (`IN`, 16.5)，
+/// 只有数字的 `15.0` → (None, 15.0)，只有标识的 `AT` → (`AT`, None)。
+///
+/// 信息文件（尤其 `info.txt` / 旧谱面）常常只写整串难度文本，读进来时要拆开才能填
+/// 难度标识与定数两个字段，否则界面上会退回默认的 `UK`。
+pub fn parse_difficulty(text: &str) -> (Option<String>, Option<f32>) {
+    let text = text.trim();
+    if text.is_empty() {
+        return (None, None);
+    }
+    // 「Lv.」之后的数字最可靠；没有就取末尾的数字（可带一个小数点）。
+    let (tag, num) = match text.to_ascii_lowercase().rfind("lv.") {
+        Some(pos) => (&text[..pos], &text[pos + 3..]),
+        None => {
+            let cut = text
+                .char_indices()
+                .rev()
+                .take_while(|(_, c)| c.is_ascii_digit() || *c == '.')
+                .last()
+                .map(|(idx, _)| idx)
+                .unwrap_or(text.len());
+            (&text[..cut], &text[cut..])
+        }
+    };
+    let num = num.trim().trim_end_matches('.');
+    let lvl = num.parse::<f32>().ok().filter(|it| it.is_finite() && *it >= 0.);
+    let tag = tag.trim();
+    let tag = (!tag.is_empty()).then(|| tag.to_string());
+    (tag, lvl)
+}
+
 /// 由难度标识与定数拼出难度文本：`IN` + `15.2` → `IN Lv.15.2`；缺一边时只写有的那半。
 pub fn compose_difficulty(diff: &str, lvl: f32) -> String {
     let tag = diff.trim();

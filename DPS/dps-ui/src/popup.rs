@@ -34,6 +34,26 @@ impl Popup {
         }
     }
 
+    /// 单个选项的高度、字号与左内边距，跟着摆在旁边的那排按钮走
+    /// （例如导入菜单和导入按钮同尺寸）。
+    #[inline]
+    pub fn with_height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    #[inline]
+    pub fn with_size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
+    #[inline]
+    pub fn with_left(mut self, left: f32) -> Self {
+        self.left = left;
+        self
+    }
+
     #[inline]
     pub fn with_options(mut self, options: Vec<String>) -> Self {
         self.set_options(options);
@@ -103,12 +123,19 @@ impl Popup {
                             if chosen {
                                 ui.fill_rect(r.feather(-0.007), theme::with_alpha(theme::SURFACE_2, alpha));
                             }
+                            // 弹窗改成按钮尺寸后一屏放不下原来的字号，按可用宽度缩字号
+                            let avail = r.w - self.left * 2.;
+                            let mut size = self.size;
+                            let text_w = ui.text(opt.as_str()).pos(self.left, self.height / 2.).size(size).measure().w;
+                            if text_w > avail && text_w > f32::EPSILON {
+                                size *= avail / text_w;
+                            }
                             ui.text(opt.as_str())
                                 .pos(self.left, self.height / 2.)
                                 .anchor(0., 0.5)
                                 .no_baseline()
-                                .size(self.size)
-                                .max_width(r.w - self.left * 2.)
+                                .size(size)
+                                .max_width(avail)
                                 .color(theme::with_alpha(if chosen { theme::ACCENT } else { theme::TEXT_SECONDARY }, alpha))
                                 .draw();
                             ui.dy(self.height);

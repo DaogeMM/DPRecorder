@@ -1,4 +1,7 @@
-use crate::{config::Config, info::ChartInfo};
+use crate::{
+    config::Config,
+    info::{compose_difficulty, parse_difficulty, ChartInfo},
+};
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use chardetng::EncodingDetector;
@@ -585,7 +588,7 @@ impl FileSystem for SingleFileSystem {
     }
 }
 
-pub struct PatchedFileSystem(pub Box<dyn FileSystem>, pub HashMap<String, Vec<u8>>);
+pub struct PatchedFileSystem(pub Box<dyn FileSystem + Send + Sync>, pub HashMap<String, Vec<u8>>);
 
 #[async_trait]
 impl FileSystem for PatchedFileSystem {
@@ -629,17 +632,34 @@ pub async fn spawn_task<R: Send + 'static>(f: impl FnOnce() -> Result<R> + Send 
 }
 
 fn infer_diff(info: &mut ChartInfo, level: &str) {
-    if let Ok(val) = level
-        .chars()
-        .rev()
-        .take_while(|it| it.is_ascii_digit())
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect::<String>()
-        .parse::<u32>()
-    {
-        info.lvl = val as f32;
+    let (tag, lvl) = parse_difficulty(level);
+    if let Some(lvl) = lvl {
+        info.lvl = lvl;
+    }
+    if let Some(tag) = tag {
+        info.diff = tag;
+    }
+}
+
+/// 难度只写了一整串文本（`AT Lv.15.0`）时补出难度标识与定数，反之补出整串文本。
+///
+/// `info.txt` / `info.csv` 与旧 `info.yml` 常见这种写法：只有 `Level: AT Lv.15.0`，
+/// 拆分不开的话难度标识会停在默认的 `UK`、定数是 0，编辑页读出来就是错的。
+fn normalize_difficulty(info: &mut ChartInfo) {
+    let (tag, lvl) = parse_difficulty(&info.difficulty);
+    if let Some(tag) = tag {
+        // 默认值 `UK` 等同没填
+        if info.diff.trim().is_empty() || info.diff == "UK" {
+            info.diff = tag;
+        }
+    }
+    if let Some(lvl) = lvl {
+        if info.lvl <= 0. {
+            info.lvl = lvl;
+        }
+    }
+    if info.difficulty.trim().is_empty() {
+        info.difficulty = compose_difficulty(&info.diff, info.lvl);
     }
 }
 
@@ -692,6 +712,7 @@ fn info_from_kv<'a>(it: impl Iterator<Item = (&'a str, String)>, csv: bool) -> R
             _ => &mut deprecate,
         } = value;
     }
+    normalize_difficulty(&mut info);
     Ok(info)
 }
 
@@ -775,10 +796,9 @@ pub async fn fix_info(fs: &mut dyn FileSystem, info: &mut ChartInfo) -> Result<(
                     // 难度文本还是模板占位值（没填过）时，用谱面自带的 META 换掉；
                     // 只判空会把默认的 `UK  Lv.1` 当成已填写，游玩时难度就一直显示占位值。
                     if info.difficulty.trim().is_empty() || is_placeholder_level(&info.difficulty) {
-                        if info.lvl <= 0. {
-                            infer_diff(info, &meta.difficulty);
-                        }
+                        infer_diff(info, &meta.difficulty);
                         info.difficulty = meta.difficulty;
+                        normalize_difficulty(info);
                     }
                     if info.charter.trim().is_empty() {
                         info.charter = meta.charter;
@@ -889,7 +909,9 @@ fn info_from_yaml(bytes: &[u8]) -> Result<ChartInfo> {
             );
         }
     }
-    Ok(serde_yaml::from_value(value)?)
+    let mut info: ChartInfo = serde_yaml::from_value(value)?;
+    normalize_difficulty(&mut info);
+    Ok(info)
 }
 
 pub async fn load_info(fs: &mut dyn FileSystem) -> Result<ChartInfo> {
@@ -918,6 +940,71 @@ pub async fn load_info(fs: &mut dyn FileSystem) -> Result<ChartInfo> {
     };
     let mut info = info.unwrap_or_default();
     // 信息文件缺字段（或干脆没有）时，再从谱面文件本身补一遍。
+    fix_info(fs, &mut info).await?;
+    split_difficulty(&mut info);
+    Ok(info)
+}
+
+/// 本地谱面路径里的难度分隔符：`custom/<uuid>#HD` 表示同一文件夹里的 HD 难度。
+///
+/// 集合式谱面（一首歌的 EZ / HD / IN 放在同一个文件夹里、共用曲绘与音乐）在本地也只解成一个
+/// 文件夹，靠路径后缀区分难度，每档难度才能各自成为一条记录、各自带自己的信息与成绩。
+pub const DIFFICULTY_SEPARATOR: char = '#';
+
+/// 拆本地谱面路径：`custom/<uuid>#HD` → (`custom/<uuid>`, Some("HD"))；没有后缀时第二项是 None。
+pub fn split_local_path(path: &str) -> (&str, Option<&str>) {
+    match path.split_once(DIFFICULTY_SEPARATOR) {
+        Some((folder, diff)) if !diff.is_empty() => (folder, Some(diff)),
+        _ => (path, None),
+    }
+}
+
+/// 一条难度在谱面文件夹里存信息用的文件名：主难度是 `info.yml`，其余是 `info_<难度>.yml`。
+pub fn difficulty_info_name(diff: Option<&str>) -> String {
+    match diff {
+        Some(diff) => format!("info_{diff}.yml"),
+        None => "info.yml".to_string(),
+    }
+}
+
+/// 集合式谱面文件夹里的难度标识：`info_EZ.txt` / `info_HD.yml` → `EZ` / `HD`。
+///
+/// 按名字排序后去重，同一档难度同时有 `.txt` 与 `.yml` 也只算一条。
+pub fn collection_difficulties(names: &[String]) -> Vec<String> {
+    let mut res = names
+        .iter()
+        .filter_map(|name| {
+            let rest = name.strip_prefix("info_")?;
+            let (tag, ext) = rest.rsplit_once('.')?;
+            let ext = ext.to_ascii_lowercase();
+            ["yml", "yaml", "txt", "csv"].contains(&ext.as_str()).then(|| tag.to_string())
+        })
+        .filter(|tag| !tag.is_empty())
+        .collect::<Vec<_>>();
+    res.sort();
+    res.dedup();
+    res
+}
+
+/// 按文件名里的扩展名选解析器：`.txt` / `.csv` 走各自的键值格式，其余按 YAML 读。
+///
+/// 删除一条集合式谱面的难度时要先读出信息文件里的谱面文件名，所以这个函数对外可见。
+pub fn parse_info_file(name: &str, bytes: &[u8]) -> Result<ChartInfo> {
+    let ext = name.rsplit_once('.').map(|(_, it)| it.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "txt" => info_from_txt(&bytes_to_text_auto(bytes)),
+        "csv" => info_from_csv(&bytes_to_text_auto(bytes)),
+        _ => info_from_yaml(bytes),
+    }
+}
+
+/// 读集合式谱面里某一档难度的信息文件（`info.yml` / `info_HD.yml` / `info_EZ.txt` …）。
+///
+/// 与 `load_info` 的区别是**点名读一份**：一个文件夹里有多份信息时不能靠「挨个试」，否则
+/// 每档难度都会读到第一份。
+pub async fn load_info_file(fs: &mut dyn FileSystem, name: &str) -> Result<ChartInfo> {
+    let bytes = fs.load_file(name).await?;
+    let mut info = parse_info_file(name, &bytes)?;
     fix_info(fs, &mut info).await?;
     split_difficulty(&mut info);
     Ok(info)
@@ -1029,7 +1116,7 @@ fn file_name(path: &Path) -> String {
 }
 
 /// 扩展名是 `.pez` / `.zip` 的必须按包解析，读不开就报错，不退回单文件。
-fn is_archive_name(path: &Path) -> bool {
+pub fn is_archive_name(path: &Path) -> bool {
     path.extension()
         .map(|it| it.to_string_lossy().to_ascii_lowercase())
         .is_some_and(|it| it == "pez" || it == "zip")

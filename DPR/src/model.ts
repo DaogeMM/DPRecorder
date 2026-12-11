@@ -241,7 +241,7 @@ export interface RenderConfig {
   reverse: boolean;
   playerAvatar: string | null;
   playerName: string;
-  playerRks: number;
+  playerRks: number | null;
   sampleCount: number;
   fxaa: boolean;
   resPackPath: string | null;

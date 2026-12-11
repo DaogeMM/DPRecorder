@@ -3414,7 +3414,6 @@ dependencies = [
 [[package]]
 name = "macroquad"
 version = "0.3.25"
-source = "git+https://github.com/2278535805/prpr-macroquad#60ded48293ae93b7d17b2cf614a9c3f5abc7e61d"
 dependencies = [
  "bumpalo",
  "fontdue",
@@ -3428,7 +3427,6 @@ dependencies = [
 [[package]]
 name = "macroquad_macro"
 version = "0.1.7"
-source = "git+https://github.com/2278535805/prpr-macroquad#60ded48293ae93b7d17b2cf614a9c3f5abc7e61d"
 
 [[package]]
 name = "malloc_buf"
@@ -3522,7 +3520,6 @@ checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 [[package]]
 name = "miniquad"
 version = "0.3.15"
-source = "git+https://github.com/2278535805/prpr-miniquad#82ec3d4f789ad4158644e321dd99239f76f2a6a5"
 dependencies = [
  "jni",
  "keyboard-types",
@@ -5580,7 +5577,6 @@ dependencies = [
 [[package]]
 name = "sasa"
 version = "0.1.0"
-source = "git+https://github.com/2278535805/sasa#95f14a9853278c6acd69422db2eb546763422575"
 dependencies = [
  "anyhow",
  "atomic_float",

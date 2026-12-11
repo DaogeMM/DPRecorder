@@ -4,6 +4,7 @@ load-charts-failed = 加载难度失败
 no-chart-for-download = 该谱面不提供下载
 
 load-chart-failed = 加载谱面失败
+load-avatar-failed = 玩家头像加载失败
 
 dl-cancel = 取消
 dl-status-fetch = 加载信息

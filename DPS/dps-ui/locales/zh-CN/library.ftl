@@ -10,9 +10,22 @@ not-opened = 功能尚未开启
 failed-to-load-online = 加载在线谱面失败
 
 import = 导入
+import-file = 文件
+import-folder = 文件夹
 empty-hint = 点击这里打开谱面文件
 
 search = 搜索
+
+select-cancel = 取消
+select-all = 全选
+select-invert = 反选
+select-delete = 删除
+
+sort-field-name = 曲名
+sort-field-level = 难度
+sort-field-added = 添加时间
+sort-order-asc = 正序
+sort-order-desc = 倒序
 
 offline-mode = 离线模式下无法加载在线谱面
 

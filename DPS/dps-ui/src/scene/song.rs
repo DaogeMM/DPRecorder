@@ -545,6 +545,7 @@ impl SongScene {
                     Ok(LocalChart {
                         info: entity.to_info(),
                         local_path,
+                        added: Some(Utc::now()),
                         record: None,
                         mods: Mods::default(),
                         mods_customized: false,
@@ -789,11 +790,37 @@ impl SongScene {
             let mut info = fs::load_info(fs.as_mut()).await?;
             info.id = id;
             let mut config = get_data().config.clone();
-            config.player_name = get_data()
-                .me
-                .as_ref()
-                .map(|it| it.name.clone())
-                .unwrap_or_else(|| tl!("guest").to_string());
+            // 结算界面的玩家：登录后以账号的名字 / RKS / 头像为准（那是玩家在服务器上的身份），
+            // 未登录时用设置页「玩家」那三项 —— 否则离线游玩永远显示 Guest 和默认头像，
+            // RKS 也不是自己填的那个。
+            let player = match get_data().me.as_ref() {
+                Some(me) => {
+                    config.player_name = me.name.clone();
+                    Some(BasicPlayer {
+                        avatar: UserManager::get_avatar(me.id).flatten(),
+                        id: me.id,
+                        rks: Some(me.rks),
+                    })
+                }
+                None => {
+                    let avatar = match config.player_avatar.trim() {
+                        "" => None,
+                        path => match dps::ext::load_avatar(path) {
+                            Ok(avatar) => Some(avatar),
+                            Err(err) => {
+                                show_error(err.context(tl!("load-avatar-failed")));
+                                None
+                            }
+                        },
+                    };
+                    Some(BasicPlayer {
+                        avatar,
+                        // 离线没有账号：`id` 只在联网上传成绩时用，这里只是个占位
+                        id: -1,
+                        rks: Some(config.player_rks),
+                    })
+                }
+            };
             config.res_pack_path = {
                 let id = get_data().respack_id;
                 if id == 0 {
@@ -807,11 +834,6 @@ impl SongScene {
             if let Some(speed) = speed {
                 config.speed = speed;
             }
-            let player = get_data().me.as_ref().map(|it| BasicPlayer {
-                avatar: UserManager::get_avatar(it.id).flatten(),
-                id: it.id,
-                rks: it.rks,
-            });
         let upload_fn: Option<UploadFn> = if crate::ONLINE && id.is_some() {
             Some(Arc::new(move |data| {
                 Task::new(async move {
@@ -1106,7 +1128,7 @@ impl SongScene {
         let edit = edit.clone();
         let is_owner = self.is_owner();
         self.save_task = Some(Task::new(async move {
-            let dir = dps::dir::Dir::new(format!("{}/{path}", dir::charts()?))?;
+            let dir = dps::dir::Dir::new(dir::chart_path(&path)?)?;
             let patches = edit.to_patches().await.with_context(|| tl!("edit-load-file-failed"))?;
             if !is_owner && patches.contains_key(&info.chart) {
                 bail!(tl!("edit-downloaded"));
@@ -1122,8 +1144,16 @@ impl SongScene {
                 tl!(bail "edit-preview-invalid");
             }
             let preview = with_effects((frames, sample_rate), Some((info.preview_start, info.preview_end.unwrap_or(info.preview_start + 15.))))?;
-            for (name, bytes) in patches.into_iter() {
-                dir.create(name)?.write_all(&bytes)?;
+            // 集合式谱面的一档难度：信息写回自己那份 `info_<难度>.yml`，别盖掉主难度的 `info.yml`
+            let mut patches = patches;
+            let info_name = dir::chart_info_file(&path);
+            if info_name != "info.yml" {
+                if let Some(bytes) = patches.remove("info.yml") {
+                    patches.insert(info_name, bytes);
+                }
+            }
+            for (file, bytes) in patches.into_iter() {
+                dir.create(file)?.write_all(&bytes)?;
             }
             Ok((info, preview))
         }));
@@ -1164,10 +1194,19 @@ impl Scene for SongScene {
         let _res = match res.downcast::<Option<f64>>() {
             Ok(offset) => {
                 if let Some(offset) = *offset {
-                    let dir = dps::dir::Dir::new(format!("{}/{}", dir::charts()?, self.local_path.as_ref().unwrap()))?;
-                    let mut info: ChartInfo = serde_yaml::from_reader(&dir.open("info.yml")?)?;
+                    let local = self.local_path.as_ref().unwrap();
+                    let dir = dps::dir::Dir::new(dir::chart_path(local)?)?;
+                    let name = dir::chart_info_file(local);
+                    let mut info: ChartInfo = match dir.open(&name) {
+                        Ok(it) => serde_yaml::from_reader(it)?,
+                        // 旧谱面可能只有 info.txt / info.csv，没有 info.yml
+                        Err(_) => {
+                            let (name, bytes) = dir::read_chart_info(local)?;
+                            dps::fs::parse_info_file(&name, &bytes)?
+                        }
+                    };
                     info.offset = offset;
-                    dir.create("info.yml")?.write_all(serde_yaml::to_string(&info)?.as_bytes())?;
+                    dir.create(&name)?.write_all(serde_yaml::to_string(&info)?.as_bytes())?;
                     let path = thumbnail_path(self.local_path.as_ref().unwrap())?;
                     if path.exists() {
                         std::fs::remove_file(path)?;
@@ -1330,7 +1369,8 @@ impl Scene for SongScene {
         if let Some(path) = &self.local_path {
             if self.edit_btn.touch(touch) {
                 button_hit();
-                let mut info: ChartInfo = serde_yaml::from_str(&std::fs::read_to_string(format!("{}/{path}/info.yml", dir::charts()?))?)?;
+                let (info_name, bytes) = dir::read_chart_info(path)?;
+                let mut info = dps::fs::parse_info_file(&info_name, &bytes)?;
                 info.id = self.info.id;
                 self.info_edit = Some(ChartInfoEdit::new(info));
                 self.side_content = SideContent::Edit;
@@ -1436,8 +1476,15 @@ impl Scene for SongScene {
                                 );
                             }
                         } else if let Some(local) = &self.local_path {
-                            let conf = format!("{}/{}/info.yml", dir::charts()?, local);
-                            let mut info: ChartInfo = serde_yaml::from_reader(File::open(&conf)?)?;
+                            let conf = format!("{}/{}", dir::chart_path(local)?, dir::chart_info_file(local));
+                            let mut info: ChartInfo = match File::open(&conf) {
+                                Ok(it) => serde_yaml::from_reader(it)?,
+                                // 旧谱面可能只有 info.txt / info.csv，没有 info.yml
+                                Err(_) => {
+                                    let (name, bytes) = dir::read_chart_info(local)?;
+                                    dps::fs::parse_info_file(&name, &bytes)?
+                                }
+                            };
                             info.id = None;
                             info.uploader = None;
                             info.created = None;
@@ -1677,7 +1724,7 @@ impl Scene for SongScene {
             let path = self.local_path.clone().unwrap();
             let info = self.info.clone();
             self.upload_task = Some(Task::new(async move {
-                let root = format!("{}/{path}", dir::charts()?);
+                let root = dir::chart_path(&path)?;
                 let root = Path::new(&root);
                 let chart_bytes = {
                     let mut bytes = Vec::new();
@@ -1718,7 +1765,7 @@ impl Scene for SongScene {
                     .await?
                     .json()
                     .await?;
-                    let conf = root.join("info.yml");
+                    let conf = root.join(dir::chart_info_file(&path));
                     let mut info: ChartInfo = serde_yaml::from_reader(File::open(&conf)?)?;
                     info.updated = Some(resp.updated);
                     info.chart_updated = Some(resp.chart_updated);
@@ -1739,7 +1786,7 @@ impl Scene for SongScene {
                     .await?
                     .json()
                     .await?;
-                    let conf = root.join("info.yml");
+                    let conf = root.join(dir::chart_info_file(&path));
                     let mut info: ChartInfo = serde_yaml::from_reader(File::open(&conf)?)?;
                     info.id = Some(resp.id);
                     info.created = Some(resp.created);

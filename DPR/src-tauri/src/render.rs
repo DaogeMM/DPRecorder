@@ -261,15 +261,16 @@ fn quote_arg(arg: &str) -> String {
 pub async fn build_player(config: &RenderConfig) -> Result<BasicPlayer> {
     // 空串等同于「没选头像」（界面把清空也存成 `Some("")`），别拿空路径去读文件。
     let avatar = match config.player_avatar.as_deref().map(str::trim) {
-        Some(path) if !path.is_empty() => Some(
-            Texture2D::from_file_with_format(
-                &tokio::fs::read(path)
-                    .await
-                    .with_context(|| tl!("load-avatar-failed"))?,
-                None,
+        Some(path) if !path.is_empty() => {
+            let bytes = tokio::fs::read(path)
+                .await
+                .with_context(|| format!("{}：{}", tl!("load-avatar-failed"), path))?;
+            // 不能用 `Texture2D::from_file_with_format`：它只认 png / tga，选一张 JPG 头像就 panic
+            Some(
+                dps::ext::decode_avatar(&bytes)
+                    .with_context(|| format!("{}：{}", tl!("load-avatar-failed"), path))?,
             )
-            .into(),
-        ),
+        }
         _ => None,
     };
     Ok(BasicPlayer {

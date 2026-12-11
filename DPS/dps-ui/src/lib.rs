@@ -8,6 +8,7 @@ mod client;
 mod data;
 mod icons;
 mod images;
+mod import;
 mod login;
 mod mp;
 mod page;
@@ -148,6 +149,112 @@ mod dir {
 
     pub fn respacks() -> Result<String> {
         ensure("data/respack")
+    }
+
+    /// 本地谱面记录名去掉难度后缀后的文件夹：`custom/<uuid>#HD` → `custom/<uuid>`。
+    ///
+    /// 集合式谱面一档难度一条记录，记录名带 `#<难度>` 后缀，但磁盘上只有一个文件夹。
+    pub fn chart_folder(local: &str) -> &str {
+        dps::fs::split_local_path(local).0
+    }
+
+    /// 本地谱面记录所在文件夹的路径。
+    pub fn chart_path(local: &str) -> Result<String> {
+        Ok(format!("{}/{}", charts()?, chart_folder(local)))
+    }
+
+    /// 本地谱面记录存自己那一档信息用的文件名：`info.yml` 或 `info_<难度>.yml`。
+    pub fn chart_info_file(local: &str) -> String {
+        dps::fs::difficulty_info_name(dps::fs::split_local_path(local).1)
+    }
+
+    /// 读本地谱面记录自己的信息文件，返回实际文件名与内容。
+    ///
+    /// 信息文件名不固定：主难度是 `info.yml`，其余难度是 `info_<难度>.yml`，扩展名还可能是
+    /// `yaml` / `txt` / `csv`（旧谱面与集合式谱面的 `.txt` 很常见），所以按候选名逐个试；
+    /// 记录的难度名跟文件夹里的信息文件对不上时，再退到文件夹里现存的任一档。
+    pub fn read_chart_info(local: &str) -> Result<(String, Vec<u8>)> {
+        use std::io::ErrorKind;
+
+        let folder = std::path::PathBuf::from(chart_path(local)?);
+        let expected = chart_info_file(local);
+        let stem = expected.rsplit_once('.').map(|(it, _)| it).unwrap_or(&expected);
+        let mut names: Vec<String> = ["yml", "yaml", "txt", "csv"].iter().map(|ext| format!("{stem}.{ext}")).collect();
+        if let Ok(entries) = std::fs::read_dir(&folder) {
+            let mut others: Vec<String> = entries
+                .flatten()
+                .filter_map(|ent| ent.file_name().to_str().map(str::to_owned))
+                .filter(|name| {
+                    name.starts_with("info.") || !dps::fs::collection_difficulties(std::slice::from_ref(name)).is_empty()
+                })
+                .collect();
+            others.sort();
+            names.extend(others);
+        }
+        for name in names {
+            match std::fs::read(folder.join(&name)) {
+                Ok(bytes) => return Ok((name, bytes)),
+                Err(err) if err.kind() == ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        anyhow::bail!("找不到谱面信息文件：{}", folder.display())
+    }
+
+    /// 删掉一条本地谱面记录对应的文件。
+    ///
+    /// 集合式谱面一档难度一条记录、共用一个文件夹：只删这一档自己的 `info_<难度>.*` 与它指向的
+    /// 谱面文件，同文件夹其它难度的信息、曲绘与音乐都留着；这个文件夹一档难度都不剩时才整个删掉。
+    pub fn remove_local_chart(local: &str) -> anyhow::Result<()> {
+        use std::io::ErrorKind;
+
+        let folder = std::path::PathBuf::from(chart_path(local)?);
+        if !folder.exists() {
+            return Ok(());
+        }
+        let (_, tag) = dps::fs::split_local_path(local);
+        // 信息文件：主难度是 `info.yml`，其它难度是 `info_<难度>.yml`；导入时同名的
+        // `.txt` / `.csv` 也可能还留着。`info.*` 与 `info_*.*` 都算信息文件。
+        let is_info = |name: &str| name.starts_with("info.") || !dps::fs::collection_difficulties(std::slice::from_ref(&name.to_string())).is_empty();
+        let mut names: Vec<String> = match tag {
+            Some(tag) => ["yml", "yaml", "txt", "csv"].map(|ext| format!("info_{tag}.{ext}")).to_vec(),
+            None => ["yml", "yaml", "txt", "csv"].map(|ext| format!("info.{ext}")).to_vec(),
+        };
+        // 同一档难度可能有两份信息（主难度同时有 `info.yml` 与 `info_<难度>.yml`），
+        // 先把这一档指向的谱面文件读出来，再按「谱面文件相同」把另一份信息也认成同一档。
+        let mut chart_files: Vec<String> = Vec::new();
+        for name in &names {
+            let Ok(bytes) = std::fs::read(folder.join(name)) else { continue };
+            if let Ok(info) = dps::fs::parse_info_file(name, &bytes) {
+                if !info.chart.is_empty() {
+                    chart_files.push(info.chart);
+                }
+            }
+        }
+        for entry in std::fs::read_dir(&folder)?.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if names.contains(&name) || !is_info(&name) {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(entry.path()) else { continue };
+            let Ok(info) = dps::fs::parse_info_file(&name, &bytes) else { continue };
+            if chart_files.contains(&info.chart) {
+                names.push(name);
+            }
+        }
+        for name in names.iter().chain(chart_files.iter()) {
+            match std::fs::remove_file(folder.join(name)) {
+                Ok(()) => {}
+                Err(err) if err.kind() == ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        // 还有别的难度留着就不动文件夹：曲绘与音乐是所有难度共用的。
+        let others = std::fs::read_dir(&folder)?.flatten().any(|it| is_info(&it.file_name().to_string_lossy()));
+        if !others {
+            std::fs::remove_dir_all(&folder)?;
+        }
+        Ok(())
     }
 }
 

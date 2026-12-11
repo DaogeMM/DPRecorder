@@ -48,6 +48,8 @@ DPR/public/player/wasm/dps_player_bg.wasm
 DPR/public/player/assets/
 
 # ── 静态库（体积大、可重建）────────────────────────────────────────────────
+# 例外：DPS/prpr-avc/static-lib/x86_64-pc-windows-msvc/z.lib 是强制入库的（zlib，约 190 KB），
+# 官方 FFmpeg 预编译包不带它，链接器会因 /DEFAULTLIB:z.lib 报 LNK1181。
 static-lib/
 *.tsbuildinfo
 

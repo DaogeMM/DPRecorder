@@ -21,14 +21,20 @@ $ErrorActionPreference = "Stop"
 # ...\repository\DPR\public\player -> ...\repository
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $player = $PSScriptRoot
-$target = $env:CARGO_TARGET_DIR
-if (-not $target) { $target = Join-Path (Split-Path $repo) "target" }
-$wasmTarget = Join-Path $target "wasm32-unknown-unknown\release"
+# Build artifacts land in <repo>\target by default; a local .cargo/config.toml or
+# CARGO_TARGET_DIR can move that elsewhere. Try CARGO_TARGET_DIR first, then both
+# layouts, and locate the wasm actually produced instead of assuming one path.
+$targetCandidates = @()
+if ($env:CARGO_TARGET_DIR) { $targetCandidates += $env:CARGO_TARGET_DIR }
+$targetCandidates += (Join-Path $repo "target")
+$targetCandidates += (Join-Path (Split-Path $repo) "target")
 
-# The sandbox denies %TEMP%; cargo/cl/lib fail there with misleading errors.
-$env:TEMP = Join-Path (Split-Path $repo) ".tmp\cargo-temp"
+# The sandbox this repo is developed in denies %TEMP%; keep compiler temp files under
+# the build directory (already writable) instead of somewhere outside the checkout.
+$tmpRoot = Join-Path $targetCandidates[0] "cargo-temp"
+if (-not (Test-Path $tmpRoot)) { New-Item -ItemType Directory -Force $tmpRoot | Out-Null }
+$env:TEMP = $tmpRoot
 $env:TMP = $env:TEMP
-New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 
 $env:RUSTFLAGS = '--cfg getrandom_backend="wasm_js"'
 
@@ -38,7 +44,20 @@ try {
         --no-default-features --features play,wasm_player -- -C link-arg=--allow-undefined
     if ($LASTEXITCODE -ne 0) { throw "cargo rustc failed" }
 
-    & "$env:USERPROFILE\.cargo\bin\wasm-bindgen.exe" (Join-Path $wasmTarget "wasm_player.wasm") `
+    $wasm = $null
+    foreach ($candidate in $targetCandidates) {
+        $path = Join-Path $candidate "wasm32-unknown-unknown\release\wasm_player.wasm"
+        if (Test-Path $path) { $wasm = $path; break }
+    }
+    if (-not $wasm) { throw "wasm_player.wasm not found under: $($targetCandidates -join ', ')" }
+
+    # wasm-bindgen must match the wasm-bindgen version in Cargo.lock (0.2.x); rustup
+    # installs it into the cargo bin directory, but fall back to PATH when it is
+    # somewhere else.
+    $wasmBindgen = Join-Path $env:USERPROFILE ".cargo\bin\wasm-bindgen.exe"
+    if (-not (Test-Path $wasmBindgen)) { $wasmBindgen = "wasm-bindgen" }
+
+    & $wasmBindgen $wasm `
         --out-dir (Join-Path $player "wasm") --out-name dps_player --target web --no-typescript
     if ($LASTEXITCODE -ne 0) { throw "wasm-bindgen failed" }
 

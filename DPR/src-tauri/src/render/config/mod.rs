@@ -165,7 +165,8 @@ pub struct RenderConfig {
     pub reverse: bool,
     pub player_avatar: Option<String>,
     pub player_name: String,
-    pub player_rks: f32,
+    /// 结算界面画在玩家名下面的 RKS；`None`（界面留空）= 不显示那一行。
+    pub player_rks: Option<f32>,
     pub sample_count: u32,
     pub fxaa: bool,
     pub res_pack_path: Option<String>,
@@ -937,6 +938,11 @@ impl RenderConfig {
         // 头像只给 DPR 的 `render::build_player` 用，引擎那份填空串即可。
         if map.get("playerAvatar").is_some_and(serde_json::Value::is_null) {
             map.insert("playerAvatar".to_string(), serde_json::Value::String(String::new()));
+        }
+        // 同理，引擎的 `player_rks` 是 `f32`（只给 DPSimulator 用，DPR 自己走 `BasicPlayer`），
+        // 界面上留空时是 `null`，直接交给引擎会报 `invalid type: null, expected f32`。
+        if map.get("playerRks").is_some_and(serde_json::Value::is_null) {
+            map.insert("playerRks".to_string(), serde_json::Value::from(0.0));
         }
         // 颜色在 `RenderConfig` 里序列化成 `#RRGGBB`，引擎要的是 `[r, g, b]`；直接取内存里的
         // 三分量，别绕十六进制（8 位量化会把默认值的小数改掉）

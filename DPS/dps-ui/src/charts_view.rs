@@ -15,6 +15,7 @@ use dps::{
     ui::{button_hit_large, theme, DRectButton, Scroll, Ui},
 };
 use std::{
+    collections::HashSet,
     ops::Range,
     path::Path,
     sync::{
@@ -27,6 +28,10 @@ use tokio::sync::Notify;
 pub static NEED_UPDATE: AtomicBool = AtomicBool::new(false);
 
 const CHART_PADDING: f32 = 0.013;
+
+/// 长按进多选：按住这么久、位移不超过这么多就算长按。
+const LONG_PRESS_TIME: f32 = 0.5;
+const LONG_PRESS_DIST: f32 = 0.03;
 
 pub struct ChartDisplayItem {
     chart: ChartItem,
@@ -64,6 +69,7 @@ impl ChartDisplayItem {
                     }
                 },
                 local_path: None,
+                added: None,
             },
             if chart.stable_request {
                 Some('+')
@@ -96,6 +102,17 @@ pub struct ChartsView {
     transit: Option<TransitState>,
     charts: Option<Vec<ChartDisplayItem>>,
 
+    /// 只有本地列表允许多选，切到在线页时关掉。
+    select_enabled: bool,
+    /// 多选模式：点卡片只切换选中，不再打开谱面。
+    select_mode: bool,
+    /// 选中的本地谱面路径。刷新列表后索引会变，所以按路径记。
+    selection: HashSet<String>,
+    /// 长按判定：触摸 id、按下的时刻与位置、按中的卡片的本地路径。
+    press: Option<(u64, f32, Vec2, String)>,
+    /// 长按刚进多选的那一下抬起时不能再翻转一次选中；下一次按下时清掉。
+    suppress_tap: bool,
+
     pub row_num: u32,
     pub row_height: f32,
 
@@ -114,6 +131,12 @@ impl ChartsView {
 
             transit: None,
             charts: None,
+
+            select_enabled: false,
+            select_mode: false,
+            selection: HashSet::new(),
+            press: None,
+            suppress_tap: false,
 
             row_num: 5,
             row_height: 0.24,
@@ -158,7 +181,98 @@ impl ChartsView {
         NEED_UPDATE.fetch_and(false, Ordering::Relaxed)
     }
 
+    /// 只有本地列表才允许多选；关掉时顺带退出多选、清掉选中项。
+    pub fn set_select_enabled(&mut self, enabled: bool) {
+        self.select_enabled = enabled;
+        if !enabled {
+            self.exit_select();
+        }
+    }
+
+    pub fn selecting(&self) -> bool {
+        self.select_mode
+    }
+
+    pub fn exit_select(&mut self) {
+        self.select_mode = false;
+        self.selection.clear();
+        self.press = None;
+        self.suppress_tap = false;
+    }
+
+    /// 本地列表里所有记录的路径（多选的「全选 / 反选」用）。
+    fn local_paths(&self) -> Vec<String> {
+        self.charts
+            .as_ref()
+            .map(|charts| charts.iter().filter_map(|it| it.chart.local_path.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn select_all(&mut self) {
+        self.selection = self.local_paths().into_iter().collect();
+    }
+
+    pub fn invert_select(&mut self) {
+        let paths = self.local_paths();
+        let old = std::mem::take(&mut self.selection);
+        self.selection = paths.into_iter().filter(|it| !old.contains(it)).collect();
+    }
+
+    /// 删掉选中的所有本地记录。集合式谱面只删这一档，同文件夹的其它难度留着。
+    pub fn delete_selected(&mut self) -> Result<()> {
+        if self.selection.is_empty() {
+            return Ok(());
+        }
+        let paths = self.selection.iter().cloned().collect::<Vec<_>>();
+        let mut err = None;
+        for path in &paths {
+            if let Err(it) = dir::remove_local_chart(path) {
+                if err.is_none() {
+                    err = Some(it);
+                }
+            }
+        }
+        {
+            let data = get_data_mut();
+            data.charts.retain(|it| !self.selection.contains(&it.local_path));
+        }
+        save_data()?;
+        self.exit_select();
+        NEED_UPDATE.store(true, Ordering::SeqCst);
+        match err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
+    /// 触摸位置落在哪张卡片上（用上一帧画出来的可点区域）。
+    fn item_at(&self, pos: Vec2) -> Option<String> {
+        self.charts
+            .as_ref()?
+            .iter()
+            .find(|it| it.btn.rect().contains(pos))
+            .and_then(|it| it.chart.local_path.clone())
+    }
+
     pub fn touch(&mut self, touch: &Touch, t: f32, rt: f32) -> Result<bool> {
+        // 长按判定要在滚动吞掉这次触摸之前记下按下的位置与时刻。
+        if self.select_enabled {
+            match touch.phase {
+                TouchPhase::Started => {
+                    self.suppress_tap = false;
+                    self.press = self.item_at(touch.position).map(|key| (touch.id, t, touch.position, key));
+                }
+                TouchPhase::Moved => {
+                    if let Some((id, _, pos, _)) = &self.press {
+                        if *id == touch.id && pos.distance(touch.position) > LONG_PRESS_DIST {
+                            self.press = None;
+                        }
+                    }
+                }
+                TouchPhase::Ended | TouchPhase::Cancelled => self.press = None,
+                TouchPhase::Stationary => {}
+            }
+        }
         if self.scroll.touch(touch, t) {
             return Ok(true);
         }
@@ -168,6 +282,19 @@ impl ChartsView {
                     let chart = &item.chart;
                     if item.btn.touch(touch, t) {
                         button_hit_large();
+                        // 多选模式下点卡片只切换选中，不打开谱面。
+                        if self.select_mode {
+                            // 长按触发多选的那一下抬起时不再翻转选中。
+                            if self.suppress_tap {
+                                return Ok(true);
+                            }
+                            if let Some(key) = item.chart.local_path.clone() {
+                                if !self.selection.remove(&key) {
+                                    self.selection.insert(key);
+                                }
+                            }
+                            return Ok(true);
+                        }
                         let handled_by_mp = MP_PANEL.with(|it| {
                             if let Some(panel) = it.borrow_mut().as_mut() {
                                 if panel.in_room() {
@@ -243,19 +370,34 @@ impl ChartsView {
     pub fn update(&mut self, t: f32) -> Result<bool> {
         let refreshed = self.can_refresh && self.scroll.y_scroller.pulled;
         self.scroll.update(t);
+        // 按住够久就进多选：这一帧还按着就说明长按成立（松开时 `touch` 已经把 `press` 清掉了）。
+        if let Some((_, start, _, _)) = &self.press {
+            if t - *start >= LONG_PRESS_TIME {
+                let (_, _, _, key) = self.press.take().unwrap();
+                self.select_mode = true;
+                self.selection.insert(key);
+                // 这一下抬起时由长按负责，不再翻转选中。
+                self.suppress_tap = true;
+            }
+        }
         if let Some(transit) = &mut self.transit {
             transit.chart.illu.settle(t);
             if transit.back {
                 if transit.delete {
                     let data = get_data_mut();
                     let item = &self.charts.as_ref().unwrap()[transit.id as usize];
-                    let path = if let Some(path) = &item.chart.local_path {
-                        path.clone()
-                    } else {
-                        format!("download/{}", item.chart.info.id.unwrap())
-                    };
-                    std::fs::remove_dir_all(format!("{}/{path}", dir::charts()?))?;
-                    data.charts.remove(data.find_chart_by_path(path.as_str()).unwrap());
+                    match item.chart.local_path.clone() {
+                        // 集合式谱面只删这一档：同文件夹的其它难度、曲绘与音乐都留着。
+                        Some(path) => {
+                            dir::remove_local_chart(&path)?;
+                            data.charts.retain(|it| it.local_path != path);
+                        }
+                        None => {
+                            let path = format!("download/{}", item.chart.info.id.unwrap());
+                            std::fs::remove_dir_all(format!("{}/{path}", dir::charts()?))?;
+                            data.charts.remove(data.find_chart_by_path(path.as_str()).unwrap());
+                        }
+                    }
                     save_data()?;
                     NEED_UPDATE.store(true, Ordering::SeqCst);
                 }
@@ -283,6 +425,9 @@ impl ChartsView {
         if charts.is_empty() {
             return;
         }
+        // 多选状态在整段渲染里都要用，先拷出来，免得闭包同时借着 `self.charts`。
+        let select_mode = self.select_mode;
+        let selection = self.selection.clone();
         ui.scope(|ui| {
             ui.dx(r.x);
             ui.dy(r.y);
@@ -344,6 +489,20 @@ impl ChartsView {
                                     .size(0.48 * r.w / cw)
                                     .color(c)
                                     .draw();
+                            }
+                            // 多选模式：未选中的压暗，右上角一个方框，选中的方框填强调色、整张卡片再描一圈。
+                            if select_mode {
+                                let selected = item.chart.local_path.as_ref().is_some_and(|path| selection.contains(path));
+                                if !selected {
+                                    ui.fill_path(&path, semi_black(0.45 * c.a));
+                                }
+                                let m = 0.043;
+                                let mr = Rect::new(r.right() - m - 0.012, r.y + 0.012, m, m);
+                                ui.fill_rect(mr, theme::with_alpha(if selected { theme::ACCENT } else { theme::SURFACE_2 }, c.a));
+                                ui.border(mr, 0., c.a);
+                                if selected {
+                                    ui.outline(r, 0., 0.005, theme::with_alpha(theme::ACCENT, c.a));
+                                }
                             }
                         });
                     })

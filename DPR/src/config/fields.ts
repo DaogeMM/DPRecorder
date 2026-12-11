@@ -121,7 +121,18 @@ const PLAYER = {
     toUi: (value) => value || undefined,
   },
   playerName: { widget: 'text' },
-  playerRks: { widget: 'number', range: '≥ 0' },
+  playerRks: {
+    widget: 'number',
+    range: '> 0',
+    note: '界面留空 = null，结算界面就不画 RKS 那一行',
+    // 默认值是数字，但**可以留空**：留空要落盘成 null，不能交给 `defaultConfigValue`
+    // （那边是 `parseFloat("")` = NaN，全靠 JSON.stringify 把 NaN 写成 null 才碰巧对）
+    toConfig: (ui) => {
+      const n = parseFloat(ui.playerRks);
+      return Number.isFinite(n) ? n : null;
+    },
+    toUi: (value) => (value == null ? '' : String(value)),
+  },
   challengeColor: {
     widget: 'autocomplete',
     note: '界面是本地化色名，配置是 STD_CHALLENGE_COLORS 里的英文词',
