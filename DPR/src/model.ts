@@ -12,6 +12,9 @@ export interface ChartInfo {
   illustrator: string;
 
   chart: string;
+  /** 引擎判定的谱面格式（`rpe` / `pec` / `pgr` / `pbc` / `rizline`），由后端读谱面内容得出。
+   *  界面靠它决定显示哪套谱面配置；查询串带来的旧 info 可能没有这个字段。 */
+  format?: string | null;
   music: string;
   illustration: string;
   unlockVideo: string;
@@ -779,6 +782,8 @@ export interface RenderConfig {
   pureConfigChartNoiseDelay: number;
   /** 「定轨谱面」：把所有判定线拍平成一条横向基准线，按键按判定时刻吸附到固定轨道（谱面文件不受影响） */
   fixedLaneChart: boolean;
+  /** 「Rizline · Phi 样式」：Rizline 谱面改用 Phigros 的判定线与按键材质预览，不画 Rizline 的演出线 */
+  rizlinePhiStyle: boolean;
   /** 「定轨谱面」相邻轨道间隔：屏宽的几成，0.14 = 屏宽 14% */
   fixedLaneGap: number;
   /** 「定轨谱面」按键流速：越大落得越快 */

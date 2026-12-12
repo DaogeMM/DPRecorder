@@ -10,6 +10,7 @@ pub mod judge;
 pub mod l10n;
 pub mod parse;
 pub mod particle;
+pub mod rizline;
 pub mod scene;
 pub mod score;
 pub mod task;

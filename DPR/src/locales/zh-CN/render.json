@@ -108,5 +108,7 @@
     "snapshot-time-hint": "秒，或 mm:ss；从视频开头算",
     "snapshot-save-title": "保存谱面截图",
     "snapshot-time-invalid": "时间点格式不对，填秒数或 mm:ss",
-    "snapshot-done": "谱面截图已导出"
+    "snapshot-done": "谱面截图已导出",
+    "rl-notes": "音符",
+    "rl-multi-tip": "包里只有一张谱面时只读；多张时在这里挑要渲染的那张"
 }

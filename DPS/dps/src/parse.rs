@@ -9,6 +9,9 @@ pub use pec::parse_pec;
 mod pgr;
 pub use pgr::parse_phigros;
 
+mod rizline;
+pub use rizline::{parse_rizline, RizlineOptions};
+
 mod rpe;
 pub use rpe::{parse_rpe, RPE_HEIGHT, RPE_WIDTH, RPEChart};
 

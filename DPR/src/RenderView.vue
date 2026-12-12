@@ -37,6 +37,7 @@ import { formatLvl, useLvlField } from './lvl';
 import type { AppConfig, ChartInfo, FileDropEvent, RenderConfig } from './model';
 import type { WorkingState } from './config/types';
 import { chartModMarker, chartSideOf } from './config/chartSide';
+import { rizlineChartActive } from './config/renderNav';
 import { alignResolution } from './config/resolution';
 import { readChartConfig, withChartConfig } from './chartConfig';
 import { jumpToFirstError } from './formError';
@@ -192,6 +193,9 @@ async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) 
       chartInfo.value = (await invoke('parse_chart', { path: file })) as ChartInfo;
       markLoadedDiffLvl();
     }
+    // 从查询串带进来的 info 可能是旧结构、没有 `format`：补问一次后端，
+    // 否则「谱面」组会因为判不出格式而一直收着。
+    void fillChartFormat(file);
     // Tip 的输入框绑的是 `chartTip`、不是 `chartInfo.tip`（见下面的 ChartRowState）：
     // 换谱面时把谱面自带的那句搬进文本框，否则框里还是上一张谱面的 Tip。
     chartTip.value = chartInfo.value?.tip ?? '';
@@ -208,10 +212,142 @@ async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) 
       configView.value?.applyConfig(config);
     }
     applyChartAspectRatio();
+    // 顺手探一下这张谱面是不是 Rizline 的：是的话谱面信息那一块整块换成 Rizline 的只读条目。
+    // 普通谱面包探不出来就不动（见 `refreshRizline`）。
+    void refreshRizline(file);
   } catch (e) {
     toastError(e);
   } finally {
     loadingParsingChart.value = false;
+  }
+}
+
+/* ------------------------ Rizline 谱面（原生渲染，不转制） ------------------------
+ * 渲染页读 Rizline 谱面跟读普通谱面一样：`.zip` / 文件夹 / `chart.json` 拖进来、或从别的页
+ * 跳过来都行。引擎按 Rizline 的口径画（`DPS/dps/src/parse/rizline.rs`），比例与按键美术
+ * 仍是 Phigros 那套；谱面信息那一块的条目换成 Rizline 自己的（`chart.json` + 包根上的 `info`）。
+ * 一个包里有多张谱面时渲染只能看其中一张：选中的那张先收进
+ * `<程序目录>/dpe/RizlineToPhi/<曲名>.<难度>.pez`（`chart.json` 原样带进去，只补一份 `info`），
+ * 再照常载入。 */
+interface RizlineEntry {
+  index: number;
+  file: string;
+  title: string;
+  artist: string;
+  charter: string;
+  illustrator: string;
+  difficulty: string;
+  level: number;
+  notes: number;
+  duration: number;
+  bpm: number;
+  audio: string | null;
+  illustration: string | null;
+}
+
+interface RizlineProbe {
+  charts: RizlineEntry[];
+  audio: string | null;
+  illustration: string | null;
+  root: string;
+}
+
+interface RizlineConverted {
+  path: string;
+  notes: number;
+  name: string;
+}
+
+const rizline = ref<{ path: string; charts: RizlineEntry[] } | null>(null);
+const rizlineChartIndex = ref(0);
+const loadingRizline = ref(false);
+/** 一次性的「这次载入是多张谱面包里挑出来的一张」：`loadRizlineChart` 置上，
+ *  `refreshRizline` 见到它就跳过探测，免得把包信息换成那张临时 `.pez` 的信息。 */
+let rizlinePinned = false;
+/** 探测只认最后一次：连着拖两张谱面时，先回来的那次不许覆盖后一次的结果 */
+let rizlineToken = 0;
+
+/** 引擎判出来的谱面格式（`rpe` / `pec` / `pgr` / `pbc` / `rizline`），没载入谱面时是 `null`。 */
+const chartFormat = computed<string | null>(() => chartInfo.value?.format ?? null);
+
+/** 当前谱面是不是 Rizline —— 「谱面」这一组换成 Rizline 自己的分区，
+ *  同时告诉 App.vue：左栏的子项也跟着换。 */
+const isRizline = computed(() => chartFormat.value === 'rizline');
+
+/** 当前谱面是不是 Rizline（格式由引擎按谱面内容判）：是的话「谱面」组换成它自己的分区，
+ *  左栏子项也跟着换。 */
+const rizlineChart = computed(() => chartFormat.value === 'rizline');
+watch(rizlineChart, (active) => (rizlineChartActive.value = active), { immediate: true });
+
+const rizlineItems = computed(() =>
+  (rizline.value?.charts ?? []).map((chart, index) => ({
+    title: [chart.difficulty || '?', `${chart.notes} ${t('rl-notes')}`].join('　'),
+    value: index,
+  })),
+);
+
+/** 谱面格式只问后端（它读谱面文件内容来判，扩展名和目录名都不作数）。
+ *  已经带了 `format` 就不问；解析失败保持 `null`，界面按「还没判出来」处理。 */
+async function fillChartFormat(path: string) {
+  if (chartInfo.value?.format) return;
+  try {
+    const parsed = (await invoke('parse_chart', { path })) as ChartInfo;
+    if (chartInfo.value && !chartInfo.value.format) {
+      chartInfo.value.format = parsed.format ?? null;
+    }
+  } catch {
+    // 谱面读不出来时保持未知，交给载入那一步报错
+  }
+}
+
+/** 载入一张谱面后探一次：是 Rizline 谱面包就记下来，谱面信息那一块据此多出 Rizline 的只读条目。
+ *
+ *  `rizlinePinned` 是「这次载入的是刚从同一个包里的另一张谱面收出来的临时 `.pez`」：
+ *  那种情况下探测到的是那张临时包，不能用它盖掉包信息（否则难度下拉里只剩一张、切不回去），
+ *  所以只保留原来的 `rizline`，其它情况按探测结果刷新。**标志一次性消费**，用完立刻清掉，
+ *  中途抛错也不会留下粘住的标志位（粘住会让之后所有谱面都被当成普通谱面）。 */
+async function refreshRizline(path: string) {
+  const token = ++rizlineToken;
+  const pinned = rizlinePinned;
+  rizlinePinned = false;
+  try {
+    const probe = (await invoke('dpe_rizline_probe', { path })) as RizlineProbe | null;
+    if (token !== rizlineToken) return;
+    if (pinned) return;
+    if (!probe?.charts?.length) {
+      rizline.value = null;
+      rizlineChartIndex.value = 0;
+      return;
+    }
+    rizline.value = { path, charts: probe.charts };
+    rizlineChartIndex.value = Math.min(rizlineChartIndex.value, probe.charts.length - 1);
+  } catch {
+    if (pinned || token !== rizlineToken) return;
+    // 普通谱面包（`.pez` / 官方格式）：没有 Rizline 那套 `chart.json`，什么都不用做
+    rizline.value = null;
+    rizlineChartIndex.value = 0;
+  }
+}
+
+/** 多张谱面的包：把第 `index` 张收成 `.pez` 再载入（单张的包不走这里） */
+async function loadRizlineChart(index: number) {
+  const pack = rizline.value;
+  if (!pack) return;
+  loadingRizline.value = true;
+  try {
+    const converted = (await invoke('dpe_rizline_convert', {
+      path: pack.path,
+      chart: index,
+      // 定数用谱面自带的（0 = 不覆盖）；延迟归零，音画偏移交给渲染配置里的「偏移」
+      options: { level: 0, delay: 0 },
+    })) as RizlineConverted;
+    rizlineChartIndex.value = index;
+    rizlinePinned = true;
+    await loadChart(converted.path);
+  } catch (e) {
+    toastError(e);
+  } finally {
+    loadingRizline.value = false;
   }
 }
 
@@ -786,11 +922,16 @@ if (!isString(chartInQuery)) {
 
 const tagEditor = ref(false);
 async function checkInfo() {
+  // 谱面还没载入（解析失败 / 页面上还没有谱面）：预览与渲染都不该往下走，直接返回，
+  // 否则下面 `chartInfo.value!.tip` 会抛「Cannot read properties of null」。
+  if (!chartInfo.value) return false;
   // Tip 的输入框绑的是 `chartTip`（见 ChartRowState），不是 `chartInfo.tip`：
   // 渲染 / 预览 / 存 info.yml 之前先并回谱面信息，空串写 null —— 引擎在 `info.tip` 为 None 时
   // 会从 tips.txt 里随机抽一条，不并回去的话用户写的那句就白写了。
   chartInfo.value!.tip = chartTip.value.trim().length ? chartTip.value : null;
-  const { valid, errors } = await form.value!.validate();
+  // 表单还没挂上（换谱面途中、或谱面信息那一块被替换掉）：不校验，放行
+  if (!form.value) return true;
+  const { valid, errors } = await form.value.validate();
   if (!valid) {
     // 谱面信息在整页最下面，标红的小字用户看不到：把用户带到出错的控件上再提示
     toast(jumpToFirstError(errors) ?? t('has-error'), 'error');
@@ -880,11 +1021,13 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
     <div class="render-view__scroll">
       <!-- 谱面信息固定在整页最上面(ConfigView 的 chart-head 横幅 + chart-info 表单两个插槽)
            横幅 = 曲绘背景 + 曲名/难度/定数/谱师; 未导入谱面时横幅自己显示拖放提示 -->
-      <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
+      <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" :rizline-chart="rizlineChart" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
           <template #chart-head>
             <ChartHero :info="chartInfo" :path="chartPath"></ChartHero>
           </template>
           <template #chart-info>
+            <!-- Rizline 谱面与普通谱面共用这一张谱面信息表单（曲名 / 曲师 / 难度… 都能改），
+                 只在网格里多出「音符 / BPM / 时长」三条只读值，难度标识在多张谱面的包里换成下拉。 -->
             <v-form ref="form" validateOn="eager" v-if="chartInfo">
           <!-- 格式与配置页一致：曲名、曲师、谱师、画师一行两个，谱面文件、音乐文件、
                曲绘文件、难度、定数一行三个，简介与 Tip 各自一行一个。用配置页那套
@@ -925,8 +1068,19 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
             <CfgField :label="t('info.illustration')" :tip="t('info.illustration-tip')" :default="''">
               <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.illustration"></v-text-field>
             </CfgField>
-            <CfgField :label="t('info.diff')" :tip="t('info.diff-tip')" :default="''">
-              <v-text-field type="text" density="compact" hide-details="auto" v-model="chartInfo.diff"></v-text-field>
+            <CfgField :label="t('info.diff')" :tip="rizlineItems.length > 1 ? t('rl-multi-tip') : t('info.diff-tip')" :default="''">
+              <!-- Rizline 包里有多张谱面：这一格换成下拉，选哪张就把哪张收成临时谱面再载入 -->
+              <v-select
+                v-if="isRizline && rizlineItems.length > 1"
+                :model-value="rizlineChartIndex"
+                :items="rizlineItems"
+                :loading="loadingRizline"
+                density="compact"
+                hide-details="auto"
+                variant="outlined"
+                @update:model-value="(value) => loadRizlineChart(Number(value))"
+              ></v-select>
+              <v-text-field v-else type="text" density="compact" hide-details="auto" v-model="chartInfo.diff"></v-text-field>
             </CfgField>
             <CfgField :label="t('info.lvl')" :tip="t('info.lvl-tip')" :default="''">
               <!-- 定数可以是 0 / 空（官谱里常见 `Lv.0.0`、也可能没写）：只拦负数和乱写，不拦空 -->

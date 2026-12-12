@@ -7,7 +7,13 @@ const { t } = useI18n();
 
 // 谱面是否已导入(由 RenderView 传入): 导入后在本页最下面显示"谱面信息"插槽内容
 // showDropHint 只有"渲染参数"页会传(它是唯一支持拖动导入谱面的页面), 批量页不传, 因此批量页不会出现拖入提示
-defineProps<{ hasChart?: boolean; showDropHint?: boolean }>();
+defineProps<{
+  hasChart?: boolean;
+  showDropHint?: boolean;
+  /** 当前谱面是 Rizline：判定线、按键、演出全由谱面包决定，Phigros 那套开关改了不生效，
+   *  「谱面」组换成 Rizline 自己的分区（`sec-rizline`）。 */
+  rizlineChart?: boolean;
+}>();
 
 /** 界面里任何一处配置改动都会（防抖后）从这里发出去：
  *  - `change` 只在这一批确实把界面改脏了时发：批量页拿它更新那份临时配置；
@@ -293,6 +299,8 @@ const {
   clockParadoxSpFlash1On, clockParadoxSpFlash1Fade, clockParadoxSpFlash2On, clockParadoxSpFlash2Fade, clockParadoxSpFlash3On, clockParadoxSpFlash3Fade, clockParadoxSpFlash4On, clockParadoxSpFlash4Fade,
   // 界面独占的槽位
   hwAccel, maxParticlesText, judgeRangeTransition, respack, encoder, judgeMode, chartModOrder,
+  // Rizline「Phi 样式」：只长在「谱面 → Rizline」分区里（Rizline 谱面下取代 Phigros 那一组）
+  rizlinePhiStyle,
 } = toRefs(ui);
 
 /** 选中资源包的缺失说明：包在但缺文件时点名，整个不在时笼统提示。 */
@@ -879,6 +887,16 @@ defineExpose({
                它改的是同一份渲染配置，所以这里的字段与顺序表同步都还留着。 -->
           <!-- ===== 文本框在后 ===== -->
           <!-- 「偏移」与「总分」不在本分区：「渲染参数」的空状态（未导入谱面）里也能改。 -->
+          <!-- 宽 : 高（整屏画幅比）排在「分辨率」前面：改比例会顺带把分辨率换成同比例，
+               先定画幅再定像素更顺；Rizline 谱面的「谱面」组整块被替换，放这里才一直够得着。
+               配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
+               `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值。
+               两个框按剩余宽度平分（原来各限 96px，整行比上下两格窄一截）。 -->
+          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
+            <span class="cfg-colon">:</span>
+            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
+          </CfgField>
           <CfgField field="resolution">
             <v-combobox density="compact" hide-details="auto" :items="resolutionList" :rules="[resolutionRule]" v-model="resolution" @update:model-value="commitResolution"></v-combobox>
           </CfgField>
@@ -926,8 +944,21 @@ defineExpose({
       </PhiSection>
     </PhiGroup>
 
-    <!-- ===== 谱面 ===== -->
+    <!-- ===== 谱面 =====
+         Rizline 谱面的判定线 / 按键 / 演出全由谱面包自己决定，Phigros 那套开关改了不生效：
+         这一组换成 Rizline 自己的分区（`rizlineChart`），下面的 Phigros 分区整块不渲染。 -->
     <PhiGroup id="grp-chart" :title="t('title.chart')">
+      <template v-if="rizlineChart">
+        <PhiSection id="sec-rizline" :title="t('title.rizline')">
+          <div class="cfg-grid">
+            <!-- 关 = 按键是 Rizline 的圆形材质，也不画 DPS 的 HUD；
+                 开 = 按键换成 Phigros 的 TAP / HOLD / DRAG 材质，HUD 与背景也换成 DPS 的。
+                 判定线、轨道与镜头缩放两种模式都照谱面原样。 -->
+            <CfgSwitch field="rizlinePhiStyle" v-model="rizlinePhiStyle" />
+          </div>
+        </PhiSection>
+      </template>
+      <template v-else>
       <!-- ===== 功能之间的先后关系 =====
            上级没启用时，下级一律绑定 disabled（变灰、不可改），表达式就是「取反那个上级开关」。
            注意要带上整条上级链: 上级被灰掉时它自己的值还留着，所以下级得把链条上每一级都取反写进去
@@ -1011,15 +1042,7 @@ defineExpose({
             </div>
           </PhiSubMenu>
           <CfgSwitch field="effectChartInput" v-model="effectChartInput" />
-          <!-- 宽 : 高：整屏画幅比（先于「谱面缩放」：一个定画幅，一个定谱面在画幅里的占比）。 -->
-          <CfgField :label="`${t('width')} : ${t('height')}`" :tip="t('width-height-tip')" :default="'16 : 9'">
-            <!-- 配置里只存一个比值（`aspectRatio`），这两个框是它的显示形式（见本文件上面的
-                 `aspectWidth / aspectHeight` 与 `commitAspect()`）；两个框都改完才写回比值。
-                 两个框按剩余宽度平分（原来各限 96px，整行比上下两格窄一截）。 -->
-            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectWidth" @update:modelValue="commitAspect()"></v-text-field>
-            <span class="cfg-colon">:</span>
-            <v-text-field type="number" density="compact" hide-details="auto" style="flex: 1 1 0; min-width: 0" :rules="[RULES.positive]" v-model="aspectHeight" @update:modelValue="commitAspect()"></v-text-field>
-          </CfgField>
+          <!-- 「宽 : 高」搬到了「渲染参数」的「分辨率」前面。 -->
           <CfgField field="chartRatio" :label="t('chart-ratio')"><v-text-field density="compact" hide-details="auto" type="number" :rules="[RULES.notEmpty, RULES.positive]" :model-value="String(chartRatio)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) chartRatio = n; }"></v-text-field></CfgField>
           <!-- 判定偏移与上隐 / 下隐窗口都是谱面怎么呈现的数值，挨着「谱面缩放」排：
                缩放 → 偏移 → 窗口。三项都是配置项，会进预设与 config.toml。 -->
@@ -1315,6 +1338,7 @@ defineExpose({
           </PhiSubMenu>
         </div>
       </PhiSection>
+      </template>
     </PhiGroup>
 
 
@@ -1469,6 +1493,7 @@ defineExpose({
    中文会掉到难看的默认字体上；这里跟随全局 UI 字体（含中文回退），并放松行距。
    左内边距 = `.cfg-grid` 的 4px + 条目自带的 `0 12px`，让说明文字与上面那个 `full` 条目的
    条目名左边缘对齐（弹窗皮肤见 `design/config.css` 的 `.phi-config-dialog*`）。 */
+
 .file-name-format-tip {
   font-family: var(--phi-font-family);
   font-size: 0.8125rem;

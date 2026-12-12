@@ -36,6 +36,15 @@ android {
     // .so 由交叉编译后手工放进 src/main/jniLibs，不进仓库。
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
 
+    // 16 KB 页面：.so 必须不压缩、且按 16 KB 对齐地打进 APK，否则 Android 15 起会弹
+    // 「不符合 16 KB 对齐要求」，16 KB 页面机型上直接加载失败。`libdps_ui.so` 自己的
+    // LOAD 段对齐由 `dps-ui/build.rs` 里的 `-Wl,-z,max-page-size=16384` 负责。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false

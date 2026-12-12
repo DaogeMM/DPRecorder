@@ -18,7 +18,7 @@ use crate::{
     gyro::GYRO,
     info::{ChartFormat, ChartInfo},
     judge::Judge,
-    parse::{RPE_WIDTH, parse_extra, parse_pec, parse_phigros, parse_rpe},
+    parse::{RPE_WIDTH, parse_extra, parse_pec, parse_phigros, parse_rpe, parse_rizline},
     time::TimeManager,
     ui::{RectButton, TextPainter, Ui}
 };
@@ -282,6 +282,9 @@ pub struct GameScene {
     pub mode: GameMode,
     pub res: Resource,
     pub chart: Chart,
+    /// Rizline 谱面的原生渲染状态：画面整块由它接管，`chart.lines` 只用于判定与进度条。
+    /// 「Phi 样式」不改几何，只把按键贴图换成 DPS 的皮肤、并让 DPS 的 HUD 叠上来。
+    rizline: Option<crate::rizline::RizlineRender>,
     pub judge: Judge,
     pub gl: InternalGlContext<'static>,
     player: Option<BasicPlayer>,
@@ -403,6 +406,17 @@ impl GameScene {
     pub const FADEOUT_TIME: f64 = WAIT_TIME + Self::WAIT_AFTER_TIME;
 
     pub async fn load_chart_bytes(fs: &mut dyn FileSystem, info: &ChartInfo) -> Result<Vec<u8>> {
+        // 超过上限的谱面整份读进来会在解析前把手机撑爆：直接报错，别让系统杀进程。
+        if let Ok(size) = fs.file_size(&info.chart).await {
+            if size > crate::fs::MAX_CHART_FILE_SIZE {
+                bail!(
+                    "Chart file {} is too large to load ({}, limit {})",
+                    info.chart,
+                    crate::fs::human_size(size),
+                    crate::fs::human_size(crate::fs::MAX_CHART_FILE_SIZE)
+                );
+            }
+        }
         if let Ok(bytes) = fs.load_file(&info.chart).await {
             return Ok(bytes);
         }
@@ -549,6 +563,8 @@ impl GameScene {
                 if text.starts_with('{') {
                     if text.contains("\"META\"") {
                         ChartFormat::Rpe
+                    } else if text.contains("\"linePoints\"") {
+                        ChartFormat::Rizline
                     } else {
                         ChartFormat::Pgr
                     }
@@ -563,11 +579,26 @@ impl GameScene {
             ChartFormat::Rpe => parse_rpe(&text?, fs, extra).await,
             ChartFormat::Pgr => parse_phigros(&text?, extra),
             ChartFormat::Pec => parse_pec(&text?, extra),
+            ChartFormat::Rizline => parse_rizline(
+                &bytes,
+                extra,
+                crate::parse::RizlineOptions { offset: info.offset, ..Default::default() },
+            ),
             ChartFormat::Pbc => {
                 let mut r = BinaryReader::new(Cursor::new(bytes));
                 r.read()
             }
         }?;
+        // 「物量爆炸」谱面：按键数超过上限就直接报错。解析本身已经吃掉一大块内存，
+        // 再让每帧把这些按键走一遍，手机上只会卡到被系统杀掉，不如打开时就说清楚放不下。
+        let notes = chart.lines.iter().map(|it| it.notes.len()).sum::<usize>();
+        if notes > crate::fs::MAX_CHART_NOTES {
+            bail!(
+                "Chart {} has too many notes ({notes}, limit {})",
+                info.chart,
+                crate::fs::MAX_CHART_NOTES
+            );
+        }
         if load_textures {
             chart.load_textures(fs).await?;
         }
@@ -696,6 +727,10 @@ impl GameScene {
 
         let judge = Judge::new(&chart, res.info.berry_hold);
 
+        // Rizline 谱面：画面交给 [`crate::rizline`] 的原生管线，`chart.lines` 只管判定。
+        // 管线带状态（已出手的按键、命中特效的余时），所以挂在场景上而不是谱面上。
+        let chart_rizline = chart.rizline.take().map(crate::rizline::RizlineRender::new);
+
         let exercise_range = offset + res.config.play_start_time..res.track_length;
         
         // Prepare extra sfx from chart.hitsounds
@@ -742,6 +777,7 @@ impl GameScene {
             mode,
             res,
             chart,
+            rizline: chart_rizline,
             judge,
             gl: unsafe { get_internal_gl() },
             player,
@@ -906,6 +942,8 @@ impl GameScene {
         self.effects = effects;
         self.chart = chart;
         self.judge = judge;
+        // 重新载入时把原生渲染状态一起换掉（换谱面 / 改配置后都会走到这里）。
+        self.rizline = self.chart.rizline.take().map(crate::rizline::RizlineRender::new);
         self.bad_notes.clear();
         self.res.disable_hit_fx = true;
         Ok(())
@@ -1390,6 +1428,12 @@ impl GameScene {
         }
         if tm.now() as f32 - self.pause_first_time <= PAUSE_CLICK_INTERVAL {
             ui.fill_circle(pause_center.x, pause_center.y, 0.05 * scale_ratio, Color::new(1., 1., 1., 0.5));
+        }
+
+        // 「Rizline 谱面」的原生画面：分数、连击、曲名、难度这些 HUD 由 `rizline` 模块按 Rizline
+        // 的排版画，DPS 这套不再叠上去。开了「Phi 样式」时 HUD 换回 DPS 的，照旧往下画。
+        if self.rizline.is_some() && !res.config.rizline_phi_style {
+            return Ok(());
         }
 
         // 「Milthm 界面」整套重画：只换游玩 HUD，不碰判定线、按键皮肤与结算。
@@ -2907,8 +2951,41 @@ impl Scene for GameScene {
         set_camera(&chart_camera);
         self.gl.quad_gl.render_pass(chart_onto.map(|it| it.render_pass));
         res.line_debug_labels.clear();
-        self.chart.render(ui, res);
-
+        // Rizline 谱面的画面整块交给移植来的渲染器（判定线、轨道、演出、镜头缩放都按谱面原样）。
+        // 「Phi 样式」把按键贴图与打击特效换成 DPS 资源包里那套，位置、大小、下落与缩放全不动。
+        if let Some(rizline) = self.rizline.as_ref() {
+            let vp = chart_camera.viewport.unwrap_or((0, 0, ui.viewport.2, ui.viewport.3));
+            let skin = res.config.rizline_phi_style.then_some(&res.res_pack.note_style);
+            // 「Phi 样式」的背景由 Rizline 相机自己重铺一遍：引擎那层背景写在离屏 FBO 上，
+            // 从那台相机看过去是空的。
+            let background = skin.map(|_| crate::rizline::PhiBackground {
+                solid: res.config.solid_bg,
+                texture: res.config.render_bg.then_some(&res.background),
+                dim: res.config.render_bg_dim,
+            });
+            // 打击特效：引擎粒子挂在谱面相机上，Rizline 这里换了自己的相机，坐标对不上，
+            // 所以把资源包里的 `hit_fx` 图集交给 Rizline 的渲染器自己放（图与时长同源）。
+            let hit_fx = skin.map(|_| crate::rizline::PhiHitFx {
+                texture: &res.res_pack.hit_fx,
+                cols: res.res_pack.info.hit_fx.0,
+                rows: res.res_pack.info.hit_fx.1,
+                duration: res.res_pack.info.hit_fx_duration,
+                scale: res.res_pack.info.hit_fx_scale,
+                // 颜色直接问 Phigros 那一侧要，别在这里再写一份配色。
+                color: crate::core::Note::hit_fx_color(&*res, true, &crate::core::NoteKind::Click),
+            });
+            rizline.render(
+                &mut self.gl,
+                res.chart_onto(),
+                vp,
+                res.time,
+                skin,
+                background,
+                hit_fx,
+            );
+        } else {
+            self.chart.render(ui, res);
+        }
         // 打击特效（`emitter`）与坏键标记跟谱面同一层：拖影下必须画进累积缓冲。
         // 若这里回落到默认 framebuffer（拖影没有 `chart_target`，旧写法就会回落到屏幕），
         // 它们画在屏幕上、随后被整块拷屏的累积画面盖掉 —— 拖影下看不到打击特效就是这个原因。
@@ -2917,7 +2994,7 @@ impl Scene for GameScene {
         self.bad_notes.retain(|dummy| dummy.render(res));
         let t = tm.real_time();
         let dt = (t - std::mem::replace(&mut self.last_update_time, t)) as f32;
-        if res.config.particle {
+        if res.config.particle && self.rizline.is_none() {
             res.emitter.draw(dt);
         }
 

@@ -404,6 +404,8 @@ const CHART = {
   // 「定轨谱面」：一个开关 + 四个参数，与纯配置谱面同族（同样不能写 `uiValue: 'number'`）。
   // 界面在隐藏的「测试」分区里（`sec-chart-test`），且不参与「谱面修改」的落地顺序。
   fixedLaneChart: { widget: 'checkbox' },
+  // 「Rizline · Phi 样式」：单个开关，界面在「谱面」组里 Rizline 自己的分区（`sec-rizline`）。
+  rizlinePhiStyle: { widget: 'checkbox' },
   fixedLaneGap: { widget: 'number', range: '≥ 0' },
   fixedLaneSpeed: { widget: 'number', range: '> 0' },
   fixedLaneLineY: { widget: 'number', range: '0~1' },

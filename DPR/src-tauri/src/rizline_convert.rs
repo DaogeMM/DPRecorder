@@ -1,7 +1,8 @@
-//! Rizline 转谱的两条 tauri 命令。
+//! Rizline 谱面包的两条 tauri 命令。
 //!
-//! 转换本身在 `src/dpe/rizline.rs`，这里只补上 tauri 这一侧必须存在的东西：
-//! 把路径交给它、把生成好的 `.pez` 写进编辑器的输出目录。做法与 `pjsk_convert.rs` 一致。
+//! 打包本身在 `src/dpe/rizline.rs`，这里只补上 tauri 这一侧必须存在的东西：
+//! 把路径交给它、把打好的 `.pez` 写进编辑器的输出目录。做法与 `pjsk_convert.rs` 一致。
+//! 谱面内容原样带进包（不做任何转制），由引擎原生解析。
 
 #[path = "dpe/rizline.rs"]
 mod rizline;
@@ -11,7 +12,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use tauri::ipc::InvokeError;
 
-/// 转换产物的目录：`<程序目录>/dpe/RizlineToPhi`（Rizline → Phigros）。
+/// 多谱面包收成 `.pez` 时用的目录：`<程序目录>/dpe/RizlineToPhi`。
 const RIZLINE_DIR: &str = "RizlineToPhi";
 
 /// 转换结果：写到哪里、转进来多少音符。
@@ -25,13 +26,16 @@ pub struct Converted {
     pub name: String,
 }
 
-/// 探明一个输入里能转什么：几张谱面、包里有哪些音频与曲绘。
+/// 探明一个输入里能读什么：几张谱面、包里有哪些音频与曲绘。
 #[tauri::command]
 pub async fn dpe_rizline_probe(path: String) -> Result<rizline::Probe, InvokeError> {
     crate::wrap_async(async move { open(&path)?.probe() }).await
 }
 
-/// 转换第 `chart` 张谱面，落到 `<程序目录>/dpe/RizlineToPhi/<曲名>.<难度>.pez`，返回它的路径。
+/// 收第 `chart` 张谱面，落到 `<程序目录>/dpe/RizlineToPhi/<曲名>.<难度>.pez`，返回它的路径。
+///
+/// 单个谱面的包用不着这一步（引擎直接读包里的 `chart.json`）；只有包里有多张谱面、
+/// 渲染页要切换难度时才用它把选中的那一张单独收成一个包。
 #[tauri::command]
 pub async fn dpe_rizline_convert(
     path: String,
@@ -56,14 +60,6 @@ pub async fn dpe_rizline_convert(
         })
     })
     .await
-}
-
-/// Rizline 转谱的输出目录：`<程序目录>/dpe/RizlineToPhi`。页面用它列已经生成过的谱面包。
-#[tauri::command]
-pub fn get_dpe_rizline_dir_path() -> Result<String, InvokeError> {
-    crate::common::dpe_output_dir(RIZLINE_DIR)
-        .map(|path| path.to_string_lossy().to_string())
-        .map_err(InvokeError::from_anyhow)
 }
 
 fn open(path: &str) -> Result<rizline::Source> {

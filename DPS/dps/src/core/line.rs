@@ -164,6 +164,16 @@ impl JudgeLineCache {
     }
 }
 
+/// 物量超过这个数就算「压测谱面」：逐帧只更新判定窗口附近的按键，见 [`JudgeLine::update`]。
+pub const LARGE_NOTE_COUNT: usize = 10_000;
+
+/// 「压测谱面」里离判定还很远的按键不必逐帧更新，提前量取这么多秒。
+///
+/// 判定由 `Judge` 自己的时间游标推进，不依赖这里；这些按键既判不到、也画不到屏幕上
+/// （渲染只扫屏幕高度以内的那一小段）。10 秒足够覆盖流速拉到顶时按键从屏幕外滑进来的距离，
+/// 又远小于整张谱面的时长，物量越大省得越多。
+const LARGE_NOTE_FAR_HORIZON: f64 = 10.;
+
 pub struct JudgeLine {
     pub object: Object,
     pub color: Anim<Color>,
@@ -234,9 +244,18 @@ impl JudgeLine {
         //   });
         //   retain 在删除元素时需要将后续所有元素前移（memmove），开销为 O(n)
 
+        // 「压测谱面」（物量 > 10 000）逐帧只更新判定窗口附近的按键：远处那些每帧 `set_time`
+        // 一次就要采样一整套动画，几万物量时这一项就是每帧几十万次查找，手机直接卡死。
+        // 它们本来也判不到、画不到，跳过不影响判定与显示；正常谱面走全量更新，行为不变。
+        let far_limit = (self.notes.len() > LARGE_NOTE_COUNT).then(|| res.time + LARGE_NOTE_FAR_HORIZON);
+
         let mut i = 0;
         while i < self.cache.update_order.len() {
             let id = self.cache.update_order[i];
+            if far_limit.is_some_and(|limit| self.notes[id as usize].time > limit) {
+                i += 1;
+                continue;
+            }
             let note = &mut self.notes[id as usize];
             note.update(res, rot, &tr, &mut ctrl_obj, line_height, bpm_list, index);
             if note.dead() {

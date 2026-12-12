@@ -406,6 +406,8 @@ impl Default for RenderConfig {
             pure_config_chart_noise_delay: 0.,
             // 定轨谱面：默认关闭（与前端 DEFAULT_RENDER_CONFIG、config.toml 一致）
             fixed_lane_chart: false,
+            // Rizline「Phi 样式」：默认关闭（原生画面）—— 与前端 DEFAULT_RENDER_CONFIG 一致
+            rizline_phi_style: false,
             fixed_lane_gap: 0.14,
             fixed_lane_speed: 2.8,
             fixed_lane_line_y: 0.1,

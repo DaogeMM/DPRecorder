@@ -165,6 +165,9 @@ pub(crate) fn detect_format(info: &ChartInfo, text: &str) -> Result<Format> {
         Some(ChartFormat::Pec) | Some(ChartFormat::Pbc) => {
             bail!("只有 rpe 与官方格式的谱面能做这一步（pec / pbc 不支持）")
         }
+        Some(ChartFormat::Rizline) => {
+            bail!("只有 rpe 与官方格式的谱面能做这一步（rizline 的判定线随时间变形，不能按条目合并）")
+        }
         None => sniff_format(text),
     }
 }

@@ -24,6 +24,9 @@ Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方
    │  └─ DPS/   ← 本仓库的引擎，整个目录是它的 fork
    └─ Phira-Pro（Phira-Pro，GPL-3.0）
       └─ DPS/dps/src/core/block_area/   ← 噪域（blockArea）实现，逐字移植
+
+RE:CH-RZL-RUST（CHCAT1320，MIT，Rizline 播放器 / 离线渲染器，不在这条谱系上）
+└─ DPS/dps/src/rizline/   ← Rizline 谱面的判定线、按键与演出，逐行移植
 ```
 
 | 本仓库 | 直接上游 | 许可证 |
@@ -31,6 +34,7 @@ Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方
 | `DPR/`（渲染器，crate `dpr`） | [2278535805/Phi-Recorder](https://github.com/2278535805/Phi-Recorder)（旧名 `phigros-recorder`、`Not-Phira-render`，旧地址会重定向），再往上 [TeamFlos/phira-render](https://github.com/TeamFlos/phira-render) | GPL-3.0（含按 Apache-2.0 提供的上游代码，单向兼容） |
 | `DPS/`（引擎，crate `dps` / `dps-ui` / `dps-main` / `prpr-avc` / `prpr-pbc`） | [2278535805/phire](https://github.com/2278535805/phire)，再往上 [TeamFlos/phira](https://github.com/TeamFlos/phira) 的 `prpr` 引擎 | GPL-3.0 |
 | `DPS/dps/src/core/block_area/`（噪域） | [Phira-Pro/Phira-Pro](https://github.com/Phira-Pro/Phira-Pro) | GPL-3.0 |
+| `DPS/dps/src/rizline/`（Rizline 谱面渲染） | [CHCAT1320/re-ch-rzl-rust](https://github.com/CHCAT1320/re-ch-rzl-rust)（RE:CH-RZL-RUST，Rizline 播放器与离线渲染器）—— 只去掉音频播放、按本仓库的 macroquad fork 调了文字接口，绘制逻辑原样移植 | MIT（`LICENSES/MIT-ch-rzl-rust.txt`；与 GPL-3.0 兼容，并入后整体按 GPL-3.0 分发） |
 
 上游依赖里还有几个自定义 fork，都在 `github.com/2278535805/` 下：[`prpr-macroquad`](https://github.com/2278535805/prpr-macroquad)、[`prpr-miniquad`](https://github.com/2278535805/prpr-miniquad)、[`sasa`](https://github.com/2278535805/sasa)、[`oboe-rs`](https://github.com/2278535805/oboe-rs) —— 它们对应的上游项目（macroquad / miniquad / sasa / oboe-rs）版权归各自作者。逐项出处与致谢见 [`NOTICE`](NOTICE)。
 
@@ -38,6 +42,7 @@ Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方
 
 - **渲染**：图形界面单张 / 排队批量渲染，也可走命令行：`--render` 单张、`--batch <目录>` 渲完一轮、`--watch <目录>` 常驻监视新谱面；另有 `--preview` / `--play` / `--tweakoffset`。
 - **编辑与转谱**：导入 Malody / PJSK / Berry / Rizline 等谱面，统一排版后修改、预览、导出。
+- **Rizline**：渲染页可以直接打开 Rizline 谱面包（`chart.json` + `info` + 音乐 + 曲绘），判定线、按键与演出由移植自 RE:CH-RZL-RUST 的渲染器原样绘制，不走 Phigros 那一套；谱面元数据从包里读，界面上那组「谱面」配置对 Rizline 谱面隐藏。
 - **预设分享**：渲染配置存成预设后，可在配置页「导出到剪贴板 / 从剪贴板导入」互相传。
 - **更新提示**：启动时查一次 GitHub 最新 release，有新版本在标题栏提示并链接到 release 页（只提示，不自动安装）。
 

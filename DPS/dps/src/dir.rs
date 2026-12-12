@@ -67,6 +67,12 @@ impl Dir {
         Ok(self.join(p)?.exists())
     }
 
+    /// 文件大小（字节）。只问元数据，不读内容。
+    #[inline]
+    pub fn file_size(&self, p: impl AsRef<Path>) -> Result<u64> {
+        Ok(std::fs::metadata(self.join(p)?)?.len())
+    }
+
     #[inline]
     pub fn read(&self, p: impl AsRef<Path>) -> Result<Vec<u8>> {
         Ok(std::fs::read(self.join(p)?)?)

@@ -34,6 +34,9 @@ const PROGRESS_BAR_COLOR: Color = Color::new(0.565, 0.565, 0.565, 1.0);
 pub struct Chart {
     pub offset: f64,
     pub lines: Vec<JudgeLine>,
+    /// Rizline 谱面的**原始数据**：只有 `chart.json` 谱面才有，画面由 [`crate::rizline`] 的
+    /// 原生管线画，`lines` 只管判定与进度条。
+    pub rizline: Option<crate::rizline::Chart>,
     pub bpm_list: RefCell<BpmList>,
     pub settings: ChartSettings,
     pub extra: ChartExtra,
@@ -155,6 +158,7 @@ impl Chart {
         Self {
             offset,
             lines,
+            rizline: None,
             bpm_list: RefCell::new(bpm_list),
             settings,
             extra,

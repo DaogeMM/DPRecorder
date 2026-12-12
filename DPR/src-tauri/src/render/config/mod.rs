@@ -733,6 +733,10 @@ pub struct RenderConfig {
     /// 「定轨谱面」：把所有判定线拍平成一条横向基准线，按键按判定时刻吸附到固定轨道
     /// （见 dps 的 `core::fixed_lane`）。与「纯配置谱面」互不影响，谱面文件不受影响，默认关闭。
     pub fixed_lane_chart: bool,
+    /// 「Rizline · Phi 样式」：Rizline 谱面的按键换成 Phigros 的 TAP / HOLD / DRAG 材质，
+    /// 界面也换成 DPS 自己的；判定线、轨道、演出与镜头缩放照谱面原样（见 dps 的 `rizline` 模块）。
+    /// 关闭时按键是 Rizline 的圆形材质、也不画 DPS 的 HUD。谱面文件不受影响，默认关闭。
+    pub rizline_phi_style: bool,
     /// 「定轨谱面」相邻轨道间隔：屏宽的几成，`0.14` 就是屏宽的 14%
     pub fixed_lane_gap: f32,
     /// 「定轨谱面」按键流速：越大落得越快

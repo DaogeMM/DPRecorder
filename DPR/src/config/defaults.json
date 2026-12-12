@@ -387,6 +387,7 @@
   "pureConfigChartNoiseTime": 0.13,
   "pureConfigChartNoiseDelay": 0.0,
   "fixedLaneChart": false,
+  "rizlinePhiStyle": false,
   "fixedLaneGap": 0.14,
   "fixedLaneSpeed": 2.8,
   "fixedLaneLineY": 0.1,

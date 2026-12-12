@@ -937,6 +937,10 @@ pub struct Config {
     /// 「纯配置谱面 · 竖判定线」：判定时刻的角度接近竖直的按键分到屏幕左右两条竖判定线上，
     /// 横判定线只留横向的按键（见 `core::pure_config`）。默认打开。
     pub pure_config_chart_side_lines: bool,
+    /// 「Rizline · Phi 样式」：Rizline 谱面的按键换成 Phigros 的 TAP / HOLD / DRAG 材质，
+    /// 界面（连击、分数、曲名）也换成 DPS 自己的。判定线、轨道、演出与镜头缩放照谱面原样
+    /// （见 `crate::rizline`）。关闭时按键是 Rizline 的圆形材质、也不画 DPS 的 HUD。默认关闭。
+    pub rizline_phi_style: bool,
     /// 「纯配置谱面」竖判定线距**最近那条屏幕竖边**的距离：`0.5` 是屏幕正中、`0.1` 是离边一成。
     pub pure_config_chart_side_x: f32,
     /// 「纯配置谱面」竖直判定的角度阈值：判定时刻的角度与水平方向相差多少度以内仍算横向按键。
@@ -1489,6 +1493,7 @@ impl Default for Config {
             pure_config_chart_line_y: 0.1,
             pure_config_chart_speed: 2.8,
             pure_config_chart_side_lines: true,
+            rizline_phi_style: false,
             pure_config_chart_side_x: 0.05,
             pure_config_chart_angle: 45.,
             pure_config_chart_noise: true,

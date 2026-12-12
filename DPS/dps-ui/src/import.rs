@@ -30,6 +30,17 @@ use uuid::Uuid;
 /// 导入来源的最大层级：用户误选了很深的一整个目录树时不至于一直往下走。
 const MAX_DEPTH: usize = 6;
 
+/// 一次导入允许解出来的总字节数（4 GiB）。
+///
+/// 要能装下 [`fs::MAX_CHART_FILE_SIZE`]（2 GiB）的谱面文件再加上音乐与曲绘，所以比谱面文件上限
+/// 再宽一倍。超过这个量的基本是误选的整个磁盘目录，解出来会先把手机磁盘撑满，不如在解压前就拒绝。
+const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// 谱面文件超过 [`fs::MAX_CHART_FILE_SIZE`] 时的报错。
+fn chart_too_large_error(name: &str, size: u64) -> anyhow::Error {
+    anyhow::Error::msg(itl!("chart-too-large", name => name, size => fs::human_size(size)))
+}
+
 /// 信息文件的名字（`info.yml` / `info_EZ.txt` …）。
 fn is_info_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
@@ -88,8 +99,43 @@ fn is_chart_dir(path: &Path) -> bool {
     false
 }
 
+/// 压缩包解压后的总字节数，取自 zip 中央目录（不解压内容）。读不了中央目录时返回 0，
+/// 交给后面 `unzip_into` 自己报错。
+fn archive_size(path: &Path) -> u64 {
+    let Ok(file) = std::fs::File::open(path) else { return 0 };
+    let Ok(mut zip) = zip::ZipArchive::new(BufReader::new(file)) else { return 0 };
+    (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|it| it.size())).sum()
+}
+
+/// 目录里文件的总字节数；超过 `remaining` 就提前返回，不用把整棵树走完。
+fn dir_size(path: &Path, remaining: u64) -> u64 {
+    let mut total = 0;
+    let Ok(entries) = std::fs::read_dir(path) else { return total };
+    for entry in entries.flatten() {
+        if total > remaining {
+            return total;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        total += if meta.is_dir() {
+            dir_size(&entry.path(), remaining.saturating_sub(total))
+        } else {
+            meta.len()
+        };
+    }
+    total
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name().map(|it| it.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// 把一个来源（压缩包 / 散装单文件）解到暂存区，返回解出来的目录。
 fn extract(path: &Path, staging: &Path) -> Result<PathBuf> {
+    let total = archive_size(path);
+    if total > MAX_IMPORT_BYTES {
+        let size = fs::human_size(MAX_IMPORT_BYTES);
+        bail!(itl!("pack-too-large", name => display_name(path), size => size));
+    }
     let dir = staging.join(Uuid::new_v4().to_string());
     std::fs::create_dir_all(&dir)?;
     unzip_into(BufReader::new(File::open(path)?), &Dir::new(&dir)?, true)?;
@@ -122,6 +168,10 @@ fn collect_sources(path: &Path, staging: &Path, out: &mut Vec<PathBuf>, depth: u
         collect_sources(&dir, staging, out, depth + 1)?;
     } else if is_chart_file(path) {
         // 散装单文件谱面：单独拷进一个文件夹，后面按单谱面文件夹处理
+        let size = std::fs::metadata(path).map(|it| it.len()).unwrap_or(0);
+        if size > fs::MAX_CHART_FILE_SIZE {
+            return Err(chart_too_large_error(&display_name(path), size));
+        }
         let dir = staging.join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&dir)?;
         std::fs::copy(path, dir.join(path.file_name().unwrap()))?;
@@ -256,11 +306,42 @@ pub async fn local_chart_entries(local: &str, added: Option<DateTime<Utc>>) -> R
     Ok(res)
 }
 
+/// 文件夹根上那个谱面文件（`json` / `pec` / `pgr`）的大小，超过上限就返回 `(名字, 字节数)`。
+///
+/// 谱面文件夹里除了谱面还有音乐、曲绘，只看「文件夹总大小」挡不住一张几百 MB 的谱面文件；
+/// 而谱面文件本身会在扫描列表与打开时被整份读进内存，所以这里单独卡它。
+fn oversized_chart(dir: &Path) -> Option<(String, u64)> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((_, ext)) = name.rsplit_once('.') else { continue };
+        if !matches!(ext.to_ascii_lowercase().as_str(), "json" | "pec" | "pgr") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_file() && meta.len() > fs::MAX_CHART_FILE_SIZE {
+            return Some((name, meta.len()));
+        }
+    }
+    None
+}
+
 /// 一个来源文件夹 → 一条或多条本地谱面记录（失败时把目标文件夹删掉）。
 async fn import_source(source: &Path) -> Result<Vec<LocalChart>> {
+    // 先量一下大小：几 GB 的谱面文件夹复制进来既有磁盘代价，后面读谱面时还会把进程撑爆。
+    let size = dir_size(source, MAX_IMPORT_BYTES);
+    if size > MAX_IMPORT_BYTES {
+        let limit = fs::human_size(MAX_IMPORT_BYTES);
+        bail!(itl!("pack-too-large", name => display_name(source), size => limit));
+    }
     let local = format!("custom/{}", Uuid::new_v4());
     let dest = PathBuf::from(dir::chart_path(&local)?);
     copy_dir(source, &dest)?;
+    // 复制完再卡一次谱面文件本身：这类谱面导进来也打不开，不如当场说清楚。
+    if let Some((name, size)) = oversized_chart(&dest) {
+        let _ = std::fs::remove_dir_all(&dest);
+        return Err(chart_too_large_error(&name, size));
+    }
     match local_chart_entries(&local, Some(Utc::now())).await {
         Ok(it) => Ok(it),
         Err(err) => {
@@ -287,14 +368,22 @@ async fn import_inner(paths: &[String], staging: &Path) -> Result<Vec<LocalChart
         collect_sources(Path::new(path), staging, &mut sources, 0)?;
     }
     let mut res = Vec::new();
+    let mut first_error = None;
     for source in sources {
         match import_source(&source).await {
             Ok(mut charts) => res.append(&mut charts),
-            Err(err) => warn!("failed to import {}: {err:?}", source.display()),
+            Err(err) => {
+                warn!("failed to import {}: {err:?}", source.display());
+                first_error.get_or_insert(err);
+            }
         }
     }
     if res.is_empty() {
-        bail!(itl!("invalid-chart"));
+        // 全部失败时把第一个具体原因抛出去：「无效的谱面」会盖掉「文件过大」这类真正的原因。
+        match first_error {
+            Some(err) => return Err(err),
+            None => bail!(itl!("invalid-chart")),
+        }
     }
     Ok(res)
 }

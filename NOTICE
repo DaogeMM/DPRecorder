@@ -19,6 +19,7 @@
 | `DPS/`（引擎，crate `dps` / `dps-ui` / `dps-main` / `prpr-avc` / `prpr-pbc`） | [2278535805/phire](https://github.com/2278535805/phire) —— 上游 crate 原名 `phire` / `phire-ui` | GPL-3.0 |
 | ↑ DPS 引擎的源头 | [TeamFlos/phira](https://github.com/TeamFlos/phira) 的 `prpr` 引擎实现 | GPL-3.0 |
 | `DPS/dps/src/core/block_area/`（噪域 / blockArea） | 逐字移植自 [Phira-Pro/Phira-Pro](https://github.com/Phira-Pro/Phira-Pro)（自述「基于 [Phira](https://github.com/TeamFlos/phira) v0.8.2 的改版」） | GPL-3.0 |
+| `DPS/dps/src/rizline/`（Rizline 谱面渲染：`chart` / `ease` / `time_conv` / `render`） | 移植自 [CHCAT1320/re-ch-rzl-rust](https://github.com/CHCAT1320/re-ch-rzl-rust)（RE:CH-RZL-RUST，Rizline 播放器与离线渲染器）—— 只去掉音频播放、按本仓库的 macroquad fork 调了文字接口，绘制逻辑保持原样 | MIT（原文见 `LICENSES/MIT-ch-rzl-rust.txt`；MIT 与 GPL-3.0 兼容，并入本仓库后整体按 GPL-3.0 分发） |
 
 命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder**；早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
 
@@ -28,6 +29,7 @@
 
 - 本仓库整体以 **GNU General Public License v3.0** 发布，全文见 [`LICENSE`](LICENSE)。
 - 其中 `DPR/` 谱系含按 **Apache-2.0** 提供的上游代码（`phira-render`），原文见 `LICENSES/`。Apache-2.0 与 GPL-3.0 **单向兼容**：这部分代码并入本仓库后，整体按 GPL-3.0 分发。
+- `DPS/dps/src/rizline/` 来自 **MIT** 许可的 RE:CH-RZL-RUST，原文见 `LICENSES/MIT-ch-rzl-rust.txt`。MIT 与 GPL-3.0 兼容，这部分代码并入本仓库后同样整体按 GPL-3.0 分发；再分发时请保留那份 MIT 声明与版权行。
 - 再分发本程序或其源码时，请一并满足 GPL-3.0 的**源码提供**与**许可证保留**要求。
 
 ## 4. 第三方素材（不在 GPL-3.0 覆盖范围内）
@@ -42,7 +44,7 @@
 
 ## 5. 致谢
 
-Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；以及所有被直接或间接引用的开源项目作者。
+Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；以及所有被直接或间接引用的开源项目作者。
 
 ## 6. 非官方声明
 

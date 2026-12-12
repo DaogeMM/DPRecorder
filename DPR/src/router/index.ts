@@ -26,7 +26,6 @@ const router = createRouter({
     { path: '/malody', name: 'malody-import', component: () => import('../MalodyImportView.vue') },
     { path: '/berry', name: 'berry-import', component: () => import('../BerryImportView.vue') },
     { path: '/pjsk', name: 'pjsk-import', component: () => import('../PjskImportView.vue') },
-    { path: '/rizline', name: 'rizline-import', component: () => import('../RizlineImportView.vue') },
     { path: '/settings', name: 'settings', component: () => import('../SettingsView.vue') },
   ],
   scrollBehavior(_to, from, savedPosition) {

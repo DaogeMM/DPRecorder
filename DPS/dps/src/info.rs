@@ -86,6 +86,8 @@ pub enum ChartFormat {
     Pec = 1,
     Pgr = 2,
     Pbc = 3,
+    /// Rizline 的 `chart.json`：引擎直接读，不经任何转谱。
+    Rizline = 4,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

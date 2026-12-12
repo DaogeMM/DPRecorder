@@ -5,7 +5,7 @@ use dps::{
     core::ChartExtra,
     fs::FileSystem,
     info::ChartFormat,
-    parse::{parse_pec, parse_phigros, parse_rpe},
+    parse::{parse_pec, parse_phigros, parse_rizline, parse_rpe},
 };
 use std::{
     any::Any,
@@ -70,6 +70,8 @@ fn main() -> Result<()> {
         if text.starts_with('{') {
             if text.contains("\"META\"") {
                 ChartFormat::Rpe
+            } else if text.contains("\"linePoints\"") {
+                ChartFormat::Rizline
             } else {
                 ChartFormat::Pgr
             }
@@ -86,6 +88,7 @@ fn main() -> Result<()> {
         ChartFormat::Rpe => pollster::block_on(parse_rpe(&String::from_utf8_lossy(&bytes), fs.as_mut(), extra)),
         ChartFormat::Pgr => parse_phigros(&String::from_utf8_lossy(&bytes), extra),
         ChartFormat::Pec => parse_pec(&String::from_utf8_lossy(&bytes), extra),
+        ChartFormat::Rizline => parse_rizline(&bytes, extra, Default::default()),
         ChartFormat::Pbc => {
             let mut r = BinaryReader::new(Cursor::new(&bytes));
             r.read()

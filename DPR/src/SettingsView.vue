@@ -640,6 +640,8 @@ const upstreamProjects = [
   { repo: 'Phira-Pro/Phira-Pro', url: 'https://github.com/Phira-Pro/Phira-Pro', desc: 'about-proj-phira-pro' },
   { repo: 'TeamFlos/phira-render', url: 'https://github.com/TeamFlos/phira-render', desc: 'about-proj-phira-render' },
   { repo: '2278535805/Phi-Recorder', url: 'https://github.com/2278535805/Phi-Recorder', desc: 'about-proj-phi-recorder' },
+  // Rizline 谱面渲染器（MIT）：`DPS/dps/src/rizline/` 由它移植
+  { repo: 'CHCAT1320/re-ch-rzl-rust', url: 'https://github.com/CHCAT1320/re-ch-rzl-rust', desc: 'about-proj-re-ch-rzl-rust' },
 ];
 
 /** 上游依赖里的自定义 fork（`NOTICE` 第 1 节末尾那四个，都在 `github.com/2278535805/` 下） */

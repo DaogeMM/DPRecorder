@@ -849,6 +849,7 @@ fn chart_format_name(format: &ChartFormat) -> &'static str {
         ChartFormat::Pec => "pec",
         ChartFormat::Pgr => "pgr",
         ChartFormat::Pbc => "pbc",
+        ChartFormat::Rizline => "rizline",
     }
 }
 
