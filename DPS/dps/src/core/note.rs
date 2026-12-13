@@ -1427,9 +1427,15 @@ impl Note {
         self.object.set_time(res.time);
         let color = if let JudgeStatus::Hold(perfect, ref mut at, ..) = self.judge {
             if res.time >= *at {
-                let beat = 30. / bpm_list.now_bpm(if bpm_list.per_line_bpm_storage { index as f64 } else { self.time });
-                //println!("{} {} {}", index, bpm_list.now_bpm(index as f32), beat);
-                *at = res.time + beat * res.info.hold_particle_interval_ratio as f64 / res.config.speed as f64; //HOLD_PARTICLE_INTERVAL
+                //HOLD_PARTICLE_INTERVAL
+                *at = res.time
+                    + if res.config.render_ui_milthm {
+                        // Milthm 的长条粒子按固定间隔放（参考工程 0.01 秒），不跟 BPM 走。
+                        res.config.milthm_hold_fx_interval.max(1e-4) as f64
+                    } else {
+                        let beat = 30. / bpm_list.now_bpm(if bpm_list.per_line_bpm_storage { index as f64 } else { self.time });
+                        beat * res.info.hold_particle_interval_ratio as f64 / res.config.speed as f64
+                    };
                 Some(if let Some(color) = self.hit_fx_color.now_opt() {
                     color
                 } else {
@@ -2117,14 +2123,34 @@ impl Note {
                 }
             }
         }
+        // 「Milthm UI」：贴图与宽度换成 Milthm 那套（圆 / 水滴）。多押提示照旧生效，
+        // 只是换成包里那套 `*_mh.png`（更小的环 + 一圈辉光）；整组贴图缺失时 `milthm_draw`
+        // 为假，照旧画皮肤。
+        let milthm_draw = res.config.render_ui_milthm && res.milthm_note_style.is_some();
         let multi_style = self.use_multi_style(res);
-        let scale = (if multi_style {
-            res.res_pack.note_style_mh.click.width() / res.res_pack.note_style.click.width()
+        let milthm_multi = milthm_draw && multi_style && res.milthm_note_style_mh.is_some();
+        let scale = if milthm_draw {
+            if milthm_multi {
+                res.milthm_note_width * res.milthm_note_style_mh.as_ref().unwrap().click.width()
+                    / res.milthm_note_style.as_ref().unwrap().click.width()
+            } else {
+                res.milthm_note_width
+            }
         } else {
-            1.0
-        }) * res.note_width;
+            (if multi_style {
+                res.res_pack.note_style_mh.click.width() / res.res_pack.note_style.click.width()
+            } else {
+                1.0
+            }) * res.note_width
+        };
         let order = self.kind.order();
-        let style = if multi_style {
+        let style = if milthm_draw {
+            if milthm_multi {
+                res.milthm_note_style_mh.as_ref().unwrap()
+            } else {
+                res.milthm_note_style.as_ref().unwrap()
+            }
+        } else if multi_style {
             &res.res_pack.note_style_mh
         } else {
             &res.res_pack.note_style
@@ -2142,7 +2168,12 @@ impl Note {
                 color.a = (death / death_total.max(1e-3)).clamp(0., 1.);
             }
             // 「按键分片抗拉伸」：本体在模型栈里的横向拉伸倍率，1 = 不变形（整段原样画）。
-            let stretch = self.stretch_ratio(res, ctrl_obj, true, true);
+            // 「Milthm UI」的按键整段拉伸铺满，不分片 —— 它的贴图是圆环 / 水滴，分片看不出好处。
+            let stretch = if res.config.render_ui_milthm {
+                1.
+            } else {
+                self.stretch_ratio(res, ctrl_obj, true, true)
+            };
             res.with_model(self.now_transform_bounce(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
                 // 「激进谱面」去重只在普通那一趟生效：染色那一趟再数一次的话，待判按键那个位置的
                 // 计数会被多算一份，附近的按键会被提前剔掉。
@@ -2161,6 +2192,7 @@ impl Note {
                 }
                 // 「噪域按键」：本体改由噪域那一趟画，这里不再画贴图。染色那一趟（`tint`）
                 // 只是同一个按键换个颜色再画一遍，推两次会让同一块叠成两层，所以跳过。
+                // 「Milthm UI」下这个开关在 `Resource::new` 入口就被压掉了，走不到这里。
                 if res.config.noise_note && !tint {
                     let hf = tex.height() * scale / tex.width();
                     push_note_noise_quad(res, scale, -hf, hf, color, &self.kind);
@@ -2188,7 +2220,12 @@ impl Note {
                 let scale = scale * res.config.hold_width_scale.max(0.);
                 // 「按键分片抗拉伸」：长按不纵向缩放（`can_scale_y = false`），拉伸倍率只看
                 // 对象自身的横向缩放；「长按条宽度」不算拉伸（见 `Note::stretch_ratio`）。
-                let stretch = self.stretch_ratio(res, ctrl_obj, true, false);
+                // 「Milthm UI」的按键整段拉伸铺满，不分片。
+                let stretch = if res.config.render_ui_milthm {
+                    1.
+                } else {
+                    self.stretch_ratio(res, ctrl_obj, true, false)
+                };
                 // 「屏幕进水」：溺水死亡的长条仍然画长条本体的红色死亡动画（整条变红 + 倾斜 +
                 // 淡出），只是不再被判定后的 0.5 倍透明度压暗（见下面 `Judged` 的守卫）。
                 res.with_model(self.now_transform_bounce(res, ctrl_obj, 0., 0., true, false), |res| {
@@ -2222,7 +2259,13 @@ impl Note {
                         end_height - line_height
                     };
 
-                    let style = if multi_style {
+                    let style = if milthm_draw {
+                        if milthm_multi {
+                            res.milthm_note_style_mh.as_ref().unwrap()
+                        } else {
+                            res.milthm_note_style.as_ref().unwrap()
+                        }
+                    } else if multi_style {
                         &res.res_pack.note_style_mh
                     } else {
                         &res.res_pack.note_style
@@ -2345,6 +2388,7 @@ impl Note {
                     let body_y = if flip_y { bottom as f32 - body_h } else { bottom as f32 };
                     // 「噪域按键」：整条长按画成一块噪域方块（曲线长条 / 旋转式弧线在上面已经
                     // 各自 return，它们的条身不是矩形）。头尾端帽一并并进这块矩形里。
+                    // 「Milthm UI」下这个开关在 `Resource::new` 入口就被压掉了，走不到这里。
                     if res.config.noise_note {
                         // 「负长度长条」`body_h` 会是负的（整条朝反方向铺），取 min/max 才不会漏画。
                         let (y0, y1) = (body_y.min(body_y + body_h), body_y.max(body_y + body_h));
@@ -2436,7 +2480,23 @@ impl Note {
                 if self.fake && res.time >= self.time {
                     return;
                 };
-                draw(res, *style.flick, &NOTE_SPLIT_5);
+                // 先把贴图拷出来：`style` 借的是 `res`，下面要可变借用 `res` 画辉光。
+                let flick_tex = *style.flick;
+                draw(res, flick_tex, &NOTE_SPLIT_5);
+                // 「Milthm UI」双押：包里的 `flick_mh.png` 只比普通多一圈淡辉光，光换贴图
+                // 几乎看不出来，再叠一层放大的半透明本体，双押才有份量。
+                if milthm_multi {
+                    let mut halo = color;
+                    halo.a *= 0.35;
+                    res.with_model(self.now_transform_bounce(res, ctrl_obj, base as f32, config.incline_sin, true, true), |res| {
+                        let stretch = if res.config.render_ui_milthm {
+                            1.
+                        } else {
+                            self.stretch_ratio(res, ctrl_obj, true, true)
+                        };
+                        draw_center_split(res, flick_tex, order, scale * 1.5, halo, stretch, &NOTE_SPLIT_5);
+                    });
+                }
             }
             NoteKind::Drag => {
                 if self.fake && res.time >= self.time {
@@ -2550,7 +2610,14 @@ impl BadNote {
             return false;
         }
         res.with_model(self.matrix, |res| {
-            let style = &res.res_pack.note_style;
+            // 残影跟正键同款：Milthm 模式下用 Milthm 的键型图与键宽
+            let milthm = res.config.render_ui_milthm && res.milthm_note_style.is_some();
+            let style = if milthm {
+                res.milthm_note_style.as_ref().unwrap()
+            } else {
+                &res.res_pack.note_style
+            };
+            let width = if milthm { res.milthm_note_width } else { res.note_width };
             draw_center(
                 res,
                 match &self.kind {
@@ -2560,7 +2627,7 @@ impl BadNote {
                     _ => unreachable!(),
                 },
                 self.kind.order(),
-                res.note_width,
+                width,
                 Color::new(0.423529, 0.262745, 0.262745, ((self.time - res.time).max(-1.) / BAD_TIME + 1.) as f32),
             );
         });

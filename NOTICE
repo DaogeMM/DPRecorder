@@ -15,11 +15,12 @@
 | 本仓库 | 直接上游 | 许可证 |
 | --- | --- | --- |
 | `DPR/`（渲染器，crate `dpr`，exe `dpr.exe`） | [2278535805/Phi-Recorder](https://github.com/2278535805/Phi-Recorder)（旧名 `phigros-recorder`、`Not-Phira-render`，旧地址会重定向） | GPL-3.0 |
-| ↑ DPR 谱系的源头 | [TeamFlos/phira-render](https://github.com/TeamFlos/phira-render) —— 官方渲染器，Phi-Recorder 是它的 fork | Apache-2.0（与 GPL-3.0 单向兼容，并入本仓库后按 GPL-3.0 分发） |
+| ↑ DPR 谱系的源头 | [TeamFlos/phira-render](https://github.com/TeamFlos/phira-render) —— Phira 谱面渲染器，Phi-Recorder 是它的 fork | Apache-2.0（与 GPL-3.0 单向兼容，并入本仓库后按 GPL-3.0 分发） |
 | `DPS/`（引擎，crate `dps` / `dps-ui` / `dps-main` / `prpr-avc` / `prpr-pbc`） | [2278535805/phire](https://github.com/2278535805/phire) —— 上游 crate 原名 `phire` / `phire-ui` | GPL-3.0 |
 | ↑ DPS 引擎的源头 | [TeamFlos/phira](https://github.com/TeamFlos/phira) 的 `prpr` 引擎实现 | GPL-3.0 |
 | `DPS/dps/src/core/block_area/`（噪域 / blockArea） | 逐字移植自 [Phira-Pro/Phira-Pro](https://github.com/Phira-Pro/Phira-Pro)（自述「基于 [Phira](https://github.com/TeamFlos/phira) v0.8.2 的改版」） | GPL-3.0 |
 | `DPS/dps/src/rizline/`（Rizline 谱面渲染：`chart` / `ease` / `time_conv` / `render`） | 移植自 [CHCAT1320/re-ch-rzl-rust](https://github.com/CHCAT1320/re-ch-rzl-rust)（RE:CH-RZL-RUST，Rizline 播放器与离线渲染器）—— 只去掉音频播放、按本仓库的 macroquad fork 调了文字接口，绘制逻辑保持原样 | MIT（原文见 `LICENSES/MIT-ch-rzl-rust.txt`；MIT 与 GPL-3.0 兼容，并入本仓库后整体按 GPL-3.0 分发） |
+| `DPS/dps/src/scene/game.rs` 的 Milthm UI、`appendant.milthm.zip` 的素材整理 | 参考 [Maturing-Etern/Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（基于 easy-phi 的 Milthm 自制谱渲染器）—— HUD 布局、判定线与判定圈、打击特效（命中圈 + 散射粒子）、背景压暗与糊化、按键音与长条都按它的实现改写，代码为 Rust 重写、未逐行拷贝 | GPL-3.0 |
 
 命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder**；早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
 
@@ -44,7 +45,7 @@
 
 ## 5. 致谢
 
-Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；以及所有被直接或间接引用的开源项目作者。
+Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；**Maturing-Etern** 的 [Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（Milthm UI 的参考实现，HUD、判定线、命中特效与背景处理照它改写）；以及所有被直接或间接引用的开源项目作者。
 
 ## 6. 非官方声明
 

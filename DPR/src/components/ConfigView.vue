@@ -929,7 +929,7 @@ defineExpose({
              `design/config.css:83` 那条 `:has()` 规则会给这种网格去掉栏间竖线；
              要是跟上面的三栏条目挤在同一个网格里，那两条竖线会横穿这两个长输入框。
              模板往往有几十个字符、放不进一行：`:tip` 会挂成条目根元素的原生 `title`，
-             悬停就能看全（提示与说明弹窗里的变量表是同一句话，见 locale 的 `file-name-format-tip`）；
+             悬停就能看全（提示走 `file-name-format-tip`；变量表在弹窗里，见 `file-name-format-info`）；
              输入框本身按 `config.css` 的 `.cfg-item--full` 规则占掉除条目名以外的整行。 -->
         <div class="cfg-grid">
           <CfgField field="fileNameFormat" :label="t('file-name-format')" :tip="t('file-name-format-tip')" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]" append-inner-icon="mdi-help-circle-outline" @click:append-inner="openFileNameFormatDialog"></v-text-field></CfgField>
@@ -1404,7 +1404,7 @@ defineExpose({
         <div class="cfg-grid">
           <CfgField field="fileNameFormat" :label="t('file-name-format')" :tip="t('file-name-format-tip')" full><v-text-field density="compact" hide-details="auto" v-model="fileNameFormat" type="text" :rules="[RULES.notEmpty, RULES.notNull]"></v-text-field></CfgField>
         </div>
-        <pre class="file-name-format-tip">{{ t('file-name-format-tip') }}</pre>
+        <pre class="file-name-format-tip">{{ t('file-name-format-info') }}</pre>
       </v-card-text>
     </v-card>
   </v-dialog>

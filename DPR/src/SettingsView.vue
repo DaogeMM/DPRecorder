@@ -642,6 +642,8 @@ const upstreamProjects = [
   { repo: '2278535805/Phi-Recorder', url: 'https://github.com/2278535805/Phi-Recorder', desc: 'about-proj-phi-recorder' },
   // Rizline 谱面渲染器（MIT）：`DPS/dps/src/rizline/` 由它移植
   { repo: 'CHCAT1320/re-ch-rzl-rust', url: 'https://github.com/CHCAT1320/re-ch-rzl-rust', desc: 'about-proj-re-ch-rzl-rust' },
+  // Milthm 渲染器（GPL-3.0）：Milthm UI 的 HUD、判定线、命中特效与背景处理参考它
+  { repo: 'Maturing-Etern/Mil-Recorder', url: 'https://github.com/Maturing-Etern/Mil-Recorder', desc: 'about-proj-mil-recorder' },
 ];
 
 /** 上游依赖里的自定义 fork（`NOTICE` 第 1 节末尾那四个，都在 `github.com/2278535805/` 下） */

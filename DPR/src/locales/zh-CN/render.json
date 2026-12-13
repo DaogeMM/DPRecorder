@@ -95,6 +95,7 @@
     "chart-config-failed": "读不出谱面的 config.toml：{err}",
     "check": "谱面测试",
     "check-title": "谱面测试",
+    "check-ok": "未发现谱面问题",
     "check-error": "错误",
     "check-warn": "提示",
     "check-duration": "时长",
@@ -105,10 +106,12 @@
     "snapshot": "谱面截图",
     "snapshot-title": "谱面截图",
     "snapshot-time": "时间点",
-    "snapshot-time-hint": "秒，或 mm:ss；从视频开头算",
+    "snapshot-time-hint": "秒数或 mm:ss，从视频开头算；超出谱面范围截最后一帧",
+    "snapshot-time-info": "时间点写法：\n90、90.5    纯秒数\n1:30、01:30.5    分:秒\n\n从视频开头算；超出谱面范围截最后一帧。",
     "snapshot-save-title": "保存谱面截图",
     "snapshot-time-invalid": "时间点格式不对，填秒数或 mm:ss",
     "snapshot-done": "谱面截图已导出",
+    "snapshot-time-clamped": "时间点超出谱面范围，已改到 {time}s",
     "rl-notes": "音符",
     "rl-multi-tip": "包里只有一张谱面时只读；多张时在这里挑要渲染的那张"
 }

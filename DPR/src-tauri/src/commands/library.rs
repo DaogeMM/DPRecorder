@@ -6,8 +6,8 @@ use crate::*;
 ///
 /// `appendant/` 里的皮肤不进资源包下拉框 —— 那是一组程序自己按场合挑的包（official 当默认、
 /// retri 给「报应SP」、spas 给「痉挛SP」、qzk 给「QZKAGO」、rr 给「Rr」、cp 给「Clock Paradox」、
-/// message 给「MessageSP」），不是给用户选的。
-pub(crate) const APPENDANT_PACKS: [(&str, &str, &[&str]); 11] = [
+/// message 给「MessageSP」、milthm 给「Milthm UI」），不是给用户选的。
+pub(crate) const APPENDANT_PACKS: [(&str, &str, &[&str]); 12] = [
     (appendant::OFFICIAL, "appendant.official.zip", appendant::SKIN_FILES),
     (appendant::OLD, "appendant.old.zip", appendant::SKIN_FILES),
     (appendant::RETRI, "appendant.retri.zip", appendant::SKIN_FILES),
@@ -19,6 +19,7 @@ pub(crate) const APPENDANT_PACKS: [(&str, &str, &[&str]); 11] = [
     (appendant::RR, "appendant.rr.zip", appendant::SKIN_FILES),
     (appendant::CP, "appendant.cp.zip", appendant::CP_FILES),
     (appendant::MESSAGE, "appendant.message.zip", appendant::MESSAGE_FILES),
+    (appendant::MILTHM, "appendant.milthm.zip", appendant::MILTHM_FILES),
 ];
 
 #[derive(Serialize)]
@@ -61,16 +62,13 @@ pub(crate) fn pack_candidates(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// 资源包下拉框的候选：`respack/` 里的 zip 与**同名的皮肤目录**（用户自己做的皮肤包），再加上
 /// 前端的「默认」项。
+///
+/// Milthm 皮肤不列在这里：它是「Milthm UI」专用的，开着那个开关时引擎自己加载，用户不需要挑。
 #[tauri::command]
 pub(crate) fn get_respacks() -> Result<Vec<RespackInfo>, InvokeError> {
     (|| {
         let dir = respack_dir()?;
-        let mut candidates = pack_candidates(&dir);
-        // Milthm 皮肤体积大、放在 `appendant/` 里（不随安装包），但它是给用户挑的界面皮肤，
-        // 所以也列进下拉框；zip 优先、其次同名目录，判据与 `appendant::pack_in` 一致。
-        if let Some(path) = appendant::dir().and_then(|dir| appendant::pack_in(&dir, appendant::MILTHM)) {
-            candidates.push(("Milthm".to_owned(), path));
-        }
+        let candidates = pack_candidates(&dir);
         Ok(candidates
             .into_iter()
             .map(|(name, path)| {

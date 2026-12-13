@@ -17,7 +17,7 @@
 ```text
 Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方引用
 └─ Phira（TeamFlos，GPL-3.0，prpr 引擎）
-   ├─ phira-render（TeamFlos，Apache-2.0，官方渲染器）
+   ├─ phira-render（TeamFlos，Apache-2.0，Phira 谱面渲染器）
    │  └─ Phi-Recorder（2278535805，GPL-3.0）
    │     └─ DPR/   ← 本仓库的桌面渲染器，整个目录是它的 fork
    ├─ phire（2278535805，GPL-3.0；crate 原名 phire / phire-ui）
@@ -27,6 +27,9 @@ Phigros（Pigeon Games，闭源游戏）—— 谱面格式与素材被非官方
 
 RE:CH-RZL-RUST（CHCAT1320，MIT，Rizline 播放器 / 离线渲染器，不在这条谱系上）
 └─ DPS/dps/src/rizline/   ← Rizline 谱面的判定线、按键与演出，逐行移植
+
+Mil-Recorder（Maturing-Etern，GPL-3.0，基于 easy-phi 的 Milthm 渲染器，不在上面这条谱系上）
+└─ DPS/dps/src/scene/game.rs 的 Milthm UI   ← HUD、判定线、命中特效与背景处理照它改写
 ```
 
 | 本仓库 | 直接上游 | 许可证 |
@@ -35,6 +38,7 @@ RE:CH-RZL-RUST（CHCAT1320，MIT，Rizline 播放器 / 离线渲染器，不在�
 | `DPS/`（引擎，crate `dps` / `dps-ui` / `dps-main` / `prpr-avc` / `prpr-pbc`） | [2278535805/phire](https://github.com/2278535805/phire)，再往上 [TeamFlos/phira](https://github.com/TeamFlos/phira) 的 `prpr` 引擎 | GPL-3.0 |
 | `DPS/dps/src/core/block_area/`（噪域） | [Phira-Pro/Phira-Pro](https://github.com/Phira-Pro/Phira-Pro) | GPL-3.0 |
 | `DPS/dps/src/rizline/`（Rizline 谱面渲染） | [CHCAT1320/re-ch-rzl-rust](https://github.com/CHCAT1320/re-ch-rzl-rust)（RE:CH-RZL-RUST，Rizline 播放器与离线渲染器）—— 只去掉音频播放、按本仓库的 macroquad fork 调了文字接口，绘制逻辑原样移植 | MIT（`LICENSES/MIT-ch-rzl-rust.txt`；与 GPL-3.0 兼容，并入后整体按 GPL-3.0 分发） |
+| `DPS/dps/src/scene/game.rs` 的 Milthm UI、`appendant.milthm.zip` 的素材整理 | [Maturing-Etern/Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（基于 easy-phi 的 Milthm 自制谱渲染器）—— HUD 布局、判定线与判定圈、打击特效（命中圈 + 散射粒子）、背景压暗糊化、按键音与长条都照它的实现改写（Rust 重写，非逐行拷贝） | GPL-3.0 |
 
 上游依赖里还有几个自定义 fork，都在 `github.com/2278535805/` 下：[`prpr-macroquad`](https://github.com/2278535805/prpr-macroquad)、[`prpr-miniquad`](https://github.com/2278535805/prpr-miniquad)、[`sasa`](https://github.com/2278535805/sasa)、[`oboe-rs`](https://github.com/2278535805/oboe-rs) —— 它们对应的上游项目（macroquad / miniquad / sasa / oboe-rs）版权归各自作者。逐项出处与致谢见 [`NOTICE`](NOTICE)。
 
@@ -43,6 +47,7 @@ RE:CH-RZL-RUST（CHCAT1320，MIT，Rizline 播放器 / 离线渲染器，不在�
 - **渲染**：图形界面单张 / 排队批量渲染，也可走命令行：`--render` 单张、`--batch <目录>` 渲完一轮、`--watch <目录>` 常驻监视新谱面；另有 `--preview` / `--play` / `--tweakoffset`。
 - **编辑与转谱**：导入 Malody / PJSK / Berry / Rizline 等谱面，统一排版后修改、预览、导出。
 - **Rizline**：渲染页可以直接打开 Rizline 谱面包（`chart.json` + `info` + 音乐 + 曲绘），判定线、按键与演出由移植自 RE:CH-RZL-RUST 的渲染器原样绘制，不走 Phigros 那一套；谱面元数据从包里读，界面上那组「谱面」配置对 Rizline 谱面隐藏。
+- **Milthm UI**：「配置 → 谱面 → 更多」里的开关，把游玩 HUD、按键、判定线、打击特效与背景换成 Milthm 的样子；素材取自带皮肤包 `appendant.milthm.zip`，实现参考 [Maturing-Etern/Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)。
 - **预设分享**：渲染配置存成预设后，可在配置页「导出到剪贴板 / 从剪贴板导入」互相传。
 - **更新提示**：启动时查一次 GitHub 最新 release，有新版本在标题栏提示并链接到 release 页（只提示，不自动安装）。
 

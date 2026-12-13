@@ -852,4 +852,16 @@ fn draw_background(tex: Texture2D, dim: bool) {
     }
 }
 
+/// 同 [`draw_background`]，但压暗那层黑的不透明度由调用方给（`0` = 不压）。
+///
+/// Milthm 的打歌背景要按自己的 `backgroundDim`（0.6）压，且背景图本身已经糊过一遍。
+pub fn draw_background_alpha(tex: Texture2D, dim_alpha: f32) {
+    let asp = screen_aspect();
+    let top = 1. / asp;
+    draw_image(tex, Rect::new(-1., -top, 2., top * 2.), ScaleType::CropCenter);
+    if dim_alpha > 0. {
+        draw_rectangle(-1., -top, 2., top * 2., Color::new(0., 0., 0., dim_alpha));
+    }
+}
+
 pub type LocalSceneTask = LocalTask<Result<NextScene>>;

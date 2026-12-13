@@ -194,12 +194,15 @@ pub(crate) async fn preview_chart(params: RenderParams) -> Result<(), InvokeErro
 ///
 /// 等子进程退出才返回，前端据此提示结果；三个参数走 stdin 的三行 JSON
 /// （`RenderParams`、时间点秒数、输出路径），与 `render::snapshot_main` 的读取顺序一一对应。
+///
+/// 返回**实际**截到的时间点：请求的时间点落在谱面之外时子进程会把它夹到范围内，
+/// 并把用到的值打在 stdout 上，前端拿它做提示。
 #[tauri::command]
 pub(crate) async fn export_frame(
     params: RenderParams,
     time: f64,
     output: String,
-) -> Result<(), InvokeError> {
+) -> Result<f64, InvokeError> {
     wrap_async(async move {
         if !time.is_finite() || time < 0. {
             anyhow::bail!("截图时间点无效");
@@ -207,7 +210,7 @@ pub(crate) async fn export_frame(
         let mut child = cmd_hidden(std::env::current_exe()?)
             .arg("--snapshot")
             .stdin(Stdio::piped())
-            .stdout(Stdio::inherit())
+            .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()?;
 
@@ -221,13 +224,18 @@ pub(crate) async fn export_frame(
         }
         drop(stdin);
 
-        // 截图要等子进程把帧跑完，可能几十秒；`tokio::process::Child::wait` 是异步的，
-        // 等它不会占住线程。渲完之前 stdin 已关，子进程能读到 EOF。
-        let status = child.wait().await?;
-        if !status.success() {
-            anyhow::bail!("截图失败（退出码 {status}）");
+        // 截图要等子进程把帧跑完，可能几十秒；`tokio::process::Child::wait_with_output`
+        // 同样异步，等它不占住线程。渲完之前 stdin 已关，子进程能读到 EOF。
+        let out = child.wait_with_output().await?;
+        if !out.status.success() {
+            anyhow::bail!("截图失败（退出码 {}）", out.status);
         }
-        Ok(())
+        // 子进程最后往 stdout 打一行时间点；没读到就按请求的值算。
+        let used = std::str::from_utf8(&out.stdout)
+            .ok()
+            .and_then(|text| text.trim().parse::<f64>().ok())
+            .unwrap_or(time);
+        Ok(used)
     })
     .await
 }

@@ -215,6 +215,14 @@ const RENDER_ITEM = {
   renderUiCombo: { widget: 'checkbox' },
   renderUiBar: { widget: 'checkbox' },
   renderUiMilthm: { widget: 'checkbox' },
+  milthmHitFxScale: {
+    enabled: (ui) => ui.particle && ui.renderUiMilthm, widget: 'number', unit: '倍', range: '> 0' },
+  milthmHitFxRange: {
+    enabled: (ui) => ui.particle && ui.renderUiMilthm, widget: 'number', unit: '倍', range: '≥ 0' },
+  milthmHoldFxInterval: {
+    enabled: (ui) => ui.particle && ui.renderUiMilthm, widget: 'number', unit: '秒', range: '> 0' },
+  milthmScatterSize: {
+    enabled: (ui) => ui.particle && ui.renderUiMilthm, widget: 'number', unit: '倍', range: '> 0' },
   flipChart: { widget: 'checkbox' },
   flipUi: { widget: 'checkbox' },
   mirrorAngle: { widget: 'number', uiValue: 'number', unit: '度' },

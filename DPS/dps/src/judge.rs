@@ -1728,6 +1728,25 @@ impl Judge {
                 },
             );
             if matches!(note.kind, NoteKind::Hold { .. }) {
+                // 「Milthm 界面」：长条只在按下的那一刻放命中圈 + 少量散射；按住期间的
+                // 持续粒子由 `Note::update` 每几拍补，只补细条不再放圈（参考工程里长条
+                // 没有单独的判定圈，按「长条头就是一颗普通按键」处理）。
+                if res.config.render_ui_milthm
+                    && matches!(judgement, Judgement::Perfect | Judgement::Good)
+                {
+                    let is_perfect = matches!(judgement, Judgement::Perfect);
+                    let base = note
+                        .hit_fx_color
+                        .now_opt()
+                        .unwrap_or_else(|| Note::hit_fx_color(res, is_perfect, &note.kind));
+                    let color = match bpm_tint {
+                        Some((_, rgb)) => Color::new(rgb[0], rgb[1], rgb[2], base.a),
+                        None => base,
+                    };
+                    res.with_model(line_tr * note_transform, |res| {
+                        res.emit_hold_head(note.rotation(line), color)
+                    });
+                }
                 continue;
             }
             if match judgement {
@@ -1829,6 +1848,9 @@ impl Judge {
         };
         //let spd = res.config.speed;
         let mut judgements: Vec<(usize, u32, Option<PlanJudgement>)> = Vec::new();
+        // 「Milthm 界面」里这一帧刚按下的长条头：特效要等第一趟循环跑完再放（那时才借得到
+        // `&chart.lines` 算模型矩阵），而且只在按下那一刻放一次，尾端那次不放圈。
+        let mut hold_heads: Vec<(usize, u32)> = Vec::new();
         for (line_id, (line, (idx, st))) in chart.lines.iter_mut().zip(self.notes.iter_mut()).enumerate() {
             for id in &idx[*st..] {
                 let note = &mut line.notes[*id as usize];
@@ -1896,6 +1918,9 @@ impl Judge {
                         self.judgements.borrow_mut().push((t, line_id as _, *id, Err(true)));
                     }
                     // AutoPlay 无需输出打击时间差
+                    if res.config.render_ui_milthm && !res.disable_hit_fx {
+                        hold_heads.push((line_id, *id));
+                    }
                     JudgeStatus::Hold(true, t, judge_time, HOLD_SAFE_FRAMES, false)
                 } else {
                     judgements.push((line_id, *id, plan));
@@ -2007,6 +2032,26 @@ impl Judge {
                     }
                 },
             };
+        }
+        // 「Milthm 界面」的长条头特效：按下那一刻放一次命中圈 + 少量散射（与点按同一个位置、
+        // 同一个颜色来源）。按住期间每几拍补的细条由 `Note::update` 自己发，不再放圈。
+        for (line_id, id) in hold_heads {
+            let line = &mut chart.lines[line_id];
+            line.object.set_time(t);
+            let note = &mut line.notes[id as usize];
+            note.object.set_time(t);
+            let line = &chart.lines[line_id];
+            let note = &line.notes[id as usize];
+            let mut note_transform = note.object.now(res);
+            if !note.above {
+                note_transform.append_nonuniform_scaling_mut(&Vector::new(1.0, -1.0));
+            }
+            let color = note
+                .hit_fx_color
+                .now_opt()
+                .unwrap_or_else(|| Note::hit_fx_color(res, true, &note.kind));
+            let tr = line.now_transform(res, &chart.lines);
+            res.with_model(tr * note_transform, |res| res.emit_hold_head(note.rotation(line), color));
         }
     }
 

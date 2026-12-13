@@ -234,8 +234,16 @@ pub struct RenderConfig {
     pub render_ui_score: bool,
     pub render_ui_combo: bool,
     pub render_ui_bar: bool,
-    /// Milthm 界面：只替换游玩界面的 HUD（分数 / 连击 / 曲名 / 难度 / 准确率 / 暂停键 / 顶部细条）。
+    /// Milthm 界面：游玩界面换成 Milthm 的外观（HUD、圆形按键、判定线柔光、背景压暗、噪声命中特效）。
     pub render_ui_milthm: bool,
+    /// Milthm 界面的打击特效大小倍率：命中圈直径与散射细条粗细一起乘，1 = 参考工程原大小。
+    pub milthm_hit_fx_scale: f32,
+    /// Milthm 界面的粒子散射范围倍率：细条飞出的距离与下沉量一起乘，1 = 参考工程原距离。
+    pub milthm_hit_fx_range: f32,
+    /// Milthm 界面的长条特效间隔（秒）：按住期间每隔这么久放一次散射粒子，参考工程是 0.01。
+    pub milthm_hold_fx_interval: f32,
+    /// Milthm 界面的散射粒子大小倍率：在「打击特效大小」之外再乘一次细条粗细，只影响细条。
+    pub milthm_scatter_size: f32,
     /// 颠倒界面 · 谱面：谱面相对屏幕的水平中线镜像（判定线、按键、噪域、打击特效一起）
     pub flip_chart: bool,
     /// 颠倒界面 · 界面：分数 / 连击 / 曲名 / 难度等界面元素原地转 180°（位置不变）

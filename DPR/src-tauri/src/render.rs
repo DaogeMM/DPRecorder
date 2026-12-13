@@ -463,6 +463,13 @@ pub async fn main(cmd: bool) -> Result<()> {
     // 资源包：跟着 config 里选的那份走；没选、或选中的包已被删掉，就用默认皮肤
     // （`appendant.official` 在的话优先，否则用程序自带的那份 `assets/respack`）。
     prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    // 「Milthm 界面」固定用 Milthm 皮肤（界面上没有「资源包」这一项可选），与引擎侧同一条口径；
+    // 包里缺素材时 `Resource::new` 那边会自己退回默认皮肤。
+    if prpr_config.render_ui_milthm {
+        if let Some(path) = dps::core::appendant::pack(dps::core::appendant::MILTHM) {
+            prpr_config.res_pack_path = Some(path.display().to_string());
+        }
+    }
     let Some(ffmpeg) = find_ffmpeg()? else {
         bail!("FFmpeg not found")
     };
@@ -554,9 +561,12 @@ pub async fn main(cmd: bool) -> Result<()> {
     );
     let ending_music = resample_to(&res_pack.endings[0], sample_rate, "ending_music");
     let ending_music_sample_rate = ending_music.sample_rate();
-    let sfx_click = resample_to(&res_pack.sfx_click, sample_rate, "sfx_click");
-    let sfx_drag = resample_to(&res_pack.sfx_drag, sample_rate, "sfx_drag");
-    let sfx_flick = resample_to(&res_pack.sfx_flick, sample_rate, "sfx_flick");
+    // 按键音走引擎同一套挑选（「Milthm 界面」下换 Milthm 的 click / drag，削静音并对齐峰值），
+    // 否则成片里还是皮肤原音，与试玩 / 预览听到的对不上。
+    let (hit_click, hit_drag, hit_flick) = dps::core::hit_clips(&res_pack, prpr_config.render_ui_milthm);
+    let sfx_click = resample_to(&hit_click, sample_rate, "sfx_click");
+    let sfx_drag = resample_to(&hit_drag, sample_rate, "sfx_drag");
+    let sfx_flick = resample_to(&hit_flick, sample_rate, "sfx_flick");
     let sfx_protect_time = if let Some(sfx_longest) = chart
         .hitsounds
         .values()
@@ -1733,10 +1743,15 @@ pub async fn snapshot_main() -> Result<()> {
     line.clear();
     stdin.read_line(&mut line)?;
     let output: PathBuf = serde_json::from_str(line.trim())?;
-    snapshot(params, time, output).await
+    let used = snapshot(params, time, output).await?;
+    // 只把「实际截的是哪个时间点」这一行写到 stdout：父进程（`export_frame`）要读它
+    // 来判断时间点是不是被夹到了谱面范围内。控制台日志走 stderr，不会混进来。
+    println!("{used}");
+    Ok(())
 }
 
-async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()> {
+/// 返回实际用到的时间点（秒，视频时间轴）：超出谱面范围时已经夹到区间内。
+async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<f64> {
     if !time.is_finite() || time < 0. {
         bail!("截图时间点无效");
     }
@@ -1755,6 +1770,12 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
     let mut prpr_config = config.to_config();
     prpr_config.mods = Mods::AUTOPLAY;
     prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    // 「Milthm UI」固定用 Milthm 皮肤，与渲染、引擎侧同一条口径。
+    if prpr_config.render_ui_milthm {
+        if let Some(path) = dps::core::appendant::pack(dps::core::appendant::MILTHM) {
+            prpr_config.res_pack_path = Some(path.display().to_string());
+        }
+    }
     let Some(ffmpeg) = find_ffmpeg()? else {
         bail!("FFmpeg not found")
     };
@@ -1789,37 +1810,30 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
         let my_time = Rc::clone(&my_time);
         move || *(*my_time).borrow()
     }));
-    static MSAA: AtomicBool = AtomicBool::new(false);
+    // 谱面终点（音乐长度，含最后一个按键的尾巴）：截图时间点要夹在它之内 ——
+    // 落在谱面之前 / 之后只会截到一张静止的空白帧。
+    let scene = GameScene::new(
+        Some((chart, format)),
+        GameMode::Normal,
+        info,
+        prpr_config,
+        fs,
+        Some(player),
+        background,
+        illustration,
+        None,
+        None,
+    )
+    .await?;
+    let track_length = scene.res.track_length;
     let mut main = Main::new(
-        Box::new(
-            GameScene::new(
-                Some((chart, format)),
-                GameMode::Normal,
-                info,
-                prpr_config,
-                fs,
-                Some(player),
-                background,
-                illustration,
-                None,
-                None,
-            )
-            .await?,
-        ),
+        Box::new(scene),
         tm,
         {
-            let mut cnt = 0;
             let mst = Rc::clone(&mst);
-            move || {
-                cnt += 1;
-                if cnt == 1 || cnt == 3 {
-                    MSAA.store(true, AtomicOrdering::SeqCst);
-                    Some(mst.input())
-                } else {
-                    MSAA.store(false, AtomicOrdering::SeqCst);
-                    Some(mst.output())
-                }
-            }
+            // 与成片路径同一套顺序：场景画进离屏目标，HUD 再直接叠在同一张上，最后读这张的像素。
+            // 不要在这里 `blit()` —— 那次 blit 会把刚画好的 HUD 盖掉。
+            move || Some(mst.output())
         },
     )
     .await?;
@@ -1836,7 +1850,18 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
     } else {
         0.
     };
-    let time = (time - skip).max(0.);
+    let requested = (time - skip).max(0.);
+    // 时间点限制在谱面范围内：谱面那段按流速换算成视频时间（`speed = 0.5` 时 1 秒谱面占 2 秒视频）。
+    let chart_end = (track_length / (config.speed as f64).max(1e-3)).max(0.);
+    let time = requested.min(chart_end);
+    if time + 1e-6 < requested {
+        crate::console!(
+            "[截图] 时间点 {:.3}s 超出谱面范围（0 ~ {:.3}s），已改到 {:.3}s",
+            requested,
+            chart_end,
+            time
+        );
+    }
     // 上限 3 小时：时间点写成天文数字时不至于把进程卡死。
     let target = ((time * fps).round().max(0.) as u64).min((3.0 * 3600.0 * fps) as u64);
     crate::console!("[截图] 目标 {:.3}s（第 {} 帧），快进中…", time, target);
@@ -1854,10 +1879,11 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
     gl.quad_gl.render_pass(Some(mst.output().render_pass));
     main.render(&mut painter)?;
     gl.flush();
-    mst.blit();
 
     let mut pixels = vec![0u8; (vw * vh * 4) as usize];
     unsafe {
+        // 先把之前帧遗留的错误清掉，否则下面的检查会误报。
+        while glGetError() != GL_NO_ERROR {}
         glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
         glReadPixels(
             0,
@@ -1869,12 +1895,19 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
             pixels.as_mut_ptr() as _,
         );
     }
+    // 读像素失败时缓冲里全是 0：写成 PNG 会是一张全透明图，看图软件上就是一片白。
+    // 与其交一张白图，不如把 GL 错误报出来。
+    let gl_err = unsafe { glGetError() };
+    if gl_err != GL_NO_ERROR {
+        bail!("读取截图像素失败（GL 错误 0x{gl_err:x}）");
+    }
 
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).ok();
     }
     // 交给 ffmpeg 编码 PNG，省掉一个图像编码依赖；`vflip` 是因为 `glReadPixels`
-    // 读出来的行序是自下而上，而 PNG 要求自上而下。
+    // 读出来的行序是自下而上，而 PNG 要求自上而下；`format=rgb24` 丢掉 alpha ——
+    // FBO 的 alpha 不可靠，带 alpha 的 PNG 会被看图软件当成透明底、看起来一片白。
     let mut child = cmd_hidden(&ffmpeg)
         .args(["-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size"])
         .arg(format!("{vw}x{vh}"))
@@ -1884,7 +1917,7 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
             "-frames:v",
             "1",
             "-vf",
-            "vflip",
+            "vflip,format=rgb24",
             "-loglevel",
             "error",
         ])
@@ -1905,7 +1938,7 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<()
         time,
         started.elapsed().as_secs_f64()
     );
-    Ok(())
+    Ok(time)
 }
 
 #[cfg(test)]

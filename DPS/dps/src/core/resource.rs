@@ -19,7 +19,7 @@ use miniquad::{
 };
 use rand_pcg::{rand_core::SeedableRng, Pcg32};
 use rustc_hash::FxHashMap;
-use sasa::{AudioClip, AudioManager, Sfx};
+use sasa::{AudioClip, AudioManager, Frame, Sfx};
 use serde::Deserialize;
 use tracing::warn;
 use std::{
@@ -193,6 +193,7 @@ impl ResPackInfo {
     }
 }
 
+#[derive(Clone)]
 pub struct NoteStyle {
     pub click: SafeTexture,
     pub hold: SafeTexture,
@@ -565,6 +566,9 @@ pub struct ParticleEmitter {
     pub emitter: Emitter,
     pub emitter_square: Emitter,
     pub hide_particles: bool,
+    /// 整个发射器停用（「Milthm UI」）：Phigros 那套方形标记与散落方块都不该出现，
+    /// 命中特效全部交给 [`MilthmScatter`] 画。
+    pub disabled: bool,
     pub particle_count: usize,
 }
 
@@ -615,8 +619,6 @@ impl ParticleEmitter {
         } else {
             (res_pack.info.hit_fx_scale, res_pack.info.hit_fx_duration)
         };
-        // 全局打击特效大小倍率，叠在资源包与 Rr 之上。
-        let fx_scale = fx_scale * config.hit_fx_scale.clamp(0., 10.);
         // 全局打击特效大小倍率，叠在资源包与 Rr 之上。
         let fx_scale = fx_scale * config.hit_fx_scale.clamp(0., 10.);
 
@@ -681,6 +683,7 @@ impl ParticleEmitter {
             emitter: Emitter::new(emitter_config),               // 单点标记粒子发射器
             emitter_square: Emitter::new(emitter_square_config), // 批量扩散粒子发射器
             hide_particles: !config.particle_square || res_pack.info.hide_particles, // 全局开关或资源包要求时关闭
+            disabled: false,
             particle_count: res_pack.info.particle_count,        // 单次发射扩散粒子数量
         };
         // 根据外部传入scale重新计算两个发射器的基础粒子尺寸
@@ -694,6 +697,9 @@ impl ParticleEmitter {
     /// - rotation：标记粒子初始旋转角度
     /// - color：粒子叠加基础染色
     pub fn emit_at(&mut self, pt: Vec2, rotation: f32, color: Color) {
+        if self.disabled {
+            return;
+        }
         // 配置单点标记粒子参数并发射1个
         self.emitter.config.initial_rotation = rotation;
         self.emitter.config.base_color = color;
@@ -726,6 +732,301 @@ impl ParticleEmitter {
         self.emitter.config.size = self.scale * scale / 5.;
         // 批量扩散粒子尺寸：资源基础缩放 * 外部全局缩放 / 44（更小）
         self.emitter_square.config.size = self.scale * scale / 44.;
+    }
+}
+
+/// 参考工程里的尺寸都以 1080p 像素计，这里除以判定线整宽（`66.9` px）换成
+/// 「以按键整宽为单位」的系数，屏幕多大都等比。
+const MILTHM_SCATTER_SCALE: f32 = 3000.0 / 66.9;
+
+/// 「Milthm UI」的打击特效散射：一次命中撒一圈细长条，边飞边缩、越远越淡，同时整体下沉。
+///
+/// 几何与配色照搬参考工程的 `MilHitEffectItem`：极坐标半径按 `speed²` 拉开、细条两个方向的
+/// 衰减指数一正一负（所以是「细条」而不是方块）、命中点上空清一色偏紫的蓝。
+///
+/// 坐标是**谱面相机空间**（与 [`ParticleEmitter`] 同一套）：调用方把命中点换算好再传进来。
+pub struct MilthmScatter {
+    particles: Vec<MilthmScatterParticle>,
+    rings: Vec<MilthmRing>,
+    /// 从开局累计的秒数（按 `dt` 推进，暂停时不走）。
+    time: f32,
+    seed: u32,
+    /// 「打击特效大小」倍率：圈直径与细条粗细一起乘。
+    size_scale: f32,
+    /// 「粒子散射范围」倍率：细条飞出的距离与下沉量一起乘。
+    range_scale: f32,
+    /// 「粒子大小」倍率：在 `size_scale` 之外再乘一次细条粗细，圈不受影响。
+    particle_size: f32,
+}
+
+/// Milthm 的命中圈：一个向外扩的圆环，环带被一圈噪声啃成碎片，碎块随进度逐渐消失。
+///
+/// 参考工程里这不是贴图，而是一个 330 行着色器（`circHitEffectProg`）逐帧生成的 60 张
+/// 512×512 帧图：环带固定在 `0.43 <= l <= 0.5`，环上每点的噪声值低于进度就丢掉，
+/// 于是圈越涨越大、同时从环上一点点碎掉。这里用三角形近似同样的形状。
+struct MilthmRing {
+    spawn: f32,
+    origin: Vec2,
+    /// 最终直径（谱面空间）= 按键整宽 × 4.632。
+    diameter: f32,
+    seed: f32,
+}
+
+const MILTHM_RING_DURATION: f32 = 0.5;
+/// 环带内半径 / 最终直径（参考工程的 `0.43`，外半径是 `0.5`）。
+const MILTHM_RING_INNER: f32 = 0.43;
+/// 尺寸外扩曲线：`1 - (1 - p)³`。
+fn milthm_ring_ease(p: f32) -> f32 {
+    1. - (1. - p) * (1. - p) * (1. - p)
+}
+/// 角向切片数：1080p 下每片约 5 px 宽。
+const MILTHM_RING_SLICES: usize = 120;
+/// 径向分层数：内缘外缘各自被噪声啃，才有碎片感。
+const MILTHM_RING_BANDS: usize = 3;
+
+struct MilthmScatterParticle {
+    spawn: f32,
+    origin: Vec2,
+    /// 按键整宽（谱面空间），所有几何量都按它缩放。
+    width: f32,
+    duration: f32,
+    /// 初始朝向（度）。
+    rotate: f32,
+    speed: f32,
+    /// `pow(speed, 0.22) * uniform(0.6, 0.7) / 42`：细条的基础尺寸系数。
+    base_size: f32,
+    /// 两个方向的衰减指数（`x` ∈ 1.5~2.1、`y` ∈ -0.5~0.5）。
+    scale: Vec2,
+    /// 下沉系数。
+    grav: f32,
+}
+
+/// 参考工程着色器里的 `rand`：`fract(sin(dot(n, vec2(12.9898, 78.233))) * 43758.5453)`。
+fn milthm_ring_hash(x: f32, y: f32) -> f32 {
+    let s = (x * 12.9898 + y * 78.233).sin() * 43758.5453;
+    s - s.floor()
+}
+
+/// 参考工程着色器里的 `noise`：双线性 + smoothstep 插值的值噪声。
+fn milthm_ring_value_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let ux = fx * fx * (3. - 2. * fx);
+    let uy = fy * fy * (3. - 2. * fy);
+    let a = milthm_ring_hash(ix, iy);
+    let b = milthm_ring_hash(ix + 1., iy);
+    let c = milthm_ring_hash(ix, iy + 1.);
+    let d = milthm_ring_hash(ix + 1., iy + 1.);
+    let ab = a + (b - a) * ux;
+    let cd = c + (d - c) * ux;
+    ab + (cd - ab) * uy
+}
+
+/// 参考工程着色器里的 `circularNoise(uv, 50.0, seed)`：极坐标下取三档值噪声叠加，
+/// 角度取绝对值（上下镜像），上半屏再加一道 `sin(angle) * 2` 的扰动。
+fn milthm_ring_noise(angle: f32, l: f32, seed: f32) -> f32 {
+    let radius = l * 50.;
+    let mut a = angle.abs();
+    if angle.sin() > 0. {
+        a += a.sin() * 2.;
+    }
+    let (x, y) = (radius + seed * 100., a + seed * 100.);
+    milthm_ring_value_noise(x, y) * 0.7
+        + milthm_ring_value_noise(x * 2., y * 2.) * 0.3
+        + milthm_ring_value_noise(x * 4., y * 4.) * 0.1
+}
+
+impl MilthmScatter {
+    pub fn new() -> Self {
+        Self {
+            particles: Vec::new(),
+            rings: Vec::new(),
+            time: 0.,
+            seed: 0x9e37_79b9,
+            size_scale: 1.,
+            range_scale: 1.,
+            particle_size: 1.,
+        }
+    }
+
+    /// 「打击特效大小」「粒子散射范围」「粒子大小」三个配置项（只有 Milthm UI的特效吃它们）。
+    pub fn set_scale(&mut self, size_scale: f32, range_scale: f32, particle_size: f32) {
+        self.size_scale = size_scale.max(0.);
+        self.range_scale = range_scale.max(0.);
+        self.particle_size = particle_size.max(0.);
+    }
+
+    /// `[0, 1)` 均匀分布；只要这么点随机，不值得为它拉 rand 进来。
+    fn rand(&mut self) -> f32 {
+        let mut x = self.seed;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.seed = x;
+        (x >> 8) as f32 / 16_777_216.0
+    }
+
+    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.rand()
+    }
+
+    /// 在 `origin` 撒 `count` 条细条；`width` 是按键整宽，`duration` 是存活秒数。
+    pub fn emit(&mut self, origin: Vec2, width: f32, count: usize, duration: f32) {
+        if width <= 0. || count == 0 || duration <= 0. {
+            return;
+        }
+        let now = self.time;
+        for _ in 0..count {
+            let speed = self.range(0.3, 0.72);
+            let base_size = speed.powf(0.22) * self.range(0.6, 0.7) / 42.;
+            let rotate = self.range(0., 360.);
+            let scale = vec2(self.range(1.5, 2.1), self.range(-0.5, 0.5));
+            let grav = self.range(0.9, 1.3);
+            self.particles.push(MilthmScatterParticle {
+                spawn: now,
+                origin,
+                width,
+                duration,
+                rotate,
+                speed,
+                base_size,
+                scale,
+                grav,
+            });
+        }
+    }
+
+    /// 在 `origin` 放一个命中圈；`width` 是按键整宽。只有一次性的判定（点按 / 拖动 /
+    /// 滑动）才该有圈，长按每一帧都会调 `emit`，所以圈由调用方单独决定要不要放。
+    pub fn emit_ring(&mut self, origin: Vec2, width: f32) {
+        if width <= 0. {
+            return;
+        }
+        let seed = self.rand();
+        self.rings.push(MilthmRing {
+            spawn: self.time,
+            origin,
+            diameter: width * 4.632 * self.size_scale,
+            seed,
+        });
+    }
+
+    /// 推进时间并画出还活着的细条；`alpha` 是全局打击特效不透明度。
+    pub fn draw(&mut self, dt: f32, alpha: f32) {
+        self.time += dt;
+        let now = self.time;
+        self.rings.retain(|it| now - it.spawn < MILTHM_RING_DURATION);
+        if !self.rings.is_empty() {
+            Self::draw_rings(&self.rings, now, alpha);
+        }
+        self.particles.retain(|it| now - it.spawn < it.duration);
+        if self.particles.is_empty() {
+            return;
+        }
+        for p in &self.particles {
+            let t = ((now - p.spawn) / p.duration).clamp(0., 1.);
+            let size = p.width
+                * MILTHM_SCATTER_SCALE
+                * p.base_size
+                * self.size_scale
+                * self.particle_size;
+            // 「粒子散射范围」只拉距离与下沉，粗细仍看「打击特效大小」。
+            let r = p.width
+                * MILTHM_SCATTER_SCALE
+                * (t * p.speed * p.speed * (t * t * t / 3. - t + 1.))
+                * self.range_scale;
+            let dir = p.rotate.to_radians();
+            let mut pos = p.origin + vec2(dir.cos(), dir.sin()) * r;
+            // 参考工程的粒子往下沉；谱面空间 +y 朝上，所以是减。
+            pos.y -= p.width * MILTHM_SCATTER_SCALE * (t * t * p.grav * 0.025) * self.range_scale;
+            // 细条顺着「从命中点指向自己」的方向再拉一倍角度，形成放射状拖尾。
+            let off = pos - p.origin;
+            let deg = off.y.atan2(off.x).to_degrees();
+            let (sin, cos) = (p.rotate + 2. * (p.rotate - deg)).to_radians().sin_cos();
+            let k = t + 1.;
+            let half = vec2(k.powf(-p.scale.x) * 1.34, k.powf(-p.scale.y) * 0.25) / k * size * 0.5;
+            let (u, v) = (vec2(cos, sin) * half.x, vec2(-sin, cos) * half.y);
+            let color = Self::color_at(t, alpha);
+            // 参考工程的粒子是一头尖一头圆的细长椭圆，纹理四周本来就透明。这里用两层椭圆片近似：
+            // 外层放大一圈、淡一些充当柔边，内层实心。
+            Self::draw_blob(pos, u * 1.35, v * 1.35, color, 0.35);
+            Self::draw_blob(pos, u, v, color, 1.);
+        }
+    }
+
+    /// 画一颗椭圆粒子：`u` / `v` 是两个半轴向量，三角形扇形近似（macroquad 没有椭圆）。
+    fn draw_blob(center: Vec2, u: Vec2, v: Vec2, color: Color, mul: f32) {
+        const SLICES: usize = 12;
+        let step = std::f32::consts::TAU / SLICES as f32;
+        let mut color = color;
+        color.a *= mul;
+        if color.a <= 0. {
+            return;
+        }
+        let mut prev = center + u;
+        for i in 1..=SLICES {
+            let (s, c) = (i as f32 * step).sin_cos();
+            let cur = center + u * c + v * s;
+            draw_triangle(center, prev, cur, color);
+            prev = cur;
+        }
+    }
+
+    /// 画命中圈：按角切片 + 径向分层，取环带中点上的噪声值决定这一块留不留。
+    fn draw_rings(rings: &[MilthmRing], now: f32, alpha: f32) {
+        let step = std::f32::consts::TAU / MILTHM_RING_SLICES as f32;
+        for ring in rings {
+            let p = ((now - ring.spawn) / MILTHM_RING_DURATION).clamp(0., 1.);
+            let d = ring.diameter * milthm_ring_ease(p);
+            if d <= 0. {
+                continue;
+            }
+            let (r_in, r_out) = (d * MILTHM_RING_INNER, d * 0.5);
+            for band in 0..MILTHM_RING_BANDS {
+                let t0 = band as f32 / MILTHM_RING_BANDS as f32;
+                let t1 = (band + 1) as f32 / MILTHM_RING_BANDS as f32;
+                let a0 = r_in + (r_out - r_in) * t0;
+                let a1 = r_in + (r_out - r_in) * t1;
+                // 噪声按「半径 / 直径」这个比例取，和着色器里的 `l` 同口径。
+                let l = a1 / d;
+                for i in 0..MILTHM_RING_SLICES {
+                    let ang = i as f32 * step;
+                    let n = milthm_ring_noise(ang, l, ring.seed);
+                    // 噪声值低于进度的那一块被啃掉；留 0.08 的过渡带，避免出现硬边阶梯。
+                    let k = ((n - p) / 0.08).clamp(0., 1.);
+                    if k <= 0. {
+                        continue;
+                    }
+                    let (s0, c0) = ang.sin_cos();
+                    let (s1, c1) = (ang + step).sin_cos();
+                    let color = Color::new(150. / 255., 144. / 255., 253. / 255., alpha * k);
+                    let inner0 = ring.origin + vec2(c0, s0) * a0;
+                    let inner1 = ring.origin + vec2(c1, s1) * a0;
+                    let outer0 = ring.origin + vec2(c0, s0) * a1;
+                    let outer1 = ring.origin + vec2(c1, s1) * a1;
+                    draw_triangle(inner0, inner1, outer1, color);
+                    draw_triangle(inner0, outer1, outer0, color);
+                }
+            }
+        }
+    }
+
+    /// 细条颜色：`#8EC5FC` → `#A242FF`（`t = 0.75` 处到底），透明度 `0 → 1 → 0`。
+    fn color_at(t: f32, alpha: f32) -> Color {
+        let k = (t / 0.75).clamp(0., 1.);
+        let a = if t < 0.128 {
+            t / 0.128
+        } else if t <= 0.805 {
+            1.
+        } else {
+            (1. - t) / 0.195
+        };
+        Color::new(
+            (142. + (162. - 142.) * k) / 255.,
+            (197. + (66. - 197.) * k) / 255.,
+            (252. + (255. - 252.) * k) / 255.,
+            a.clamp(0., 1.) * alpha,
+        )
     }
 }
 
@@ -801,13 +1102,29 @@ pub struct Resource {
     pub icon_resume: SafeTexture,
     pub icon_proceed: SafeTexture,
 
-    /// 「Milthm 界面」的字体。只在开关打开时加载（字体约 6 MB）；放 `RefCell` 是因为界面
+    /// 「Milthm UI」的字体。只在开关打开时加载（字体约 6 MB）；放 `RefCell` 是因为界面
     /// 绘制借的是 `&Resource`（见 `Chart::with_element`），要能从这里借出可变画笔。
     pub milthm_font: RefCell<Option<TextPainter>>,
-    /// 「Milthm 界面」的暂停键圆底图标；包里没带时为 `None`（那一块不画）。
+    /// 「Milthm UI」的暂停键圆底图标；包里没带时为 `None`（那一块不画）。
     pub milthm_pause: Option<SafeTexture>,
-    /// 「Milthm 界面」顶部进度条用的横向渐隐贴图；包里没带时为 `None`。
+    /// 「Milthm UI」顶部进度条用的横向渐隐贴图；包里没带时为 `None`。
     pub milthm_pro: Option<SafeTexture>,
+    /// 「Milthm UI」的按键贴图（圆 / 水滴 / 长条）：`click.png` 等四张与 `holdAtlas` 取自
+    /// 同一个包，缺任何一张就整组当没带（变成 `None`，按键照旧用皮肤贴图）。
+    pub milthm_note_style: Option<NoteStyle>,
+    /// 「Milthm UI」多押（`multiple_hint`）那套按键贴图（`*_mh.png`）；包一轮的 `_mh` 缺图时
+    /// 退回 [`Self::milthm_note_style`]，所以多押按键最差也是普通圆键。
+    pub milthm_note_style_mh: Option<NoteStyle>,
+    /// 「Milthm UI」的按键宽度，单位与 `note_width` 相同（**半宽**）：
+    /// `(1 + aspect) * 0.0223 * note_scale`，1920×1080 下半宽 ≈ 0.062（整宽 66.9 px）。
+    /// `note_width` 不能直接改 —— 判定、贴图边界都用它算，这里只影响绘制。`0` = 没开。
+    pub milthm_note_width: f32,
+    /// 「Milthm UI」的判定线粗细与打击特效宽度基准（半宽）：`(1 + aspect) * 0.0223`，
+    /// 与按键宽度同一套换算但**不乘「按键大小」**（线身粗细、命中圈、散射只跟屏幕走）。
+    /// `0` = 没开。
+    pub milthm_fx_width: f32,
+    /// 「Milthm UI」的打击特效散射（细条）；只在开关打开时发粒子。
+    pub milthm_scatter: MilthmScatter,
 
     pub emitter: ParticleEmitter,
 
@@ -972,6 +1289,19 @@ impl Resource {
                 SafeTexture::from(Texture2D::from_image(&load_image($path).await?))
             };
         }
+        // 「Milthm UI」下按键直接走资源包那条线路：噪域按键只是把贴图换成一块噪域方块，
+        // 和 Milthm 的按键贴图叠在一起没有意义，所以在入口处把开关压掉 ——
+        // `Note::render` 里推噪域方块的两处分支自然就不进了，不必再逐处判断。
+        //
+        // 皮肤也固定成 Milthm 那份（含噪域贴图 `noise_on` / `noise_off`）：界面上不再有
+        // 「资源包」这一项可选，用户在哪儿选都作废，缺包时退回原来的默认皮肤。
+        let mut config = config;
+        if config.render_ui_milthm {
+            config.noise_note = false;
+            if let Some(path) = crate::core::appendant::pack(crate::core::appendant::MILTHM) {
+                config.res_pack_path = Some(path.display().to_string());
+            }
+        }
         let res_pack = ResourcePack::from_path(config.res_pack_path.as_ref())
             .await
             .context("Failed to load resource pack")?;
@@ -987,9 +1317,11 @@ impl Resource {
         let music_length = music.length();
         let track_length = config.play_end_time.unwrap_or(music_length).min(music_length);
         let buffer_size = Some(BUFFER_SIZE);
-        let sfx_click = audio.create_sfx(res_pack.sfx_click.clone(), buffer_size)?;
-        let sfx_drag = audio.create_sfx(res_pack.sfx_drag.clone(), buffer_size)?;
-        let sfx_flick = audio.create_sfx(res_pack.sfx_flick.clone(), buffer_size)?;
+        // 「Milthm UI」的按键音也换成 Milthm 的，见 [`hit_clips`]。
+        let (click_clip, drag_clip, flick_clip) = hit_clips(&res_pack, config.render_ui_milthm);
+        let sfx_click = audio.create_sfx(click_clip, buffer_size)?;
+        let sfx_drag = audio.create_sfx(drag_clip, buffer_size)?;
+        let sfx_flick = audio.create_sfx(flick_clip, buffer_size)?;
         let frame_times: VecDeque<f64> = VecDeque::new();
 
         let aspect_ratio = config.aspect_ratio.unwrap_or(info.aspect_ratio);
@@ -998,7 +1330,7 @@ impl Resource {
 
         let no_effect = !config.render_extra || has_no_effect;
 
-        let emitter = ParticleEmitter::new(&res_pack, note_scale, Some(config.clone()));
+        let mut emitter = ParticleEmitter::new(&res_pack, note_scale, Some(config.clone()));
 
         // aggressive 401 × 401 = 160,801
         let particle_pos_map = if config.aggressive_particle {
@@ -1015,7 +1347,7 @@ impl Resource {
         #[cfg(feature = "play")]
         let health = Health::new(config.health_mode.clone().unwrap_or_default());
 
-        // 「Milthm 界面」的资源全部随皮肤包走：优先从当前选的包里读，没选包时再试附带包
+        // 「Milthm UI」的资源全部随皮肤包走：优先从当前选的包里读，没选包时再试附带包
         // `appendant.milthm`。字体约 6 MB，这些只在开关打开时读；任何一项缺失都退回默认
         // 外观，不因为一个界面选项让整局加载失败。
         let pack_entry = |name: &str| {
@@ -1027,6 +1359,16 @@ impl Resource {
         };
         let load_milthm_tex = |name: &str| {
             pack_entry(name)
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|img| SafeTexture::from(img).with_filter(GL_LINEAR))
+        };
+        // 按键贴图反过来：**先**读附带包 `appendant.milthm`。选中的皮肤大多是普通皮肤
+        // （官方默认那份就是 Phigros 方音符），跟着皮肤走会让「Milthm UI」的按键根本不换样。
+        let milthm_note_entry = |name: &str| {
+            crate::core::appendant::entry(crate::core::appendant::MILTHM, name).or_else(|| pack_entry(name))
+        };
+        let load_milthm_note_tex = |name: &str| {
+            milthm_note_entry(name)
                 .and_then(|bytes| image::load_from_memory(&bytes).ok())
                 .map(|img| SafeTexture::from(img).with_filter(GL_LINEAR))
         };
@@ -1043,6 +1385,54 @@ impl Resource {
         };
         let milthm_pause = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pause.png")).flatten();
         let milthm_pro = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pro.png")).flatten();
+        // Milthm 格式的按键贴图：四张键型图与 `holdAtlas` 必须来自同一个包，否则长条的
+        // 头 / 身 / 尾切分会按错误的像素高度切。图缺一张就整组不用（按键退回皮肤贴图）。
+        // 多押那套 `_mh` 图单独读一次；缺了就在多押时退回普通贴图。
+        let load_milthm_style = |suffix: &str| -> Option<NoteStyle> {
+            let pack_info: Option<ResPackInfo> =
+                milthm_note_entry("info.yml").and_then(|bytes| serde_yaml::from_slice(&bytes).ok());
+            pack_info.and_then(|info| {
+                let style = NoteStyle {
+                    click: load_milthm_note_tex(&format!("click{suffix}.png"))?,
+                    hold: load_milthm_note_tex(&format!("hold{suffix}.png"))?,
+                    flick: load_milthm_note_tex(&format!("flick{suffix}.png"))?,
+                    drag: load_milthm_note_tex(&format!("drag{suffix}.png"))?,
+                    hold_body: None,
+                    hold_atlas: info.hold_atlas,
+                };
+                style.verify().ok()?;
+                Some(style)
+            })
+        };
+        let milthm_note_style = if config.render_ui_milthm { load_milthm_style("") } else { None };
+        // `_mh`（多押提示）没有就退回普通那套：显示成同款按键，总比不显示好。
+        let milthm_note_style_mh = if config.render_ui_milthm {
+            load_milthm_style("_mh").or_else(|| milthm_note_style.clone())
+        } else {
+            None
+        };
+        // Milthm 的按键宽度是 `(屏宽 + 屏高) * 0.0223`，本地坐标纵向 2 单位 = 屏高，
+        // 所以半宽是 `(1 + aspect) * 0.0223`（16:9 下整宽 0.124 本地单位 ≈ 66.9 px）。
+        let milthm_note_width = if config.render_ui_milthm {
+            (1.0 + aspect_ratio) as f32 * 0.0223 * note_scale
+        } else {
+            0.
+        };
+        // 判定线粗细与打击特效只跟屏幕走，不跟着「按键大小」变（与 Milthm 一致）。
+        let milthm_fx_width = if config.render_ui_milthm {
+            (1.0 + aspect_ratio) as f32 * 0.0223
+        } else {
+            0.
+        };
+
+        // 「Milthm UI」的打击特效：命中圈与散射都由 `MilthmScatter` 自己画（见那边注释），
+        // Phigros 那套方形标记粒子（连同中心那颗）整体停掉。
+        if config.render_ui_milthm {
+            emitter.disabled = true;
+        }
+        // 这几个倍率要在 `config` 被移进 `Self` 之前取出来。
+        let (hit_fx_scale, hit_fx_range) = (config.milthm_hit_fx_scale, config.milthm_hit_fx_range);
+        let scatter_size = config.milthm_scatter_size;
 
         macroquad::window::gl_set_drawcall_buffer_capacity(MAX_SIZE * 4, MAX_SIZE * 6);
         Ok(Self {
@@ -1074,6 +1464,15 @@ impl Resource {
             milthm_font: RefCell::new(milthm_font),
             milthm_pause,
             milthm_pro,
+            milthm_note_style,
+            milthm_note_style_mh,
+            milthm_note_width,
+            milthm_fx_width,
+            milthm_scatter: {
+                let mut scatter = MilthmScatter::new();
+                scatter.set_scale(hit_fx_scale, hit_fx_range, scatter_size);
+                scatter
+            },
 
             emitter,
 
@@ -1153,12 +1552,25 @@ impl Resource {
         self.emit_at_origin_with_flip(rotation, color, true);
     }
 
+    /// 长按按下那一刻：一个命中圈 + 少量散射细条。按住期间每几拍补的那一颗只走
+    /// [`Self::emit_at_origin_with_flip`]（`allow_flip = false`），不再放圈。
+    pub fn emit_hold_head(&mut self, rotation: f32, color: Color) {
+        self.emit_hit(rotation, color, true, 3, true);
+    }
+
     /// 同 [`Self::emit_at_origin`]，但由调用方指定这一次发射**允不允许**做中心对称翻转。
     ///
     /// Tap / Drag / Flick 的判定特效走 [`Self::emit_at_origin`]：一次判定只发一颗标记粒子，
     /// 于是「每颗 note 翻一次」。Hold 按住期间是隔几拍连续发的，一串粒子各自掷骰会让同一条长条
     /// 上正反夹杂，所以它传 `false`（Hold 的打击特效不反转）。
     pub fn emit_at_origin_with_flip(&mut self, rotation: f32, color: Color, allow_flip: bool) {
+        let count = if allow_flip { 10 } else { 3 };
+        self.emit_hit(rotation, color, allow_flip, count, allow_flip);
+    }
+
+    /// 一次命中特效：Phigros 的方形粒子（只在非 Milthm UI用）+ Milthm 的散射 `count` 条、
+    /// `ring` 为真时再放一个命中圈。
+    fn emit_hit(&mut self, rotation: f32, color: Color, allow_flip: bool, count: usize, ring: bool) {
         if !self.config.particle {
             return;
         }
@@ -1203,11 +1615,12 @@ impl Resource {
         // 与 `emit_squares_at_origin` 同理：y 的方向由「颠倒界面」决定；镜像还会把
         // 粒子的朝向翻成 -rotation（左右手互换），所以旋转角也要跟着取反。
         let flip_y = self.config.flip_chart;
+        let emit_pt = self.mirror_point(vec2(
+            if self.config.flip_x() { -pt.x } else { pt.x },
+            if flip_y { pt.y } else { -pt.y },
+        ));
         self.emitter.emit_at(
-            self.mirror_point(vec2(
-                if self.config.flip_x() { -pt.x } else { pt.x },
-                if flip_y { pt.y } else { -pt.y },
-            )),
+            emit_pt,
             if self.res_pack.info.hit_fx_rotate {
                 self.mirror_rotation(if flip_y { -rotation } else { rotation }).to_radians()
             } else {
@@ -1216,11 +1629,35 @@ impl Resource {
             color,
         );
         self.emitter.emitter.config.flip_center_chance = chance;
+
+        // 「Milthm UI」的命中特效全由 `MilthmScatter` 自己画：一次判定一个向外扩、
+        // 被噪声啃碎的圈 + 散射细条；长按只有按下那一刻放圈（见 `emit_hold_head`），
+        // 按住期间每几拍补的那一颗只走细条。
+        if self.config.render_ui_milthm {
+            let unit = self.world_to_screen(Point::new(1., 0.)) - pt;
+            let width = 2. * self.milthm_fx_width * (unit.x * unit.x + unit.y * unit.y).sqrt();
+            self.milthm_scatter.emit(emit_pt, width, count, 0.5);
+            if ring {
+                self.milthm_scatter.emit_ring(emit_pt, width);
+            }
+        }
     }
 
     /// 是否处于「拖影」模式 —— 要求上一帧的画面留在这一帧上。
     pub fn keep_frame(&self) -> bool {
         self.config.preserve_framebuffer
+    }
+
+    /// 画「Milthm UI」的打击特效散射。坐标与 [`ParticleEmitter`] 是同一套（谱面相机空间，
+    /// 已由发射方算好翻转），所以这里用单位模型矩阵，别叠上谱面自己的翻转。
+    pub fn draw_milthm_scatter(&mut self, dt: f32) {
+        if !self.config.render_ui_milthm {
+            return;
+        }
+        let alpha = self.config.hit_fx_alpha.clamp(0., 1.);
+        self.apply_model_of(&Matrix::identity(), |res| {
+            res.milthm_scatter.draw(dt, alpha);
+        });
     }
 
     /// 谱面这一帧该画到哪张缓冲。拖影时是专用累积缓冲的当前面，
@@ -1373,6 +1810,69 @@ impl Resource {
         f(self);
         unsafe { get_internal_gl() }.quad_gl.pop_model_matrix();
     }
+}
+
+/// 「Milthm UI」下实际用的三个按键音：点按 `click`、拖动与 FLICK 都取 `drag`
+/// （参考工程里滑动键与拖动键同一个音）。包里的音开头带约 30 ms 静音、整体也比皮肤的音重，
+/// 所以先削静音再对齐峰值；包里缺哪个音就退回皮肤自己的。
+///
+/// 渲染成片（`DPR/src-tauri/src/render.rs`）必须走同一个函数，否则成片里还是皮肤原音。
+pub fn hit_clips(res_pack: &ResourcePack, milthm: bool) -> (AudioClip, AudioClip, AudioClip) {
+    if !milthm {
+        return (
+            res_pack.sfx_click.clone(),
+            res_pack.sfx_drag.clone(),
+            res_pack.sfx_flick.clone(),
+        );
+    }
+    let milthm_clip = |name: &str, target: &AudioClip| {
+        crate::core::appendant::entry(crate::core::appendant::MILTHM, &format!("{name}.ogg"))
+            .and_then(trim_leading_silence)
+            .map(|clip| match_peak(clip, target))
+    };
+    let click = milthm_clip("click", &res_pack.sfx_click).unwrap_or_else(|| res_pack.sfx_click.clone());
+    let drag = milthm_clip("drag", &res_pack.sfx_drag).unwrap_or_else(|| res_pack.sfx_drag.clone());
+    (click, drag.clone(), drag)
+}
+
+/// 解码后削掉开头的静音：Milthm 的按键音自带约 30 ms 前导静音，直接播会明显晚半拍。
+/// 只削开头那一段（≤ 80 ms），没静音或超过上限就原样返回，不会切掉真正的起音。
+fn trim_leading_silence(data: Vec<u8>) -> Option<AudioClip> {
+    const SILENCE: f32 = 0.003;
+    const MAX_TRIM_SECS: f32 = 0.08;
+    let (mut frames, sample_rate) = AudioClip::decode(data).ok()?;
+    let start = frames
+        .iter()
+        .position(|f| f.0.abs() > SILENCE || f.1.abs() > SILENCE)
+        .unwrap_or(0);
+    if start > 0 && start <= (sample_rate as f32 * MAX_TRIM_SECS) as usize {
+        frames.drain(..start);
+    }
+    Some(AudioClip::from_raw(frames, sample_rate))
+}
+
+/// 把整个音缩放到与 `target` 相同的峰值：Milthm 的按键音比皮肤自带的响一档，混进音乐里会突兀。
+/// 只做峰值对齐（RMS 仍可能更密），增益夹在 0.05~2 倍之间，防止异常音被放大。
+fn match_peak(clip: AudioClip, target: &AudioClip) -> AudioClip {
+    let peak_of = |c: &AudioClip| {
+        c.frames()
+            .iter()
+            .fold(0.0f32, |m, f| m.max(f.0.abs()).max(f.1.abs()))
+    };
+    let (from, to) = (peak_of(&clip), peak_of(target));
+    if from <= 1e-6 || to <= 1e-6 {
+        return clip;
+    }
+    let gain = (to / from).clamp(0.05, 2.0);
+    if (gain - 1.0).abs() < 0.01 {
+        return clip;
+    }
+    let frames = clip
+        .frames()
+        .iter()
+        .map(|f| Frame(f.0 * gain, f.1 * gain))
+        .collect();
+    AudioClip::from_raw(frames, clip.sample_rate())
 }
 
 #[cfg(test)]

@@ -319,9 +319,17 @@ pub struct Config {
     pub render_ui_score: bool,
     pub render_ui_combo: bool,
     pub render_ui_bar: bool,
-    /// 「Milthm 界面」：游玩界面换成 Milthm 的布局与字体（分数 / 连击 / 曲名 / 难度 / 准确率 /
-    /// 暂停键 / 顶部进度条）。只换界面，按键皮肤与判定线不受影响。
+    /// 「Milthm 界面」：游玩界面换成 Milthm 的外观（HUD 布局与字体、圆形按键、判定线柔光、
+    /// 背景压暗糊化、噪声命中圈与散射粒子）。贴图与字体取自附带包 `appendant.milthm`。
     pub render_ui_milthm: bool,
+    /// 「Milthm 界面」的打击特效大小倍率：命中圈直径与散射细条粗细一起乘，1 = 参考工程原大小。
+    pub milthm_hit_fx_scale: f32,
+    /// 「Milthm 界面」的粒子散射范围倍率：细条飞出的距离与下沉量一起乘，1 = 参考工程原距离。
+    pub milthm_hit_fx_range: f32,
+    /// 「Milthm 界面」的长条特效间隔（秒）：按住期间每隔这么久补一次散射粒子。
+    pub milthm_hold_fx_interval: f32,
+    /// 「Milthm 界面」的散射粒子大小倍率：在「打击特效大小」之外再乘一次细条粗细，只影响细条。
+    pub milthm_scatter_size: f32,
     /// 「颠倒界面」的谱面开关：谱面相对屏幕的水平中线（中心 X 轴）镜像。
     ///
     /// 靠 `Chart::render` 的模型矩阵把 y 比例取反实现（与 `flip_x` 的 x 比例取反对称），
@@ -1258,6 +1266,10 @@ impl Default for Config {
             render_ui_combo: true,
             render_ui_bar: true,
             render_ui_milthm: false,
+            milthm_hit_fx_scale: 0.7,
+            milthm_hit_fx_range: 0.5,
+            milthm_hold_fx_interval: 0.04,
+            milthm_scatter_size: 1.4,
             flip_chart: false,
             flip_ui: false,
             mirror_angle: 0.,

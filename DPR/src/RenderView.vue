@@ -28,6 +28,7 @@ import {
   isRrChart,
   lavaPack,
   lavaFallPack,
+  milthmPack,
   missingAppendant,
   openAppendantDir,
   waterPack,
@@ -495,6 +496,8 @@ async function checkAppendants(config: RenderConfig) {
   if (config.blockAreaLava) addMissing(lavaPack(status));
   if (config.waterScreen) addMissing(waterPack(status));
   if (config.lavaFall) addMissing(lavaFallPack(status));
+  // 「Milthm 界面」读 appendant.milthm.zip 里的主字体、进度条与暂停键，缺了退回默认界面
+  if (config.renderUiMilthm) addMissing(milthmPack(status));
   // 「报应SP」谱面固定钉在 appendant.retri.zip 上，配置里选别的皮肤也换不掉
   if (isBaoyingSpChart(chartPath.value)) addMissing(appendantItem(status, 'appendant.retri.zip'));
   // 「痉挛SP」的演出插图只有 appendant.spas.zip 里有，缺了这段演出就什么都不画
@@ -696,10 +699,11 @@ const checkSummary = computed(() => {
   ].join('\n');
 });
 
-/** 问题列表放在文本框外；没有问题时整块不显示。 */
+/** 问题列表放在文本框外；没有问题时显示一句「未发现谱面问题」。 */
 const checkIssues = computed(() => {
   const result = checkResult.value;
   if (!result) return '';
+  if (result.issues.length === 0) return t('check-ok');
   return result.issues
     .map((it) => `${it.level === 'error' ? t('check-error') : t('check-warn')}：${it.text}`)
     .join('\n');
@@ -730,6 +734,19 @@ function parseSnapshotTime(text: string): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
+/**
+ * 截图默认文件名里的「谱面文件名」：取谱面路径的 stem（与 `task.rs` 的 `%file%` 同义）。
+ * `chart.json` / `maidata.txt` 这类通用名换成所在文件夹名，否则一批截图全叫 `chart.…`；
+ * 路径为空时退回谱面信息里的曲名。
+ */
+function chartStemOf(path: string, name: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  const base = parts.pop() || '';
+  const stem = base.replace(/\.[^./\\]*$/, '');
+  if (!stem || /^(chart|info|song|maidata|maimai|music)$/i.test(stem)) return parts.pop() || name;
+  return stem;
+}
+
 /** 静帧导出：选好保存位置后交给后端跑一遍渲染管线，只把目标时刻那一帧写成 PNG。 */
 async function exportSnapshot() {
   const time = parseSnapshotTime(snapshotTime.value);
@@ -739,17 +756,22 @@ async function exportSnapshot() {
   }
   const params = await buildParams();
   if (!params) return;
-  const name = (chartInfo.value?.name || 'frame').replace(/[\\/:*?"<>|]/g, '_');
+  const name = chartStemOf(chartPath.value, chartInfo.value?.name || 'frame').replace(/[\\/:*?"<>|]/g, '_');
   const output = await dialog.save({
     title: t('snapshot-save-title'),
-    defaultPath: `${name}_${time.toFixed(3)}s.png`,
+    defaultPath: `${name}.${time.toFixed(3)}.png`,
     filters: [{ name: 'PNG', extensions: ['png'] }],
   });
   if (!output) return;
   snapshotSaving.value = true;
   try {
-    await invoke('export_frame', { params, time, output });
-    toast(t('snapshot-done'), 'success');
+    // 后端返回实际截到的时间点：请求的时刻落在谱面之外时会被夹到范围内，这里如实提示。
+    const used = (await invoke('export_frame', { params, time, output })) as number;
+    if (Math.abs(used - time) > 0.001) {
+      toast(t('snapshot-time-clamped', { time: used.toFixed(2) }), 'warning');
+    } else {
+      toast(t('snapshot-done'), 'success');
+    }
     snapshotDialog.value = false;
   } catch (e) {
     toastError(e);
@@ -1167,18 +1189,25 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
         </v-card>
       </v-dialog>
 
-      <v-dialog v-model="snapshotDialog" width="auto" min-width="420px" class="log-card-bg">
-        <v-card class="log-card-only-window">
-          <v-card-title v-t="'snapshot-title'"></v-card-title>
-          <v-card-text>
-            <v-text-field
-              v-model="snapshotTime"
-              :label="t('snapshot-time')"
-              :hint="t('snapshot-time-hint')"
-              persistent-hint
-              density="compact"
-              autofocus
-            ></v-text-field>
+      <!-- 宽度与「谱面测试」弹窗同一套写法（`auto` + 下限 400px，由内容撑开），
+           两个弹窗并排看不会一个宽一个窄。 -->
+      <v-dialog v-model="snapshotDialog" width="auto" min-width="400px" class="log-card-bg">
+        <v-card class="log-card-only-window phi-config-dialog">
+          <div class="phi-config-dialog__head">
+            <span class="phi-config-dialog__title" v-t="'snapshot-title'"></span>
+          </div>
+          <v-card-text class="config-root phi-config-dialog__body">
+            <div class="cfg-grid">
+              <CfgField field="snapshotTime" :label="t('snapshot-time')" :tip="t('snapshot-time-hint')" full>
+                <v-text-field
+                  v-model="snapshotTime"
+                  density="compact"
+                  hide-details="auto"
+                  autofocus
+                ></v-text-field>
+              </CfgField>
+            </div>
+            <pre class="snapshot-time-tip">{{ t('snapshot-time-info') }}</pre>
           </v-card-text>
           <v-card-actions class="justify-end">
             <v-btn class="hover-scale" variant="text" :disabled="snapshotSaving" @click="snapshotDialog = false" v-t="'cancel'"></v-btn>
@@ -1248,6 +1277,18 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
 </template>
 
 <style scoped>
+
+/* 截图弹窗里那条写法说明：排布照「文件名格式」弹窗的变量表（等宽换行、次要色），
+   内容区不是 `ConfigView`，所以样式得在这里再写一份。 */
+.snapshot-time-tip {
+  font-family: var(--phi-font-family);
+  font-size: 0.8125rem;
+  line-height: 1.75;
+  color: var(--phi-label-secondary);
+  white-space: pre-wrap;
+  margin-top: var(--phi-space-3);
+  padding: 0 var(--phi-space-3) 0 calc(var(--phi-space-1) + var(--phi-space-3));
+}
 
 .v-progress-linear,
 .v-progress-linear__determinate {

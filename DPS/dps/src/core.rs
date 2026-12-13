@@ -63,7 +63,9 @@ pub use render::{copy_fbo, internal_id, MSRenderTarget};
 pub mod rotary;
 
 mod resource;
-pub use resource::{DigitStyle, NoteStyle, ParticleEmitter, ResPackInfo, Resource, ResourcePack, SfxMap, BUFFER_SIZE, DPI_VALUE};
+pub use resource::{
+    hit_clips, DigitStyle, NoteStyle, ParticleEmitter, ResPackInfo, Resource, ResourcePack, SfxMap, BUFFER_SIZE, DPI_VALUE,
+};
 
 mod smooth;
 pub use smooth::Smooth;

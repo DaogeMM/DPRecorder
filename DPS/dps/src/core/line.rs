@@ -459,7 +459,15 @@ impl JudgeLine {
                     JudgeLineKind::Normal => {
                         if res.config.render_line {
                             let hex_str = &res.config.linecolor;
-                            let global_default_color = Self::hex_to_color(hex_str, res.judge_line_color);
+                            // 「Milthm UI」的判定线是白色：Milthm 只在谱面给这条线配了颜色时
+                            // 才染色（`MilStoryboardAssets::getColor` 无颜色区直接返回白），
+                            // 所以这里不沿用皮肤自带的「完美色」。
+                            let milthm = res.config.render_ui_milthm;
+                            let global_default_color = if milthm {
+                                WHITE
+                            } else {
+                                Self::hex_to_color(hex_str, res.judge_line_color)
+                            };
                             // 旧版本UI：判定线强制为白色
                             let mut color = color.unwrap_or(global_default_color);
                             // 「判定线不透明度」：整体再乘一次，1 = 皮肤原样。
@@ -479,8 +487,12 @@ impl JudgeLine {
                             } else {
                                 half
                             };
-                            // 「判定线粗细倍率」乘在皮肤自带的粗细上（0 = 不画线身）
-                            let thickness = (if settings.line_reference_y_axis {
+                            // 「判定线粗细倍率」乘在皮肤自带的粗细上（0 = 不画线身）。
+                            // 「Milthm UI」的线身粗细按 Milthm 的 `lineHeadBase * 0.096774`
+                            // （整宽 0.124 本地单位时 ≈ 6.5 px），不受「纵向参考」影响。
+                            let thickness = (if milthm {
+                                res.milthm_fx_width * 2. * 0.096774
+                            } else if settings.line_reference_y_axis {
                                 0.0150 / res.aspect_ratio
                             } else {
                                 0.0100

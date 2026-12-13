@@ -68,6 +68,12 @@ pub const SKIN_FILES: &[&str] = &[
     "hit_fx.png",
 ];
 
+/// Milthm 皮肤包里**游玩界面**（Milthm 版 HUD）要的素材：主字体、顶部进度条、暂停键。
+///
+/// 皮肤本体那 10 个文件见 `SKIN_FILES`，两组分开列：界面素材缺了顶多退回默认界面
+/// （`core::resource::Resource::new` 逐项回退），皮肤本身照样能用。
+pub const MILTHM_FILES: &[&str] = &["milthm.ttf", "milthm_pro.png", "milthm_pause.png"];
+
 /// 「岩浆噪域」材质包的必需文件。
 pub const LAVA_FILES: &[&str] = &["netherrock.png", "lava.gif"];
 

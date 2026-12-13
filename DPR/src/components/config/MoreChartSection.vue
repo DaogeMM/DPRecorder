@@ -21,7 +21,7 @@ const { t } = useI18n();
 const ui = useConfigUi();
 if (!ui) throw new Error('MoreChartSection 需要 ConfigView 提供的配置界面状态');
 const {
-  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, alphaTint, judgeRangeTransition, judgeMode, roman, chinese,
+  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
 } = toRefs(ui);
 
 /** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
@@ -113,6 +113,7 @@ const flipScreen = computed({
        - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
          强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
        - 罗马音 / 中文（`roman` / `chinese`，从渲染组的「更多」搬来）排在「强制定位」后面；
+       - 「Milthm 界面」（`renderUiMilthm`）紧跟罗马音 / 中文，是个普通勾选框；
        本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 
        速度 / 镜像角度）在后；镜像角度紧跟速度（判定偏移与上隐 / 下隐窗口已移到谱面组的「界面」分区）。 -->
 
@@ -263,9 +264,18 @@ const flipScreen = computed({
            `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
       <CfgSwitch field="roman" v-model="roman" />
       <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
-      <!-- Milthm 界面还没完工，入口先不露出；配置项（renderUiMilthm）仍可由 config.toml 打开。
-           完工后把这一行放回去（同时把它加进上面的 `toRefs(ui)` 解构）即可。 -->
-      <!-- <CfgSwitch field="renderUiMilthm" v-model="renderUiMilthm" /> -->
+      <!-- Milthm 界面：游玩界面换成 Milthm 的外观（HUD / 圆形按键 / 判定线柔光 / 背景压暗 /
+            噪声命中圈与散射粒子），字体与贴图取自 `appendant.milthm.zip`，缺包退回默认界面。
+            打击特效的几个倍率放在齿轮里，跟「强制定位」一样是「开关 + 齿轮」的三级菜单。 -->
+      <PhiSubMenu field="renderUiMilthm" :default-value="DEFAULT_RENDER_CONFIG.renderUiMilthm" id="sec3-milthm" :label="t('render-ui-milthm')" :tip="t('render-ui-milthm-tip')" v-model="renderUiMilthm">
+        <div class="cfg-grid">
+          <CfgField field="noteScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
+          <CfgField field="milthmHitFxScale"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHitFxScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="milthmHitFxRange"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHitFxRange" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
+          <CfgField field="milthmScatterSize"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmScatterSize" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="milthmHoldFxInterval"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHoldFxInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+        </div>
+      </PhiSubMenu>
       <CfgField :label="t('judge-mode')" :tip="t('judge-mode-tip')" :default="t('judge-modes').split(',')[0]"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('judge-modes').split(',')" v-model="judgeMode"></v-autocomplete></CfgField>
       <!-- 速度在本分区（谱面组的「更多」）：判定偏移与上隐 / 下隐窗口在谱面组的「界面」分区。 -->
       <CfgField field="speed"><v-combobox density="compact" hide-details="auto" v-model="speed" type="number" :items="speedList" :rules="[RULES.notEmpty, RULES.positive, RULES.less100, RULES.greater0_01]"></v-combobox></CfgField>

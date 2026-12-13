@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
  *
  * 文件名固定成这几个（`appendant.` 前缀把皮肤包与材质包排在一起）：
  * `appendant.official.zip` / `appendant.old.zip` / `appendant.retri.zip` 是皮肤，
+ * `appendant.milthm.zip` 是 Milthm 皮肤（按键、打击特效与游玩界面素材：字体、进度条、暂停键），
  * `appendant.lava.zip`（基岩 + 岩浆帧）、`appendant.water.zip`（水面 + 受伤音效）与
  * `appendant.lavafall.zip`（岩浆帧 + 灼烧 / 受击音效）是材质。
  */
@@ -44,6 +45,7 @@ export const APPENDANT_FILES = [
   'appendant.official.zip',
   'appendant.old.zip',
   'appendant.retri.zip',
+  'appendant.milthm.zip',
   'appendant.lava.zip',
   'appendant.water.zip',
   'appendant.lavafall.zip',
@@ -131,6 +133,18 @@ export function waterPack(status: AppendantStatus): AppendantItem | undefined {
 /** 谱面进岩浆用的材质包（岩浆帧 + 灼烧 / 受击音效）。 */
 export function lavaFallPack(status: AppendantStatus): AppendantItem | undefined {
   return appendantItem(status, 'appendant.lavafall.zip');
+}
+
+/**
+ * 「Milthm UI」要的素材：主字体、顶部进度条、暂停键，都放在 `appendant.milthm.zip` 里。
+ *
+ * 皮肤本体（按键、打击特效）与它们同包，见后端 `appendant::SKIN_FILES`。
+ */
+export const MILTHM_UI_FILES = ['milthm.ttf', 'milthm_pro.png', 'milthm_pause.png'] as const;
+
+/** Milthm 皮肤包（按键皮肤 + 「Milthm UI」的素材）。 */
+export function milthmPack(status: AppendantStatus): AppendantItem | undefined {
+  return appendantItem(status, 'appendant.milthm.zip');
 }
 
 /**
