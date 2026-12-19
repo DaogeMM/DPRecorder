@@ -37,6 +37,8 @@ pub struct Chart {
     /// Rizline 谱面的**原始数据**：只有 `chart.json` 谱面才有，画面由 [`crate::rizline`] 的
     /// 原生管线画，`lines` 只管判定与进度条。
     pub rizline: Option<crate::rizline::Chart>,
+    /// Phigros 谱面附带的 Riztime（`riztime` 字段）：只负责背景圆与底色。
+    pub riztime: Option<crate::core::riztime::Riztime>,
     pub bpm_list: RefCell<BpmList>,
     pub settings: ChartSettings,
     pub extra: ChartExtra,
@@ -159,6 +161,7 @@ impl Chart {
             offset,
             lines,
             rizline: None,
+            riztime: None,
             bpm_list: RefCell::new(bpm_list),
             settings,
             extra,
@@ -561,6 +564,7 @@ impl Chart {
         // 「待判按键」：每帧重新收敛一次「判定时刻最靠前的那个还没判定的按键」
         //（`Note::render` 顺手往小里更新），染色那一趟靠它认出要染色的按键。
         res.pending_note_time.set(f64::INFINITY);
+        res.riztime = self.riztime.clone();
         let chart_model = res.chart_model();
         res.apply_model_of(&chart_model, |res| {
             #[cfg(feature = "video")]
@@ -596,6 +600,14 @@ impl Chart {
 
             // 「Clock Paradox」：正中的白线大表盘同样垫在判定线与按键下面。
             crate::core::clock_paradox_sp::render(res);
+
+            // Riztime：挑战时段的背景圆同样垫在判定线与按键下面。
+            if let Some(riztime) = &res.riztime {
+                // 透明 / 鬼影背景不能画圆；纯色背景是整屏底色，也不叠圆。
+                if !res.config.transparent_bg && !res.config.ghost_effect && res.config.solid_bg.is_none() {
+                    riztime.render_background(res.time, res.aspect_ratio);
+                }
+            }
 
             // 「实时 BPM 染色」：每帧先统计一次全谱的「主流 BPM」——拥有按键最多的那个 BPM 值。
             // 统计口径是按键个数而不是时长：染色是按颗的，按键多的那个 BPM 才该算「主流」。

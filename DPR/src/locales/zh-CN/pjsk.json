@@ -3,14 +3,12 @@
 
   "pjsk-loading": "读取谱面…",
   "pjsk-converting": "转换中…",
-  "pjsk-no-charts": "这个输入里没有能转的谱面",
-  "pjsk-not-pjsk": "只能拖入谱面包文件夹、`.zip` 谱面包，或一个 `score.json`",
-
-  "pjsk-col-diff": "难度",
-  "pjsk-col-notes": "音符",
-  "pjsk-col-file": "文件",
+  "pjsk-no-charts": "没有找到可转换的 PJSK 谱面",
+  "pjsk-not-pjsk": "无法识别为 PJSK 谱面：请选择谱面包文件夹、.zip 谱面包或 score.json",
 
   "pjsk-config": "配置",
+  "pjsk-chart": "谱面",
+  "pjsk-chart-tip": "选择要转换的谱面",
   "pjsk-layout": "排布",
   "pjsk-line-y": "判定线高度",
   "pjsk-line-y-tip": "判定线在屏幕上的高度",
@@ -25,7 +23,7 @@
   "pjsk-delay": "延迟（毫秒）",
   "pjsk-delay-tip": "正数让音乐晚于谱面，负数相反",
 
-  "pjsk-output": "输出列表",
+  "pjsk-output": "输出文件",
   "pjsk-col-name": "谱面名",
   "pjsk-col-path": "路径",
   "pjsk-col-delete": "移除",
@@ -33,6 +31,6 @@
 
   "pjsk-open-dir": "打开输出文件夹",
   "pjsk-preview": "预览",
-  "pjsk-convert": "生成谱面",
+  "pjsk-convert": "输出谱面",
   "pjsk-done": "已生成谱面包（{notes} 个音符）"
 }

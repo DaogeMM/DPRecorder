@@ -27,7 +27,7 @@ import { useI18n } from 'vue-i18n';
 
 import { invoke } from '@tauri-apps/api/core';
 
-import { toastError, toast } from './common';
+import { toastError, toast, useWindowListen } from './common';
 import { formatLvl, formatLvlInText } from './lvl';
 import { diffTier, diffLvl } from './tasks';
 import { DEFAULT_RENDER_CONFIG, type ChartInfo, type RenderConfig, type RenderChart, type Preset, type FileDropEvent, type Task } from './model';
@@ -46,7 +46,6 @@ import ChartHero from './components/ChartHero.vue';
 import ChartInfoForm from './components/ChartInfoForm.vue';
 import ChartThumb from './components/ChartThumb.vue';
 
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 const { t } = useI18n();
 
@@ -283,24 +282,22 @@ const selectedCount = computed(() => charts.value.filter((chart) => chart.isSele
 
 const fileHovering = ref(false);
 let files: string[] = [];
-/** 拖入导入谱面的监听：和渲染页一样是挂在窗口上的，页面销毁时要解绑，
- *  否则切到别的页面拖文件仍会走到 loadCharts（在「工具」页拖视频就会报读取谱面失败）。 */
-const dropUnlisteners: UnlistenFn[] = [];
-listen('tauri://drag-over', () => {
+useWindowListen('tauri://drag-over', () => {
   if (loadingParsingChart.value) return;
   fileHovering.value = true
-}).then((unlisten) => dropUnlisteners.push(unlisten));
-listen('tauri://drag-leave', () => {
+});
+useWindowListen('tauri://drag-leave', () => {
   fileHovering.value = false
-}).then((unlisten) => dropUnlisteners.push(unlisten));
-listen('tauri://drag-drop', async (event) => {
+});
+useWindowListen<FileDropEvent>('tauri://drag-drop', async (event) => {
+  if (router.currentRoute.value.name !== 'batch') return;
   fileHovering.value = false
-  const newFiles = (event.payload as FileDropEvent).paths;
+  const newFiles = event.payload.paths;
   files.push(...newFiles);
   if (loadingParsingChart.value) return;
   await loadCharts(files);
   files = [];
-}).then((unlisten) => dropUnlisteners.push(unlisten));
+});
 
 async function buildParams(chart: RenderChart) {
   // 校验不过就返回 null，调用方（postRender / previewChart）会直接放弃。
@@ -680,8 +677,6 @@ await updateList();
 const updateTask = setInterval(updateList, 700);
 onUnmounted(() => {
   clearInterval(updateTask);
-  for (const unlisten of dropUnlisteners) unlisten();
-  dropUnlisteners.length = 0;
 });
 </script>
 

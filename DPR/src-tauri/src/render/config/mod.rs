@@ -170,6 +170,8 @@ pub struct RenderConfig {
     pub sample_count: u32,
     pub fxaa: bool,
     pub res_pack_path: Option<String>,
+    /// 按键描边：默认皮肤优先用 `appendant.outline`，关掉只认 `appendant.official` / 内置皮肤。
+    pub note_outline: bool,
     pub speed: f32,
     pub volume_music: f32,
     pub volume_sfx: f32,
@@ -516,6 +518,8 @@ pub struct RenderConfig {
     pub force_aspect_ratio: bool,
     /// 「折叠式入场」：按键的入场动画改成折叠式
     pub fold_animation: bool,
+    /// 「透明背景」：不画背景图与底色，画面带透明通道（帧序列 / 单帧 PNG 有效）
+    pub transparent_bg: bool,
     /// 「画面宽高比」：宽 ÷ 高（默认 16:9 ≈ 1.7777778）。
     /// `to_config()` 把它包成引擎的 `aspect_ratio: Some(..)`（覆盖谱面信息里的比例；`None` = 用谱面自己的）
     pub aspect_ratio: f32,
@@ -713,6 +717,8 @@ pub struct RenderConfig {
     pub judge_range_noise_occlusion: bool,
     /// 「拖影效果」：只保留最近几帧的残影（引擎侧见 `DPS` 的 `Resource::keep_target`）
     pub preserve_framebuffer: bool,
+    /// 「鬼影效果」：每帧不清外层目标，旧帧残影一直累积；不画背景。
+    pub ghost_effect: bool,
     pub render_extra: bool,
     /// 「纯配置谱面」：解析完谱面后把判定线拍平，只留下按键在屏幕上的横向位置
     /// （见 dps 的 `core::pure_config`）。谱面文件不受影响，默认关闭。
@@ -991,4 +997,3 @@ impl RenderConfig {
     }
 
 }
-

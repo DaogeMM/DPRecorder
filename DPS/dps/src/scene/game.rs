@@ -329,6 +329,9 @@ pub struct GameScene {
     milthm_score_anim: (f64, f64, f64),
     /// 「Milthm UI」HUD 的连击弹跳状态：`(上次连击值, 起跳时刻)`，语义照 `comboScaleAnim`。
     milthm_combo_anim: (u32, f64),
+    /// 「鬼影效果」：累积缓冲里是否已经有一帧可以接到下一帧上。
+    /// 重开一局时清掉，第一帧不铺上一帧、直接把累积缓冲刷成透明，免得残留上一局的画面。
+    ghost_started: bool,
 }
 
 macro_rules! reset {
@@ -346,6 +349,7 @@ macro_rules! reset {
         $self.xuejiang_sp_revealed = false;
         $self.xuejiang_sp_volume = 0.;
         $self.xuejiang_sp_volume_time = 0.;
+        $self.ghost_started = false;
         // Milthm 版 HUD 的动画状态跟着清零：重开一局从 0 显示，不从上一局的分数滚下来
         $self.milthm_score_anim = (0., 0., f64::NEG_INFINITY);
         $self.milthm_combo_anim = (u32::MAX, f64::NEG_INFINITY);
@@ -828,6 +832,7 @@ impl GameScene {
 
             milthm_score_anim: (0., 0., f64::NEG_INFINITY),
             milthm_combo_anim: (u32::MAX, f64::NEG_INFINITY),
+            ghost_started: false,
         })
     }
 
@@ -2835,11 +2840,18 @@ impl Scene for GameScene {
             set_camera(&res.camera);
         }
 
-        // 拖影下画面留残影，抗锯齿既拿不到残影又要多算一遍，
-        // 所以拖影里 `sample_count` 一律当 1 用（`Resource::update_size` 也不再建
+        // 拖影与鬼影都要保留上一帧的累积画面，抗锯齿既拿不到残影又要多算一遍，
+        // 所以这两种模式下 `sample_count` 一律当 1 用（`Resource::update_size` 也不再建
         // 多重采样那张 `chart_target`）。
         let trail = res.config.preserve_framebuffer;
-        let msaa = res.config.sample_count > 1 && !trail;
+        let ghost = res.config.ghost_effect;
+        let accumulate = trail || ghost;
+        // 「透明背景」只保留当前帧；「鬼影效果」和它一样不画背景，但故意保留旧帧累积。
+        let blank_bg = res.config.transparent_bg || ghost;
+        if !ghost {
+            self.ghost_started = false;
+        }
+        let msaa = res.config.sample_count > 1 && !accumulate;
 
         // camera setup
         let ui_viewport = {
@@ -2852,28 +2864,17 @@ impl Scene for GameScene {
             }
         };
         let vp = res.camera.viewport.unwrap_or(ui_viewport);
-        // 拖影：准备一张离屏累积缓冲（按窗口那一块建，与 `chart_target` 同尺寸）。
-        // 不能直接靠屏幕——窗口的缓冲是交换链，上一帧的内容留不住。
-        if trail {
-            let fresh = res.keep_target.as_ref().map(|it| it.dim())
-                != Some((ui_viewport.2 as u32, ui_viewport.3 as u32));
+        // 拖影 / 鬼影：准备一张离屏累积缓冲（按窗口那一块建，与 `chart_target` 同尺寸）。
+        // 不能直接靠屏幕——窗口的缓冲是交换链，macroquad 每帧开头还会清默认帧缓冲，
+        // 上一帧的内容留不住。
+        if accumulate {
             res.ensure_keep_target((ui_viewport.2 as u32, ui_viewport.3 as u32));
-            if fresh {
-                // 刚建出来的缓冲内容未定义，先刷成黑的，免得第一帧闪出一片杂质。
-                let onto = res.chart_onto();
-                set_camera(&Camera2D {
-                    zoom: vec2(1., 1.),
-                    render_target: onto,
-                    ..Default::default()
-                });
-                clear_background(BLACK);
-            }
         } else if res.keep_target.is_some() {
-            // 关掉拖影就把那两张整屏缓冲还回去，别一直占着显存。
+            // 关掉拖影 / 鬼影就把那两张整屏缓冲还回去，别一直占着显存。
             res.keep_target = None;
         }
         // 谱面这一帧是否走离屏目标（而不是直接画在屏幕上）。
-        let offscreen = trail || res.chart_target.is_some();
+        let offscreen = accumulate || res.chart_target.is_some();
         let viewport_window = Some(ui_viewport);
         let viewport_chart = if offscreen {
             Some((vp.0 - ui_viewport.0, vp.1 - ui_viewport.1, vp.2, vp.3))
@@ -2886,8 +2887,8 @@ impl Scene for GameScene {
         let asp2_ui = vp.3 as f32 / vp.2 as f32;
         let asp2_ui_window = ui_viewport.3 as f32 / ui_viewport.2 as f32;
 
-        // 拖影画进累积缓冲（单采样纹理），不走 `chart_target` 那张多重采样 FBO。
-        let chart_onto = if trail {
+        // 拖影 / 鬼影画进累积缓冲（单采样纹理），不走 `chart_target` 那张多重采样 FBO。
+        let chart_onto = if accumulate {
             res.keep_target.as_ref().map(|it| it.output())
         } else {
             res.chart_target
@@ -2897,31 +2898,30 @@ impl Scene for GameScene {
         };
 
         let h = 1. / res.aspect_ratio;
+        // 鬼影重新开始时不要接上重新开始前的旧帧；拖影保持一直累积。
+        let preserve_previous = !ghost || self.ghost_started;
         // 累积缓冲不会自己留住内容（实测不显式拷贝的话每帧都是空的），
         // 所以「不清除帧缓冲」只能靠每帧把上一帧显式铺回来。
-        let last_frame = if trail {
+        let last_frame = if accumulate && preserve_previous {
             res.keep_target.as_ref().and_then(|it| it.old_opt())
         } else {
             None
         };
-        if let Some(last) = last_frame {
+        if accumulate {
             set_camera(&Camera2D {
-                // 渲染目标里的纹理与屏幕坐标上下相反（GL 的 framebuffer 原点在左下），
-                // 所以往回铺时要**再翻一次**：这里 y 用正的，才能和本帧画上去的内容对齐。
                 zoom: vec2(1., 1.),
                 render_target: chart_onto,
                 ..Default::default()
             });
-            draw_texture_ex(
-                last.texture,
-                -1.,
-                -1.,
-                WHITE,
-                DrawTextureParams {
-                    dest_size: Some(vec2(2., 2.)),
-                    ..Default::default()
-                },
-            );
+            // 累积缓冲里可能还留着更早一帧的内容，先整张清掉再铺上一帧，
+            // 免得透明像素每帧重复混合、越叠越实。
+            clear_background(if blank_bg { BLANK } else { BLACK });
+            // 上一帧直接走显存 blit 搬过来，不走纹理绘制：绘制会按源 alpha 再混合一次，
+            // 半透明像素每帧都被乘一遍 alpha，几帧后旧画面就暗没了。
+            if let (Some(last), Some(current)) = (last_frame, chart_onto) {
+                let dim = res.keep_target.as_ref().map(|it| it.dim()).unwrap_or_default();
+                crate::core::copy_fbo(crate::core::internal_id(last), crate::core::internal_id(current), dim);
+            }
         }
 
         set_camera(&Camera2D {
@@ -2930,18 +2930,36 @@ impl Scene for GameScene {
             render_target: chart_onto,
             ..Default::default()
         });
-        // 清屏只发生在普通模式：拖影要留住累积缓冲里的上一帧，
-        // 清一下就等于把要保留的历史帧扔掉。
-        if !trail {
-            clear_background(BLACK);
+        // 清屏只发生在普通模式：累积模式上面已经清过并把上一帧铺回来了，
+        // 这里再清一下就等于把要保留的历史帧扔掉。
+        if !accumulate {
+            clear_background(if blank_bg { BLANK } else { BLACK });
         }
         // 纯色背景优先：填了颜色就整屏铺这一种颜色，既不画谱面背景贴图、也不叠
         // `draw_background` 里那层 0.5 黑色压暗 —— 要的就是这个颜色本身。
         // 它不看 `render_bg`：噪域谱面自带的 `config.toml` 会把 `render_bg` 关掉，
         // 要是跟着一起关，用户填的底色就永远不出来了。
-        if let Some(c) = res.config.solid_bg {
+        // 非 Riztime 时段铺主题底色；关闭时退回谱面原背景，Riztime 色圆仍由谱面层画在上面。
+        let riztime_base = self
+            .chart
+            .riztime
+            .as_ref()
+            .is_some_and(|riztime| riztime.non_riztime_bg);
+        if blank_bg {
+            // 透明背景：背景图、纯色、压暗都不画，保留透明底。
+        } else if let Some(c) = res.config.solid_bg {
             let top = 1. / screen_aspect();
             draw_rectangle(-1., -top, 2., top * 2., Color::new(c[0], c[1], c[2], res.alpha));
+        } else if let Some(riztime) = self
+            .chart
+            .riztime
+            .as_ref()
+            .filter(|riztime| riztime.non_riztime_bg)
+        {
+            // 带 Riztime 的谱面不显示曲绘：默认用谱面的主题底色铺满，背景圆由谱面层画在上面。
+            let c = riztime.background_color();
+            let top = 1. / screen_aspect();
+            draw_rectangle(-1., -top, 2., top * 2., Color::new(c.r, c.g, c.b, c.a * res.alpha));
         } else if res.config.render_bg && !crate::core::message_sp::background_hidden(res) {
             if res.config.render_ui_milthm {
                 // Milthm 的打歌背景：曲绘在加载时就按 `(宽 + 高) / 20` 糊过一遍（见
@@ -2953,7 +2971,7 @@ impl Scene for GameScene {
             }
         }
 
-        if res.config.render_bg_dim && res.config.chart_ratio >= 1. {
+        if res.config.render_bg_dim && !blank_bg && !riztime_base && res.config.chart_ratio >= 1. {
             let dim_alpha = 0.7;
             //let alpha = res.alpha * (1. - dim_alpha) + dim_alpha;    
             let dim = Color::new(0.1, 0.1, 0.1, dim_alpha * res.alpha);
@@ -2995,7 +3013,7 @@ impl Scene for GameScene {
             res.block_area_chart_scale = [ratio * vp_chart_eff.2 as f32 / ui.viewport.2 as f32, ratio * vp_chart_eff.3 as f32 / ui.viewport.3 as f32];
         }
 
-        if res.config.render_bg_dim && res.config.chart_ratio < 1. {
+        if res.config.render_bg_dim && !blank_bg && !riztime_base && res.config.chart_ratio < 1. {
             set_camera( &Camera2D {
                 zoom: chart_zoom,
                 viewport: chart_viewport,
@@ -3044,7 +3062,7 @@ impl Scene for GameScene {
             let skin = res.config.rizline_phi_style.then_some(&res.res_pack.note_style);
             // 「Phi 样式」的背景由 Rizline 相机自己重铺一遍：引擎那层背景写在离屏 FBO 上，
             // 从那台相机看过去是空的。
-            let background = skin.map(|_| crate::rizline::PhiBackground {
+            let background = skin.filter(|_| !blank_bg).map(|_| crate::rizline::PhiBackground {
                 solid: res.config.solid_bg,
                 texture: res.config.render_bg.then_some(&res.background),
                 dim: res.config.render_bg_dim,
@@ -3068,6 +3086,7 @@ impl Scene for GameScene {
                 skin,
                 background,
                 hit_fx,
+                blank_bg,
             );
         } else {
             self.chart.render(ui, res);
@@ -3141,7 +3160,7 @@ impl Scene for GameScene {
             self.gl.quad_gl.viewport(None);
             // 噪域是加算混合的整屏后处理，叠进累积缓冲会逐帧加亮、几帧就糊成一片白，
             // 所以两种模式都只在拷屏之后画一次（见下面 `noise_on_screen`）。
-            if !trail {
+            if !accumulate {
                 self.chart.render_block_area(&mut self.res);
                 // 「屏幕进水」：同一台相机、同一层（在噪域之上）再盖一层水贴图。
                 crate::core::water::draw_water(&mut self.res);
@@ -3210,7 +3229,7 @@ impl Scene for GameScene {
         // 「噪域画在着色器上层」：方块/描边是加算混合的，被全局双色着色器压过一遍之后
         // 就只剩浅灰，看不出噪域在动哪儿。开关打开时在着色器**之后**再把噪域图层铺一遍 ——
         // 这一层不覆写任何材质参数，纯粹是同一份噪域再画一次，叠在着色器成品之上。
-        if self.res.config.block_area_reveal && !trail {
+        if self.res.config.block_area_reveal && !accumulate {
             set_camera(&Camera2D {
                 zoom: vec2(1., self.res.aspect_ratio),
                 render_target: self.res.chart_onto(),
@@ -3272,17 +3291,17 @@ impl Scene for GameScene {
             ui.flip_ui = false;
         }
 
-        // 拖影的噪域与屏幕进水补画在拷屏之后（累积缓冲不能被它们污染），画完即弃。
-        let noise_on_screen = trail;
+        // 拖影 / 鬼影的噪域与屏幕进水补画在拷屏之后（累积缓冲不能被它们污染），画完即弃。
+        let noise_on_screen = accumulate;
 
-        // 拖影要把累积缓冲整块拷到屏幕。
-        let copy_target = if trail {
+        // 拖影 / 鬼影要把累积缓冲整块拷到屏幕。
+        let copy_target = if accumulate {
             self.res.keep_target.as_ref().map(|it| it.output())
         } else {
             self.res.chart_target.as_ref().map(|it| it.output())
         };
         if copy_target.is_some()
-            && (trail
+            && (accumulate
                 || !self.res.no_effect
                 || self.res.has_noise_skin
                 || msaa
@@ -3297,6 +3316,13 @@ impl Scene for GameScene {
                     viewport: Some(ui.viewport),
                     ..Default::default()
                 });
+                // 透明背景要「只剩当前帧」，鬼影 / 拖影的累积结果也要整块替换外层画面：
+                // 外层先清掉，免得半透明像素和上一帧再次混合。
+                if accumulate {
+                    clear_background(if blank_bg { BLANK } else { BLACK });
+                } else if self.res.config.transparent_bg && !ghost {
+                    clear_background(BLANK);
+                }
                 draw_texture_ex(
                     target.texture,
                     -1.,
@@ -3329,7 +3355,10 @@ impl Scene for GameScene {
         }
 
         // 把本帧的成品定格成下一帧要铺回来的「上一帧」。
-        if trail {
+        if ghost {
+            self.ghost_started = true;
+        }
+        if accumulate {
             self.gl.flush();
             if let Some(target) = &mut self.res.keep_target {
                 target.swap();

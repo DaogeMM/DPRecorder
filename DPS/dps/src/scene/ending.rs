@@ -294,8 +294,9 @@ impl Scene for EndingScene {
         cam.render_target = self.target;
         set_camera(&cam);
         // 与加载界面同理：没开背景时整屏没人铺满，不清帧会把上一帧留在屏幕上（残影）。
-        clear_background(BLACK);
-        if self.config.render_bg {
+        let blank_bg = self.config.transparent_bg || self.config.ghost_effect;
+        clear_background(if blank_bg { BLANK } else { BLACK });
+        if self.config.render_bg && !blank_bg {
             draw_background(*self.background, self.config.render_bg_dim);
         }
 

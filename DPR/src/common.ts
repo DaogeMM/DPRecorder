@@ -1,5 +1,7 @@
 import { toast as sonnerToast } from 'vuetify-sonner';
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentInstance, onBeforeUnmount, onScopeDispose } from 'vue';
 
 import { i18n } from './main';
 
@@ -86,6 +88,36 @@ export function isNumeric(num: any) {
 
 export function setTitle(title: string) {
   document.title = title.length ? title + ' - Phi' : 'Phi';
+}
+
+/**
+ * 监听窗口级事件（`tauri://drag-drop` 等），组件卸载时自动解绑。
+ *
+ * 不能写成 `onMounted(async () => { unlisteners.push(await listen(...)) })`：
+ * 页面在 `listen` 返回前被切走时，稍后才拿到的监听不会进数组、也永远不会被解绑，
+ * 之后在别的页面拖文件仍会触发这一页的处理（每访问过一页就多一个）。
+ */
+export function useWindowListen<T>(event: string, handler: (event: Event<T>) => void) {
+  let unlisten: UnlistenFn | null = null;
+  let disposed = false;
+  const instance = getCurrentInstance();
+  void listen<T>(event, (e) => {
+    // 解绑是异步的：组件卸掉之后、unlisten 落地之前到达的事件直接丢掉
+    if (disposed || instance?.isUnmounted) return;
+    handler(e);
+  }).then((fn) => {
+    if (disposed) fn();
+    else unlisten = fn;
+  });
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
+  // 组件卸载走 onBeforeUnmount，比 setup 作用域的 onScopeDispose 更直接
+  if (instance) onBeforeUnmount(dispose);
+  else onScopeDispose(dispose);
 }
 
 

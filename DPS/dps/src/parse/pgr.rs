@@ -109,6 +109,9 @@ struct PgrChart {
     /// （见 `core::block_area::simple`）。官方谱面不会有这个字段。
     #[serde(default)]
     simple_block_area: Option<serde_json::Value>,
+    /// Phigros 谱面附带的 Riztime 扩展；时间单位为秒。
+    #[serde(default, alias = "Riztime")]
+    riztime: Option<crate::core::riztime::Riztime>,
 }
 
 macro_rules! validate_events {
@@ -548,6 +551,7 @@ pub fn parse_phigros(source: &str, extra: ChartExtra) -> Result<Chart> {
     // 各条成为它的多个出现窗口。用不用这个编号由 config.block_area_reuse 决定，
     // 所以这里不必等配置——归一次组只是几百微秒的一次哈希。
     let block_groups = crate::core::group_block_areas(&mut block_areas);
+    let riztime = pgr.riztime.filter(|rt| !rt.challenges.is_empty());
 
     // 组装并返回引擎标准 Chart 谱面对象
     let mut chart = Chart::new(
@@ -566,6 +570,7 @@ pub fn parse_phigros(source: &str, extra: ChartExtra) -> Result<Chart> {
         chart.block_areas = block_areas;
         chart.block_groups = block_groups;
     }
+    chart.riztime = riztime;
     Ok(chart)
 }
 

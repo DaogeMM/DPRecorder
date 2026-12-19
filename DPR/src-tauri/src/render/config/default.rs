@@ -66,6 +66,7 @@ impl Default for RenderConfig {
             player_rks: Some(17.0),
             sample_count: 8,
             res_pack_path: None,
+            note_outline: false,
             speed: 1.0,
             volume_music: 0.5,
             volume_sfx: 0.4,
@@ -290,6 +291,7 @@ impl Default for RenderConfig {
             // 但配置值优先，所以界面与出片以这里的值为准。
             force_aspect_ratio: true,
             fold_animation: true,
+            transparent_bg: false,
             aspect_ratio: 16. / 9.,
             note_uniform_scale: false,
             hold_partial_cover: false,
@@ -396,6 +398,7 @@ impl Default for RenderConfig {
             // 判定范围被噪域遮蔽：默认开（官方行为，与 config.toml 一致）
             judge_range_noise_occlusion: true,
             preserve_framebuffer: false,
+            ghost_effect: false,
             render_extra: true,
             pure_config_chart: false,
             pure_config_chart_line_y: 0.1,

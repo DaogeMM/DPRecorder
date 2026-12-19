@@ -7,7 +7,8 @@ use crate::*;
 /// `appendant/` 里的皮肤不进资源包下拉框 —— 那是一组程序自己按场合挑的包（official 当默认、
 /// retri 给「报应SP」、spas 给「痉挛SP」、qzk 给「QZKAGO」、rr 给「Rr」、cp 给「Clock Paradox」、
 /// message 给「MessageSP」、milthm 给「Milthm UI」），不是给用户选的。
-pub(crate) const APPENDANT_PACKS: [(&str, &str, &[&str]); 12] = [
+pub(crate) const APPENDANT_PACKS: [(&str, &str, &[&str]); 13] = [
+    (appendant::OUTLINE, "appendant.outline.zip", appendant::SKIN_FILES),
     (appendant::OFFICIAL, "appendant.official.zip", appendant::SKIN_FILES),
     (appendant::OLD, "appendant.old.zip", appendant::SKIN_FILES),
     (appendant::RETRI, "appendant.retri.zip", appendant::SKIN_FILES),

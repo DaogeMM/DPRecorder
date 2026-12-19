@@ -10,6 +10,24 @@ pub(crate) async fn parse_chart(path: &Path) -> Result<ChartInfo, InvokeError> {
         let info = fs::load_info(fs.deref_mut())
             .await
             .with_context(|| mtl!("load-info-failed", "path" => path.display().to_string()))?;
+        // `load_info` 找不到谱面文件时会退回默认 `ChartInfo`（曲名、谱师都是 UK），
+        // 单文件路径又会把任意文件包成 `SingleFileSystem` —— 不在这里拦一道，
+        // 拖入一张图片 / 音频也会被当成谱面导入。只认谱面文件后缀，目录与压缩包看包根。
+        let has_chart = fs
+            .list_root()
+            .map(|names| {
+                names.iter().any(|name| {
+                    let ext = name
+                        .rsplit_once('.')
+                        .map(|(_, it)| it.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    matches!(ext.as_str(), "json" | "pec" | "pgr" | "rizline" | "mc" | "yaml" | "yml")
+                })
+            })
+            .unwrap_or(false);
+        if !has_chart {
+            anyhow::bail!(mtl!("not-a-chart", "path" => path.display().to_string()));
+        }
         //let info_display = format!("{}\n", serde_json::to_string(&info)?);
         //info_display!("{:?}", info);
         Ok(info)
@@ -122,7 +140,8 @@ pub(crate) async fn dpe_preview(path: String) -> Result<(), InvokeError> {
             with_chart_config(render::RenderConfig::default(), Path::new(&path)).await?;
         // 整份交给预览进程（`dpe-preview --config`），进程起来就直接用这份，不再读界面状态。
         let mut prpr_config = config.to_config();
-        prpr_config.res_pack_path = common::resolve_respack_path(config.res_pack_path.clone());
+        prpr_config.res_pack_path =
+            common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
         prpr_config.volume_bgm = prpr_config.volume_music;
         prpr_config.interactive = false;
         let config_path = common::get_dpe_temp_dir()?.join("preview-config.json");
@@ -238,6 +257,19 @@ pub(crate) async fn export_frame(
         Ok(used)
     })
     .await
+}
+
+/// 逐帧导出：排进与成片渲染同一条任务队列，返回任务 id；帧序列与音频写进输出目录下的同名文件夹。
+#[tauri::command]
+pub(crate) async fn export_frames(
+    queue: State<'_, TaskQueue>,
+    mut params: RenderParams,
+) -> Result<u32, InvokeError> {
+    // 与正式渲染同一条设置：界面上的「高性能模式」由 app 配置决定。
+    if let Ok(app_config) = crate::common::read_config() {
+        params.config.high_performance = app_config.high_performance;
+    }
+    wrap_async(async move { Ok(queue.post_frames(params).await?) }).await
 }
 
 #[tauri::command]

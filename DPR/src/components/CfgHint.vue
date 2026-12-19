@@ -9,8 +9,10 @@
  * 用 `mouseover` / `mouseout` / `mousemove` 而不是 `mouseenter` / `mouseleave`：本组件的根元素是
  * `display: contents`（没有自己的盒子，好让插槽里的 `.cfg-item` 仍是网格的直接子项），
  * 而 enter / leave 不冒泡，挂在没有盒子的父级上收不到。
+ * 模板里的事件必须直接绑函数名，别写成 `silent ? undefined : handler` —— Vue 会把三元表达式
+ * 当内联语句包成 `$event => …`，只返回函数而不会调用；`silent` 的判断放在处理函数里。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = defineProps<{
   /** 第一段：默认值那行（见 `formatDefaultValue`）。空就不画这个框 */
@@ -59,7 +61,7 @@ function show(event?: MouseEvent) {
   const first = !visible.value;
   visible.value = true;
   if (event) {
-    if (first) place(event.clientX, event.clientY);
+    place(event.clientX, event.clientY);
     // 第一帧还没量到气泡尺寸，先按 0 尺寸摆一次，挂载后再按真实尺寸校正一遍
     if (first) void nextTick(() => place(event.clientX, event.clientY));
   } else if (first) {
@@ -72,26 +74,48 @@ function hide() {
   visible.value = false;
 }
 
-function onOver(event: MouseEvent) {
-  const from = event.relatedTarget;
-  if (root.value && from instanceof Node && root.value.contains(from)) return;
-  // 嵌套的 hint（分区标题里那个总开关、三级菜单行里的输入框）自己会弹，
-  // 外层别再叠一个 —— 冒泡上来的事件里，离鼠标最近的那圈 `.cfg-hint` 不是自己。
-  // 判据写成「最近的那圈存在且不是自己」：`root` 万一取不到时也不会把提示整个吞掉。
-  const target = event.target;
-  const nearest = target instanceof Element ? target.closest('.cfg-hint') : null;
-  if (nearest && nearest !== root.value) return;
+/** 离鼠标 / 焦点最近的那圈提示；`silent` 的壳不参与，让外层接管 */
+function nearestHint(target: EventTarget | null): Element | null {
+  return target instanceof Element ? target.closest('.cfg-hint:not([data-silent])') : null;
+}
+
+/** 事件是不是落在自己这一圈（内层非 silent 提示会自己接管） */
+function owns(event: Event): boolean {
+  return !props.silent && nearestHint(event.target) === root.value;
+}
+
+function onHover(event: MouseEvent) {
+  if (!owns(event)) {
+    if (visible.value) hide();
+    return;
+  }
   show(event);
 }
 
-function onMove(event: MouseEvent) {
-  if (!visible.value) return;
-  place(event.clientX, event.clientY);
+/** 离开自己这圈就收起；移进嵌套提示时让内层接管 */
+function onOut(event: MouseEvent) {
+  if (props.silent) return;
+  const to = event.relatedTarget;
+  if (to instanceof Node && root.value?.contains(to)) {
+    if (!(to instanceof Element) || nearestHint(to) === root.value) return;
+  }
+  hide();
 }
 
-function onOut(event: MouseEvent) {
+function onFocus(event: FocusEvent) {
+  if (!owns(event)) {
+    if (visible.value) hide();
+    return;
+  }
+  show();
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (props.silent) return;
   const to = event.relatedTarget;
-  if (root.value && to instanceof Node && root.value.contains(to)) return;
+  if (to instanceof Node && root.value?.contains(to)) {
+    if (!(to instanceof Element) || nearestHint(to) === root.value) return;
+  }
   hide();
 }
 
@@ -100,8 +124,32 @@ function onResize() {
   hide();
 }
 
-onMounted(() => window.addEventListener('resize', onResize));
-onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+/** 滚动后固定定位的提示会停在旧位置，收起；离开窗口也收起，避免残留 */
+function onScroll() {
+  hide();
+}
+
+function onWindowBlur() {
+  hide();
+}
+
+watch(
+  () => props.silent,
+  (value) => {
+    if (value) hide();
+  }
+);
+
+onMounted(() => {
+  window.addEventListener('resize', onResize);
+  window.addEventListener('blur', onWindowBlur);
+  window.addEventListener('scroll', onScroll, true);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize);
+  window.removeEventListener('blur', onWindowBlur);
+  window.removeEventListener('scroll', onScroll, true);
+});
 </script>
 
 <template>
@@ -109,11 +157,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
     ref="root"
     class="cfg-hint"
     :data-silent="silent || undefined"
-    @mouseover="silent ? undefined : onOver"
-    @mousemove="silent ? undefined : onMove"
-    @mouseout="silent ? undefined : onOut"
-    @focusin="show()"
-    @focusout="hide"
+    @mouseover="onHover"
+    @mousemove="onHover"
+    @mouseout="onOut"
+    @focusin="onFocus"
+    @focusout="onFocusOut"
   >
     <slot />
     <Teleport to="body">

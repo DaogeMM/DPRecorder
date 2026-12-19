@@ -66,6 +66,29 @@ pub(crate) fn run_wrapped(f: impl Future<Output = Result<()>> + 'static, headles
     exit_program(0);
 }
 
+/// 与 `run_wrapped` 相同，但把异步任务返回的退出码原样交给进程（CLI 的 0 / 2 / 3）。
+pub(crate) fn run_wrapped_code(f: impl Future<Output = Result<i32>> + 'static, headless: bool) {
+    macroquad::Window::from_config(build_conf(headless), async {
+        let code = match f.await {
+            Ok(code) => code,
+            Err(err) => {
+                let chain = common::error_chain(&err);
+                error!("[进程] 执行失败：{chain}");
+                if std::env::var_os("DPR_CHILD_OF_TASK").is_none() {
+                    if let Some(path) =
+                        crate::diagnose::write_report("child-crash", &[("错误", &chain)])
+                    {
+                        crate::console!(error, "[诊断] 失败报告：{}", path.display());
+                    }
+                }
+                1
+            }
+        };
+        exit_program(code);
+    });
+    exit_program(0);
+}
+
 pub(crate) fn hide_cmd() {
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
     {

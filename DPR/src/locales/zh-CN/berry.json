@@ -3,14 +3,12 @@
 
   "bm-loading": "读取谱面…",
   "bm-converting": "转换中…",
-  "bm-no-charts": "这个输入里没有能转的谱面",
-  "bm-not-berry": "只能拖入谱面包文件夹、`.zip` 谱面包，或一张 `.txt` 谱面",
-
-  "bm-col-diff": "难度",
-  "bm-col-notes": "音符",
-  "bm-col-file": "文件",
+  "bm-no-charts": "没有找到可转换的 Berry Melody 谱面",
+  "bm-not-berry": "无法识别为 Berry Melody 谱面：请选择谱面包文件夹、.zip 谱面包或 .txt 谱面文件",
 
   "bm-config": "配置",
+  "bm-chart": "谱面",
+  "bm-chart-tip": "选择要转换的谱面",
   "bm-layout": "排布",
   "bm-line-y": "判定线高度",
   "bm-line-y-tip": "判定线在屏幕上的高度",
@@ -23,7 +21,7 @@
   "bm-delay": "延迟（毫秒）",
   "bm-delay-tip": "正数让音乐晚于谱面，负数相反",
 
-  "bm-output": "输出列表",
+  "bm-output": "输出文件",
   "bm-col-name": "谱面名",
   "bm-col-path": "路径",
   "bm-col-delete": "移除",
@@ -31,6 +29,6 @@
 
   "bm-open-dir": "打开输出文件夹",
   "bm-preview": "预览",
-  "bm-convert": "生成谱面",
+  "bm-convert": "输出谱面",
   "bm-done": "已生成谱面包（{notes} 个音符）"
 }

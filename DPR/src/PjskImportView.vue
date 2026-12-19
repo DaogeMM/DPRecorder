@@ -9,18 +9,17 @@
  * 与 Berry 那一页的区别：一个 PJSK 谱面包通常只有一张 `score.json`，难度与定数写在
  * `manifest.json` 里（`musicDifficultyType` / `playLevel`），所以定数为 0 时后端会直接用谱面自带的定数。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useStorage } from '@vueuse/core';
 
 import CfgField from '@/components/CfgField.vue';
 import ChartHero from '@/components/ChartHero.vue';
 import PhiGroup from '@/components/PhiGroup.vue';
 import PhiSection from '@/components/PhiSection.vue';
-import { toast, toastError } from '@/common';
+import { toast, toastError, useWindowListen } from '@/common';
 import type { ChartInfo } from '@/model';
 import { finishPageLoad } from '@/pageLoad';
 
@@ -98,6 +97,7 @@ const outputs = ref<ToolOutput[]>([]);
 const outputDir = ref('');
 
 const chart = computed(() => probe.value?.charts.find((it) => it.index === selected.value) ?? null);
+const chartLabel = (row: PjskEntry) => `${row.difficulty || '-'} · ${row.notes}`;
 const statusText = computed(() => (probing.value ? t('pjsk-loading') : converting.value ? t('pjsk-converting') : ''));
 
 /**
@@ -130,12 +130,20 @@ async function probePath(path: string) {
   probing.value = true;
   try {
     probe.value = await invoke<PjskProbe>('dpe_pjsk_probe', { path });
-    if (!probe.value.charts.length) toast(t('pjsk-no-charts'), 'warning');
+    if (!probe.value.charts.length) toast(t('pjsk-no-charts'), 'error');
   } catch (error) {
     toastError(error);
   } finally {
     probing.value = false;
   }
+}
+
+/** 点格式标签清掉已导入的谱面，回到空态 */
+function clearInput() {
+  inputPath.value = '';
+  probe.value = null;
+  selected.value = 0;
+  fileHovering.value = false;
 }
 
 /** 能收的东西：谱面包文件夹（没有后缀）、`.zip` 谱面包，或者一个 `score.json` */
@@ -146,7 +154,7 @@ function isPjskPath(path: string) {
 
 async function dropPath(path: string) {
   if (!isPjskPath(path)) {
-    toast(t('pjsk-not-pjsk'), 'warning');
+    toast(t('pjsk-not-pjsk'), 'error');
     return;
   }
   await probePath(path);
@@ -219,8 +227,14 @@ async function deleteOutput(row: ToolOutput) {
   }
 }
 
-/** 拖放的解绑函数：不解绑的话，离开这一页之后拖东西还会被这里抢走 */
-const unlisteners: UnlistenFn[] = [];
+useWindowListen('tauri://drag-over', () => (fileHovering.value = true));
+useWindowListen('tauri://drag-leave', () => (fileHovering.value = false));
+useWindowListen<{ paths: string[] }>('tauri://drag-drop', (event) => {
+  if (router.currentRoute.value.name !== 'pjsk-import') return;
+  fileHovering.value = false;
+  const path = event.payload.paths[0];
+  if (path) void dropPath(path);
+});
 
 /** 刷新后接着用上次导入的那个包：只重探，不弹错误（包没了就当没导入过）。 */
 async function restorePath() {
@@ -229,7 +243,7 @@ async function restorePath() {
   probing.value = true;
   try {
     probe.value = await invoke<PjskProbe>('dpe_pjsk_probe', { path });
-    if (!probe.value.charts.length) toast(t('pjsk-no-charts'), 'warning');
+    if (!probe.value.charts.length) toast(t('pjsk-no-charts'), 'error');
     // 记住的那张谱面可能已经不在包里了（包被换过），那就退回第一张
     if (!probe.value.charts.some((it) => it.index === selected.value)) {
       selected.value = probe.value.charts[0]?.index ?? 0;
@@ -243,22 +257,9 @@ async function restorePath() {
 }
 
 onMounted(async () => {
-  unlisteners.push(await listen('tauri://drag-over', () => (fileHovering.value = true)));
-  unlisteners.push(await listen('tauri://drag-leave', () => (fileHovering.value = false)));
-  unlisteners.push(
-    await listen<{ paths: string[] }>('tauri://drag-drop', (event) => {
-      fileHovering.value = false;
-      const path = event.payload.paths[0];
-      if (path) void dropPath(path);
-    }),
-  );
   await restorePath();
   await refreshOutputs();
   finishPageLoad();
-});
-
-onUnmounted(() => {
-  for (const unlisten of unlisteners) unlisten();
 });
 </script>
 
@@ -267,43 +268,41 @@ onUnmounted(() => {
   <div class="render-view">
     <div class="render-view__scroll">
       <div class="config-root">
-        <!-- 曲目信息横幅：拖放谱面文件夹或单个 `score.json` 到此处即可导入；
-              它下面跟着这个包里能转的谱面（导入之后才有内容，也才有折叠箭头） -->
+        <!-- 曲目信息横幅：拖放谱面文件夹或单个 `score.json` 到此处即可导入 -->
         <PhiSection
           id="sec-pjsk-chart"
           class="pjsk-hero"
           :class="{ 'pjsk-hero--drop': fileHovering }"
           variant="hero"
-          :collapsible="!!chart"
+          :collapsible="false"
         >
           <template #head>
-            <ChartHero :info="heroInfo" :path="inputPath" :asset-path="assetRoot"></ChartHero>
+            <ChartHero
+              :info="heroInfo"
+              :path="inputPath"
+              :asset-path="assetRoot"
+              format="PJSK 谱面"
+              @clear="clearInput"
+            ></ChartHero>
           </template>
-          <v-table v-if="probe?.charts.length" class="pjsk-table" density="compact">
-            <thead>
-              <tr>
-                <th class="pjsk-col-diff">{{ t('pjsk-col-diff') }}</th>
-                <th class="pjsk-col-notes">{{ t('pjsk-col-notes') }}</th>
-                <th>{{ t('pjsk-col-file') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in probe.charts"
-                :key="row.file"
-                class="pjsk-row"
-                :class="{ 'pjsk-row--active': row.index === selected }"
-                @click="selected = row.index"
-              >
-                <td class="pjsk-col-diff">{{ row.difficulty || '-' }}</td>
-                <td class="pjsk-col-notes">{{ row.notes }}</td>
-                <td class="pjsk-path" :title="row.file">{{ row.file }}</td>
-              </tr>
-            </tbody>
-          </v-table>
         </PhiSection>
 
-        <PhiGroup id="grp-pjsk-config" :title="t('pjsk-config')">
+        <PhiGroup id="grp-pjsk-config" :title="t('pjsk-config')" :disabled="!probe?.charts.length">
+          <PhiSection id="sec-pjsk-chart-select" :title="t('pjsk-chart')">
+            <div class="cfg-grid">
+              <CfgField :label="t('pjsk-chart')" :tip="t('pjsk-chart-tip')">
+                <v-select
+                  density="compact"
+                  hide-details="auto"
+                  :items="probe?.charts ?? []"
+                  item-value="index"
+                  :item-title="chartLabel"
+                  v-model="selected"
+                  :disabled="!probe?.charts.length"
+                ></v-select>
+              </CfgField>
+            </div>
+          </PhiSection>
           <PhiSection id="sec-pjsk-layout" :title="t('pjsk-layout')">
             <div class="cfg-grid">
               <CfgField :label="t('pjsk-line-y')" :tip="t('pjsk-line-y-tip')" :default="OPTION_DEFAULTS.lineY">
@@ -375,7 +374,7 @@ onUnmounted(() => {
         </PhiGroup>
 
         <!-- 输出列表：目录里已有的谱面包，名字点了直接用渲染页打开 -->
-        <PhiGroup id="grp-pjsk-list" :title="t('pjsk-output')">
+        <PhiGroup id="grp-pjsk-list" :title="t('pjsk-output')" :disabled="!outputs.length">
           <v-table v-if="outputs.length" class="pjsk-table" density="compact">
             <thead>
               <tr>
@@ -463,10 +462,14 @@ onUnmounted(() => {
   margin-bottom: var(--phi-space-4);
 }
 
-/* 拖着谱面进来时给横幅加一圈虚线，位置与大小都不变，不会让整页抖一下 */
-.render-view .pjsk-hero--drop {
-  outline: 1px dashed var(--phi-accent);
-  outline-offset: -1px;
+/* 拖着谱面进来时给横幅加虚线；横幅没有下拉栏，只画左右两侧 */
+.render-view .pjsk-hero--drop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px dashed var(--phi-accent);
+  pointer-events: none;
 }
 
 /* 两张表同一种形状：只留行间一条细线，列宽按内容走 */
@@ -495,26 +498,6 @@ onUnmounted(() => {
 
 .pjsk-table :deep(tbody tr:hover) {
   background: var(--phi-interactive-hover);
-}
-
-/* 谱面列表：难度一列宽一点，音符数一列定宽居中 */
-.pjsk-col-diff {
-  width: 26%;
-}
-
-.pjsk-col-notes {
-  width: 96px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.pjsk-table :deep(.pjsk-col-notes) {
-  text-align: right;
-}
-
-.pjsk-table :deep(.pjsk-col-diff) {
-  color: var(--phi-label-primary);
-  font-weight: 500;
 }
 
 /* 产物列表：名字一列、操作列定宽居中 */
@@ -554,20 +537,6 @@ onUnmounted(() => {
   text-decoration: underline;
 }
 
-/* 难度选取：整行可点，hover 有底色，选中的那行再亮一档并在左边压一道强调条 */
-.pjsk-row {
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-
-.pjsk-row--active {
-  background: var(--phi-interactive-hover-accent);
-}
-
-.pjsk-table :deep(.pjsk-row--active td:first-child) {
-  box-shadow: inset 2px 0 0 var(--phi-accent);
-}
-
 /* 操作条左边的状态字：探明 / 转换的进度没有百分比，只报一句在做什么 */
 .pjsk-status {
   font-size: 0.8rem;
@@ -579,5 +548,10 @@ onUnmounted(() => {
 .gradient-primary {
   background: var(--phi-accent) !important;
   color: var(--phi-label-inverted) !important;
+}
+
+.gradient-primary.v-btn--disabled {
+  background: var(--phi-bg-layer-3) !important;
+  color: var(--phi-label-caption) !important;
 }
 </style>

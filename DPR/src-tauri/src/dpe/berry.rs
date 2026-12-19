@@ -219,7 +219,7 @@ impl Source {
                 })
             }
             other => bail!(
-                "打不开 {other} 文件：请拖入谱面包文件夹、`.zip` 谱面包，或一张 `.txt` 谱面"
+                "无法识别为 Berry Melody 谱面（{other}）：请选择谱面包文件夹、.zip 谱面包或 .txt 谱面文件"
             ),
         }
     }
@@ -239,7 +239,7 @@ impl Source {
             .collect();
         charts.sort();
         if charts.is_empty() {
-            bail!("这个谱面包里没有 Berry Melody 谱面（带 `#note` 的 `.txt`）");
+            bail!("无法识别为 Berry Melody 谱面：找不到带 `#note` 的 `.txt` 谱面");
         }
         Ok(charts)
     }
@@ -266,7 +266,7 @@ impl Source {
             .find(|(file, _)| file == name)
             .with_context(|| format!("包里没有 {name}"))?;
         let text = std::str::from_utf8(bytes).with_context(|| format!("谱面不是 UTF-8：{name}"))?;
-        parse(text).with_context(|| format!("解析谱面 {name} 失败"))
+        parse(text).with_context(|| format!("无法识别为 Berry Melody 谱面：解析 {name} 失败"))
     }
 
     /// 探明输入里能转什么。
@@ -376,7 +376,8 @@ fn collect_dir(root: &Path, dir: &Path, depth: u32, out: &mut Vec<(String, Vec<u
 /// 读一个 `.zip` 谱面包：跳过目录与 `__MACOSX` / 隐藏文件。
 fn read_zip(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     use std::io::Read;
-    let file = std::fs::File::open(path).with_context(|| format!("打不开压缩包 {}", path.display()))?;
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("无法识别为 Berry Melody 谱面包：{}", path.display()))?;
     let mut archive = zip::ZipArchive::new(file)
         .with_context(|| format!("不是能打开的压缩包：{}", path.display()))?;
     let mut files = Vec::with_capacity(archive.len());

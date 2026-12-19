@@ -98,18 +98,22 @@ pub(crate) fn apply_debug_animations(config: &mut RenderConfig, path: &Path) -> 
     if config.message_sp {
         packs.push(debug_preview_pack(dps::core::appendant::MESSAGE, "appendant", dps::core::appendant::MESSAGE_FILES));
     }
-    // 没有专属皮肤（普通谱面，或者报应 / Rr 的包不在）时用官方皮肤包：桌面端成片本来就是
-    // 这个默认（`default_respack_path` 先找 `appendant.official`），网页版读不到 exe 旁边的
+    // 没有专属皮肤（普通谱面，或者报应 / Rr 的包不在）时用默认皮肤包：桌面端成片本来就是
+    // 这个默认（`default_respack_path` 描边版优先、其次 official），网页版读不到 exe 旁边的
     // `appendant/`，只能由预览把这一份摊进内存表。包不在就退回编进 `assets` 的内置皮肤。
     if skin.is_none() {
-        let pack = debug_preview_pack(
-            dps::core::appendant::OFFICIAL,
-            "respack",
-            dps::core::appendant::SKIN_FILES,
-        );
-        if pack.present {
-            skin = Some(dps::core::appendant::OFFICIAL);
-            packs.push(pack);
+        let skins: &[&str] = if config.note_outline {
+            dps::core::appendant::DEFAULT_SKINS
+        } else {
+            &[dps::core::appendant::OFFICIAL]
+        };
+        for name in skins {
+            let pack = debug_preview_pack(name, "respack", dps::core::appendant::SKIN_FILES);
+            if pack.present {
+                skin = Some(*name);
+                packs.push(pack);
+                break;
+            }
         }
     }
     config.res_pack_path = skin.map(|name| format!("respack/{name}"));

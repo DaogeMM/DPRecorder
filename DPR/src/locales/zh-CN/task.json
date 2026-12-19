@@ -1,5 +1,9 @@
 {
     "empty": "(暂无任务)",
+    "kind": {
+        "render": "渲染",
+        "frames": "逐帧导出"
+    },
     "status": {
         "pending": "等待中…",
         "loading": "加载中…",
@@ -34,6 +38,7 @@
     "delete-output-done": "已删除残缺的输出文件",
     "show-in-folder": "在文件夹中显示",
     "open-file": "打开文件",
+    "open-folder": "打开文件夹",
     "pause-select": "暂停",
     "cancel-render": "取消",
     "cancel-render-file-confirm": "有正在渲染的任务，取消后要移除已经渲染出来的视频文件吗？",

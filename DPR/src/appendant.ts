@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
  * 这个目录，程序按需读取；缺包时界面先拦一道，提示去哪儿下载。
  *
  * 文件名固定成这几个（`appendant.` 前缀把皮肤包与材质包排在一起）：
- * `appendant.official.zip` / `appendant.old.zip` / `appendant.retri.zip` 是皮肤，
+ * `appendant.outline.zip` / `appendant.official.zip` / `appendant.old.zip` / `appendant.retri.zip` 是皮肤，
  * `appendant.milthm.zip` 是 Milthm 皮肤（按键、打击特效与游玩界面素材：字体、进度条、暂停键），
  * `appendant.lava.zip`（基岩 + 岩浆帧）、`appendant.water.zip`（水面 + 受伤音效）与
  * `appendant.lavafall.zip`（岩浆帧 + 灼烧 / 受击音效）是材质。
@@ -42,6 +42,7 @@ export const APPENDANT_DOWNLOAD_PASSWORD = 'dgmm';
 
 /** 程序认得的包名，顺序即界面里的排列顺序。 */
 export const APPENDANT_FILES = [
+  'appendant.outline.zip',
   'appendant.official.zip',
   'appendant.old.zip',
   'appendant.retri.zip',
@@ -109,11 +110,11 @@ export function appendantItem(status: AppendantStatus, file: string): AppendantI
 }
 
 /**
- * 可选包：`appendant.official` 只是用来顶替编进程序的内置默认皮肤。
+ * 可选包：`appendant.outline` / `appendant.official` 用来顶替编进程序的内置默认皮肤。
  *
- * 它在的时候当默认皮肤用；不在就直接用内置那份（长得一样，所以不提示下载、也不报错）。
+ * 它们在的时候当默认皮肤用（描边版优先）；不在就直接用内置那份，不提示下载、也不报错。
  */
-export const OPTIONAL_APPENDANTS = ['appendant.official.zip'] as const;
+export const OPTIONAL_APPENDANTS = ['appendant.outline.zip', 'appendant.official.zip'] as const;
 
 /** 这个包缺了要不要紧：不要紧的包不弹下载提示。 */
 export function isOptionalAppendant(file: string): boolean {
@@ -267,4 +268,3 @@ export function chartAnimationFamily(path: string | null | undefined): ChartAnim
   if (isRrChart(path)) return 'rr';
   return null;
 }
-

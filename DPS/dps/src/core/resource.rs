@@ -330,16 +330,18 @@ fn pack_fs<T: AsRef<Path>>(path: Option<T>) -> Result<Box<dyn FileSystem + Send 
     }
 }
 
-/// 网页版没指定皮肤时用哪一份：内存表里摊了官方皮肤包（`appendant.official.zip`）就用它，
+/// 网页版没指定皮肤时用哪一份：内存表里摊了默认皮肤包（描边版优先，其次官方原版）就用它，
 /// 没摊就退回编进 `assets` 的内置皮肤。
 ///
 /// 官方包在桌面端本来就是默认皮肤（`common::default_respack_path`），网页版读不到 exe 旁边
 /// 的 `appendant/`，只能靠预览窗口把包摊成 `respack/<包名>/…`，所以这里按内存表探一下。
 #[cfg(target_arch = "wasm32")]
 fn default_skin_dir() -> String {
-    let official = format!("respack/{}/", crate::core::appendant::OFFICIAL);
-    if crate::fs::memory_file(&format!("{official}info.yml")).is_some() {
-        return official;
+    for name in crate::core::appendant::DEFAULT_SKINS {
+        let dir = format!("respack/{name}/");
+        if crate::fs::memory_file(&format!("{dir}info.yml")).is_some() {
+            return dir;
+        }
     }
     "respack/".to_owned()
 }
@@ -1078,6 +1080,8 @@ pub(crate) struct LineDebugLabel {
 
 pub struct Resource {
     pub config: Config,
+    /// 当前谱面的 Riztime 数据，由 `Chart::render` 每帧写入。
+    pub riztime: Option<crate::core::riztime::Riztime>,
     pub info: ChartInfo,
     pub aspect_ratio: f32,
     pub dpi: u32,
@@ -1437,6 +1441,7 @@ impl Resource {
         macroquad::window::gl_set_drawcall_buffer_capacity(MAX_SIZE * 4, MAX_SIZE * 6);
         Ok(Self {
             config,
+            riztime: None,
             info,
             aspect_ratio,
             dpi: DPI_VALUE.load(std::sync::atomic::Ordering::SeqCst),
@@ -1643,9 +1648,9 @@ impl Resource {
         }
     }
 
-    /// 是否处于「拖影」模式 —— 要求上一帧的画面留在这一帧上。
+    /// 是否要求上一帧的画面留在这一帧上（「拖影」或「鬼影」效果）。
     pub fn keep_frame(&self) -> bool {
-        self.config.preserve_framebuffer
+        self.config.preserve_framebuffer || self.config.ghost_effect
     }
 
     /// 画「Milthm UI」的打击特效散射。坐标与 [`ParticleEmitter`] 是同一套（谱面相机空间，
@@ -1660,7 +1665,7 @@ impl Resource {
         });
     }
 
-    /// 谱面这一帧该画到哪张缓冲。拖影时是专用累积缓冲的当前面，
+    /// 谱面这一帧该画到哪张缓冲。拖影 / 鬼影时是专用累积缓冲的当前面，
     /// 否则沿用 `chart_target`（多重采样）或相机自带的渲染目标。
     pub fn chart_onto(&self) -> Option<macroquad::texture::RenderTarget> {
         if let Some(target) = &self.keep_target {
@@ -1690,8 +1695,8 @@ impl Resource {
                 vp
             }
         };
-        // 拖影走的是单采样的 `keep_target`，多重采样那张既用不上也不该建
-        // （建了只会白占一份整屏显存），所以拖影下一律不建 `chart_target`，
+        // 拖影 / 鬼影走的是单采样的 `keep_target`，多重采样那张既用不上也不该建
+        // （建了只会白占一份整屏显存），所以这两种模式下一律不建 `chart_target`，
         // 之前建过的也一并释放。
         if self.keep_frame() {
             self.chart_target = None;

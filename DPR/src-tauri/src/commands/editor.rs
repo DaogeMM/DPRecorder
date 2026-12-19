@@ -288,7 +288,7 @@ pub(crate) async fn list_editor_chart_files(path: String) -> Result<Vec<String>,
                     .map(|it| it.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 if name.is_empty() {
-                    bail!("{} 不是合法的谱面包", root.display());
+                    bail!("无法识别为谱面：{} 不是有效的谱面包", root.display());
                 }
                 return Ok(vec![name]);
             }

@@ -62,6 +62,7 @@ export const PARTS: Part[] = [
       { name: 'noise-player', icon: 'mdi-movie-open-star-outline' },
       { name: 'malody-import', icon: 'mdi-file-import-outline' },
       { name: 'berry-import', icon: 'mdi-file-import-outline' },
+      { name: 'riztime-merge', icon: 'mdi-file-import-outline' },
       { name: 'pjsk-import', icon: 'mdi-file-import-outline' },
     ],
     // 设置页与 DPR 共用同一份（标题随部分变），所以这里也要写上，
@@ -73,6 +74,7 @@ export const PARTS: Part[] = [
       'noise-player',
       'malody-import',
       'berry-import',
+      'riztime-merge',
       'pjsk-import',
       'settings',
     ],

@@ -18,6 +18,9 @@ import { reactive } from 'vue';
 /** 分区 id → 总开关状态。表里没有的 id = 该分区没有总开关。 */
 const gates = reactive<Record<string, boolean>>({});
 
+/** 分组 / 分区 id → 整组失效（例如渲染页未导入谱面）。与总开关分开存，左栏两者都看。 */
+const disabled = reactive<Record<string, boolean>>({});
+
 /** 登记 / 更新 / 注销（`on` 传 undefined = 注销）某个分区的总开关状态。由 PhiSection 调用。 */
 export function setSectionGate(id: string, on: boolean | undefined) {
   if (on === undefined) delete gates[id];
@@ -31,4 +34,17 @@ export function setSectionGate(id: string, on: boolean | undefined) {
 export function sectionGateState(id: string): 'on' | 'off' | 'none' {
   const on = gates[id];
   return on === undefined ? 'none' : on ? 'on' : 'off';
+}
+
+/** 批量登记 / 清除整组失效状态。传空 / false 时清掉这些 id。 */
+export function setSectionsDisabled(ids: string[], off: boolean) {
+  for (const id of ids) {
+    if (off) disabled[id] = true;
+    else delete disabled[id];
+  }
+}
+
+/** 左栏用：该分组 / 分区是否因整组失效而应显示为灰态。 */
+export function sectionDisabled(id: string): boolean {
+  return !!disabled[id];
 }

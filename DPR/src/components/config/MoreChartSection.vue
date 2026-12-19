@@ -21,7 +21,7 @@ const { t } = useI18n();
 const ui = useConfigUi();
 if (!ui) throw new Error('MoreChartSection 需要 ConfigView 提供的配置界面状态');
 const {
-  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
+  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noteOutline, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect, transparentBg, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
 } = toRefs(ui);
 
 /** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
@@ -113,7 +113,8 @@ const flipScreen = computed({
        - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
          强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
        - 罗马音 / 中文（`roman` / `chinese`，从渲染组的「更多」搬来）排在「强制定位」后面；
-       - 「Milthm 界面」（`renderUiMilthm`）紧跟罗马音 / 中文，是个普通勾选框；
+       - 「按键描边」（`noteOutline`）紧跟罗马音 / 中文，是个普通勾选框；
+       - 「Milthm 界面」（`renderUiMilthm`）紧跟按键描边，是个普通勾选框；
        本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 
        速度 / 镜像角度）在后；镜像角度紧跟速度（判定偏移与上隐 / 下隐窗口已移到谱面组的「界面」分区）。 -->
 
@@ -124,6 +125,14 @@ const flipScreen = computed({
       <!-- 拖影效果 = 「保留帧缓冲」：每帧先把上一帧整屏铺回来再叠本帧，残影一直留着。
            画在单采样的累积缓冲上，所以开着时抗锯齿会被强制关掉，见 `config/couplings.ts`。 -->
       <CfgSwitch field="preserveFramebuffer" v-model="preserveFramebuffer" />
+      <!-- 鬼影效果：每帧不清外层目标，旧帧画面一直累积；不画背景。
+            与拖影效果、透明背景互斥，打开时由 `config/useRenderConfig.ts` 关掉另外两个。
+            开着时背景项灰掉，生效值由 `config/couplings.ts` 压成关，界面上的选择不动。 -->
+      <CfgSwitch field="ghostEffect" v-model="ghostEffect" />
+      <!-- 透明背景：不画背景图与底色，只保留当前帧；帧序列 / 单帧 PNG 才保留透明通道。
+            与鬼影效果、拖影效果互斥，打开时由 `config/useRenderConfig.ts` 关掉另外两个。
+            开着时背景项灰掉，生效值由 `config/couplings.ts` 压成关，界面上的选择不动。 -->
+      <CfgSwitch field="transparentBg" v-model="transparentBg" />
       <!-- 打击特效随机反转：按概率把打击特效贴图做中心对称翻转（同时左右 + 上下 = 转 180°），
            概率收在这一行的齿轮弹窗里；「打击特效」关掉时没有东西可翻，整行跟着禁用。 -->
       <PhiSubMenu field="hitFxRandomFlip" :default-value="DEFAULT_RENDER_CONFIG.hitFxRandomFlip" id="sec3-hit-fx-flip" :label="t('hit-fx-random-flip')" :tip="t('hit-fx-random-flip-tip')" :disabled="!particle" v-model="hitFxRandomFlip">
@@ -264,6 +273,8 @@ const flipScreen = computed({
            `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
       <CfgSwitch field="roman" v-model="roman" />
       <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
+      <!-- 按键描边：默认皮肤优先用带黑色描边的按键包；关掉退回官方皮肤 / 内置皮肤。 -->
+      <CfgSwitch field="noteOutline" v-model="noteOutline" />
       <!-- Milthm 界面：游玩界面换成 Milthm 的外观（HUD / 圆形按键 / 判定线柔光 / 背景压暗 /
             噪声命中圈与散射粒子），字体与贴图取自 `appendant.milthm.zip`，缺包退回默认界面。
             打击特效的几个倍率放在齿轮里，跟「强制定位」一样是「开关 + 齿轮」的三级菜单。 -->

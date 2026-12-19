@@ -145,13 +145,13 @@ function removeSelectTask() {
 const cancelDialog = ref(false);
 /** 这一次要取消的任务 id（单条取消时只有一个） */
 const cancelIds = ref<number[]>([]);
-/** 与 `cancelIds` 一一对应的输出路径，只在用户选择「取消并移除文件」时用得上 */
-const cancelOutputs = ref<string[]>([]);
+/** 与 `cancelIds` 一一对应的输出路径与类型，只在用户选择「取消并移除文件」时用得上 */
+const cancelOutputs = ref<{ path: string; frames: boolean }[]>([]);
 
 async function cancelTasks(targets: Task[]) {
   if (!targets.length) return;
   cancelIds.value = targets.map((task) => task.id);
-  cancelOutputs.value = targets.map((task) => task.output);
+  cancelOutputs.value = targets.map((task) => ({ path: task.output, frames: task.kind === 'frames' }));
   if (!targets.some((task) => RUNNING_STATES.includes(task.status.type))) {
     await doCancel(false);
     return;
@@ -169,9 +169,10 @@ async function doCancel(removeFiles: boolean) {
     });
   }
   if (removeFiles) {
-    for (const path of outputs) {
+    for (const { path, frames } of outputs) {
       if (!path) continue; // 还没算出输出路径的任务没有文件可删
-      await invoke('delete_file', { path }).catch((e) => {
+      // 逐帧导出产出的是目录，普通渲染产出的是单个视频文件
+      await invoke(frames ? 'delete_path' : 'delete_file', { path }).catch((e) => {
         toastError(e);
       });
     }
@@ -671,7 +672,8 @@ async function deletePartialOutput() {
   const task = outputDialogTask.value;
   if (!task) return;
   try {
-    await invoke('delete_file', { path: task.output });
+    // 逐帧导出产出的是目录，普通渲染产出的是单个视频文件
+    await invoke(task.kind === 'frames' ? 'delete_path' : 'delete_file', { path: task.output });
     toast(t('delete-output-done'), 'success');
     // 列表里的路径已经失效，刷新一次让界面与磁盘对上
     await refreshTasks();
@@ -683,7 +685,8 @@ async function deletePartialOutput() {
 /** 重渲一条任务：沿用它的谱面与配置重新排进队列（渲染器支持覆盖写，不用先清旧文件）。 */
 async function retryTask(task: Task) {
   try {
-    await invoke('post_render', {
+    // 逐帧导出与成片渲染各走各的排队入口，重试时沿用原任务的类型
+    await invoke(task.kind === 'frames' ? 'export_frames' : 'post_render', {
       params: { path: task.path, info: task.info, config: task.config },
     });
     await refreshTasks();
@@ -884,6 +887,9 @@ function coverUrl(task: Task) {
               </div>
               <div class="task-row__text">
                 <span class="task-row__name">{{ item.name }}</span>
+                <span class="task-row__kind" :class="{ 'task-row__kind--frames': item.kind === 'frames' }">
+                  {{ t(`kind.${item.kind}`) }}
+                </span>
                 <span v-if="diffBadge(item.info)" class="task-row__diff">
                   <span class="task-row__diff-tier">{{ diffTier(item.info) }}</span>
                   <span v-if="diffTier(item.info) && diffLvl(item.info)" class="task-row__diff-lvl">Lv.{{ diffLvl(item.info) }}</span>
@@ -993,6 +999,14 @@ function coverUrl(task: Task) {
                     </template>
                     <template v-else-if="item.status.type === 'done'">
                       <v-btn
+                        v-if="item.kind === 'frames'"
+                        variant="text"
+                        @click="openFile(item.output)"
+                        :title="t('open-folder')"
+                        icon="mdi-folder-open"
+                        class="hover-scale btn"></v-btn>
+                      <v-btn
+                        v-else
                         variant="text"
                         @click="openFile(item.output)"
                         :title="t('open-file')"
@@ -1379,6 +1393,22 @@ function coverUrl(task: Task) {
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--phi-label-primary);
+}
+
+/* 任务类型徽章：与难度徽章同高但更轻，避免和难度徽章抢视线 */
+.task-row__kind {
+  flex: none;
+  padding: 1px 6px;
+  border: 0.5px solid var(--phi-border-l3);
+  border-radius: 0;
+  color: var(--phi-label-secondary);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.task-row__kind--frames {
   color: var(--phi-label-primary);
 }
 

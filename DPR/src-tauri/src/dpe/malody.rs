@@ -164,7 +164,7 @@ impl Source {
                 // 唯一一层时，直接说清谱面在哪几层里，别让用户对着「没有谱面」自己翻
                 match nested_charts(path) {
                     Some(inner) => bail!("这个文件夹里没有 `.mc` 谱面；谱面在下层文件夹里：{inner}，选其中一层再打开"),
-                    None => bail!("这个文件夹里没有 Malody 谱面（`.mc`）"),
+                    None => bail!("无法识别为 Malody 谱面：文件夹里没有 `.mc` 谱面"),
                 }
             };
             return Ok(Self { fs: open_fs(&root)?, single: None, root });
@@ -199,7 +199,7 @@ impl Source {
         };
         charts.sort();
         if charts.is_empty() {
-            bail!("这个位置没有 Malody 谱面（`.mc`）");
+            bail!("无法识别为 Malody 谱面：这个位置没有 `.mc` 谱面");
         }
         Ok(charts)
     }
@@ -219,7 +219,7 @@ impl Source {
             .load_file(name)
             .await
             .with_context(|| format!("读不出谱面 {name}"))?;
-        parse_raw(&bytes).with_context(|| format!("解析谱面 {name} 失败"))
+        parse_raw(&bytes).with_context(|| format!("无法识别为 Malody 谱面：解析 {name} 失败"))
     }
 
     /// 探明输入里能转什么。
@@ -424,7 +424,7 @@ impl Source {
 }
 
 fn open_fs(path: &Path) -> Result<Box<dyn FileSystem + Send + Sync>> {
-    fs::fs_from_file(path).with_context(|| format!("打不开 {}", path.display()))
+    fs::fs_from_file(path).with_context(|| format!("无法识别为 Malody 谱面：{}", path.display()))
 }
 
 /// 一层文件夹里的条目名（排好序，报错信息与提示里用）。
@@ -723,7 +723,7 @@ struct Bgm {
 }
 
 fn parse_raw(bytes: &[u8]) -> Result<RawChart> {
-    let text = std::str::from_utf8(bytes).context("谱面不是 UTF-8 文本")?;
+    let text = std::str::from_utf8(bytes).context("无法识别为 Malody 谱面：不是 UTF-8 文本")?;
     let text = text.trim_start_matches('\u{feff}');
     Ok(serde_json::from_str(text)?)
 }

@@ -5,7 +5,7 @@
   "sc-config": "配置",
   "sc-params": "参数",
   "sc-strategies": "策略列表",
-  "sc-outputs": "输出列表",
+  "sc-outputs": "输出文件",
   "sc-col-index": "编号",
   "sc-col-score": "结算分数",
   "sc-col-delta": "偏差分数",
@@ -16,7 +16,7 @@
   "sc-col-file": "谱面名",
   "sc-col-path": "路径",
   "sc-drop-hint": "（可拖放谱面至此）",
-  "sc-not-chart": "只收 .pez / .zip 谱面包或谱面文件夹",
+  "sc-not-chart": "无法识别为谱面：只支持 .pez / .zip 谱面包或谱面文件夹",
   "sc-loading": "读取谱面…",
   "sc-total-notes": "总按键数",
   "sc-total": "总分",
@@ -36,7 +36,7 @@
   "sc-preview": "预览",
   "sc-delete": "移除",
   "sc-open-dir": "打开输出文件夹",
-  "sc-write": "写入谱面",
+  "sc-write": "输出谱面",
   "sc-writing": "写入中…",
   "sc-written": "已写入 {path}"
 }

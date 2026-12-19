@@ -19,6 +19,12 @@ const APPENDANT_DIR: &str = "appendant";
 /// 皮肤包：内置风格的官方材质。
 pub const OFFICIAL: &str = "appendant.official";
 
+/// 皮肤包：官方材质加上按键最外层的黑色描边。
+pub const OUTLINE: &str = "appendant.outline";
+
+/// 默认皮肤候选，按优先级排列：描边版优先，其次官方原版，都没有再退回内置皮肤。
+pub const DEFAULT_SKINS: &[&str] = &[OUTLINE, OFFICIAL];
+
 /// 皮肤包：旧版风格材质。
 pub const OLD: &str = "appendant.old";
 

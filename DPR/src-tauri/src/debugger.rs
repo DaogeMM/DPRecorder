@@ -137,18 +137,16 @@ pub async fn debug_appendant_file(name: String, file: String) -> Result<tauri::i
 
 /// DPEditor 的预览要摊进网页版引擎的默认皮肤包。
 ///
-/// 桌面端成片 / 预览的默认皮肤本来就是 `appendant.official.zip`（见
-/// `common::default_respack_path`），但网页版读不到 exe 旁边的 `appendant/`，所以编辑器
-/// 装配播放页之前问一句：包在且齐全就返回它（`files` 是包内路径），由前端读成字节挂到
-/// `respack/<包名>/…`；返回 `None` 就用编进 `assets/respack` 的内置皮肤。
+/// 桌面端成片 / 预览的默认皮肤本来就是 `appendant/` 里的皮肤包（见
+/// `common::default_respack_path`，描边版优先，其次 official），但网页版读不到 exe 旁边的
+/// `appendant/`，所以编辑器装配播放页之前问一句：包在且齐全就返回它（`files` 是包内路径），
+/// 由前端读成字节挂到 `respack/<包名>/…`；返回 `None` 就用编进 `assets/respack` 的内置皮肤。
 #[tauri::command]
 pub fn default_skin_pack() -> Option<crate::render::DebugPreviewPack> {
-    let pack = crate::render::debug_preview_pack(
-        dps::core::appendant::OFFICIAL,
-        "respack",
-        dps::core::appendant::SKIN_FILES,
-    );
-    pack.present.then_some(pack)
+    dps::core::appendant::DEFAULT_SKINS.iter().find_map(|name| {
+        let pack = crate::render::debug_preview_pack(name, "respack", dps::core::appendant::SKIN_FILES);
+        pack.present.then_some(pack)
+    })
 }
 
 /// 读谱面包里的三个文件名（不读字节，字节走 `read_chart_asset`）。

@@ -1,0 +1,29 @@
+{
+  "riztime-merge": "Riztime 合并",
+  "title-riztime-merge": "Riztime 合并",
+
+  "rz-loading": "读取谱面…",
+  "rz-merging": "合并中…",
+  "rz-not-supported": "无法识别为 Rizline 或 Phigros 谱面：请检查文件格式",
+  "rz-need-both": "需要同时导入一张 Rizline 谱面和一张 Phigros 谱面",
+
+  "rz-col-name": "谱面名",
+  "rz-col-path": "路径",
+  "rz-col-delete": "移除",
+
+  "rz-config": "配置",
+  "rz-option": "Riztime",
+  "rz-offset": "Riztime 偏移（秒）",
+  "rz-offset-tip": "正值让挑战整体后移，负值相反",
+  "rz-non-riztime-bg": "非 Riztime 背景色",
+  "rz-non-riztime-bg-tip": "非 Riztime 时段也铺主题背景色，关闭时退回谱面原背景（虚化曲绘）",
+  "rz-note-outline": "按键描边",
+  "rz-note-outline-tip": "输出谱面包自带按键描边设置，关闭则不写入该设置",
+
+  "rz-output": "输出文件",
+  "rz-open-render": "用渲染页打开",
+  "rz-open-dir": "打开输出文件夹",
+  "rz-preview": "预览",
+  "rz-merge": "输出谱面",
+  "rz-done": "已生成谱面包（{notes} 个音符）"
+}

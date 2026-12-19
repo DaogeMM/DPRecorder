@@ -320,7 +320,7 @@ impl Source {
                 })
             }
             other => bail!(
-                "打不开 {other} 文件：请拖入谱面包文件夹、`.zip` 谱面包，或一个 `score.json`"
+                "无法识别为 PJSK 谱面（{other}）：请选择谱面包文件夹、.zip 谱面包或 score.json"
             ),
         }
     }
@@ -340,7 +340,7 @@ impl Source {
             .collect();
         charts.sort();
         if charts.is_empty() {
-            bail!("这个谱面包里没有 PJSK 谱面（带 `NoteList` 的 `.json`）");
+            bail!("无法识别为 PJSK 谱面：找不到带 `NoteList` 的 `.json` 谱面");
         }
         Ok(charts)
     }
@@ -363,8 +363,8 @@ impl Source {
     fn load(&self, name: &str) -> Result<Parsed> {
         let bytes = self.read(name)?;
         let raw: RawScore = serde_json::from_slice(&bytes)
-            .with_context(|| format!("谱面不是能读的 PJSK JSON：{name}"))?;
-        parse(&raw).with_context(|| format!("解析谱面 {name} 失败"))
+            .with_context(|| format!("无法识别为 PJSK 谱面：{name} 不是能读的 JSON"))?;
+        parse(&raw).with_context(|| format!("无法识别为 PJSK 谱面：解析 {name} 失败"))
     }
 
     /// 与这张谱面配套的 `manifest.json`：同一层里、`scoreFileName` 对得上（或没写）的那一份。
@@ -512,7 +512,8 @@ fn collect_dir(root: &Path, dir: &Path, depth: u32, out: &mut Vec<(String, Vec<u
 fn read_zip(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     use std::io::Read;
     let file =
-        std::fs::File::open(path).with_context(|| format!("打不开压缩包 {}", path.display()))?;
+        std::fs::File::open(path)
+            .with_context(|| format!("无法识别为 PJSK 谱面包：{}", path.display()))?;
     let mut archive = zip::ZipArchive::new(file)
         .with_context(|| format!("不是能打开的压缩包：{}", path.display()))?;
     let mut files = Vec::with_capacity(archive.len());

@@ -1,6 +1,6 @@
 use crate::{
     cmd_hidden,
-    common::{get_output_dir, get_tasks_file, remove_file_retry, strip_default_json},
+    common::{get_output_dir, get_tasks_file, remove_dir_retry, remove_file_retry, strip_default_json},
     diagnose,
     ipc::IPCEvent,
     render::{RenderConfig, RenderParams},
@@ -70,6 +70,15 @@ pub enum TaskStatus {
     },
 }
 
+/// 任务类型：普通成片渲染，或逐帧导出（PNG 序列 + 音频目录）。
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskKind {
+    #[default]
+    Render,
+    Frames,
+}
+
 /// 落盘用的任务快照，见 `save_tasks` / `restore_queue`。
 ///
 /// `Task` 本身没法序列化（`Mutex` / `AtomicBool` / `NamedTempFile` 都没实现），
@@ -80,6 +89,8 @@ pub enum TaskStatus {
 #[serde(rename_all = "camelCase")]
 struct SavedTask {
     id: u32,
+    #[serde(default)]
+    kind: TaskKind,
     params: RenderParams,
     output: PathBuf,
     status: SavedStatus,
@@ -371,6 +382,7 @@ pub fn generate_filename(info: &ChartInfo, config: &RenderConfig, source: Option
 
 pub struct Task {
     id: u32,
+    kind: TaskKind,
     name: String,
     cover: NamedTempFile,
     output: PathBuf,
@@ -382,7 +394,7 @@ pub struct Task {
 }
 
 impl Task {
-    async fn new(id: u32, params: RenderParams) -> Result<Self> {
+    async fn new(id: u32, kind: TaskKind, params: RenderParams) -> Result<Self> {
         let mut fs = fs::fs_from_file(&params.path)
             .with_context(|| format!("读取谱面失败：{}", params.path.display()))?;
         let info = params.info.clone();
@@ -397,10 +409,19 @@ impl Task {
 
         let file_name = generate_filename(&info, &params.config, Some(params.path.as_path()));
 
-        let output = get_output_dir()?.join(file_name);
+        let output = match kind {
+            TaskKind::Render => get_output_dir()?.join(file_name),
+            TaskKind::Frames => get_output_dir()?.join(
+                Path::new(&file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("frames"),
+            ),
+        };
 
         Ok(Self {
             id,
+            kind,
             name: info.name,
             cover,
             output,
@@ -417,7 +438,7 @@ impl Task {
     /// 中途被打断的则回到 `Pending`、由 worker 重新排队。
     async fn restore(saved: SavedTask) -> Result<Self> {
         let output = saved.output.clone();
-        let mut task = Self::new(saved.id, saved.params).await?;
+        let mut task = Self::new(saved.id, saved.kind, saved.params).await?;
         task.output = output.clone();
         let output_text = output.display().to_string();
         *task.status.get_mut() = match saved.status {
@@ -452,6 +473,7 @@ impl Task {
         };
         SavedTask {
             id: self.id,
+            kind: self.kind,
             params: self.params.clone(),
             output: self.output.clone(),
             status,
@@ -476,7 +498,8 @@ impl Task {
 
         *self.status.lock().await = TaskStatus::Loading;
 
-        let mut child = cmd_hidden(std::env::current_exe()?)
+        let mut command = cmd_hidden(std::env::current_exe()?);
+        command
             .arg("render")
             .arg(ASSET_PATH.get().unwrap())
             // 它的 stderr 会被收进「输出」面板，面板按 ANSI 上色，所以让它照常带颜色码；
@@ -487,8 +510,11 @@ impl Task {
             .env("DPR_CHILD_OF_TASK", self.id.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        if self.kind == TaskKind::Frames {
+            command.env("DPR_EXPORT_FRAMES", "1");
+        }
+        let mut child = command.spawn()?;
         let mut stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
@@ -708,6 +734,19 @@ impl Task {
             return Ok(());
         }
 
+        // 子进程正常退出却没发 Done（旧版本或特殊分支）时也要落终态，别让任务永远卡在
+        // 「渲染中」，否则队列会一直占着那格并发额度。
+        let mut current = self.status.lock().await;
+        if !matches!(
+            *current,
+            TaskStatus::Done { .. } | TaskStatus::Failed { .. } | TaskStatus::Canceled { .. }
+        ) {
+            *current = TaskStatus::Done {
+                duration: start.elapsed().as_secs_f64(),
+                output: output_stderr,
+            };
+        }
+
         Ok(())
     }
 
@@ -726,6 +765,7 @@ impl Task {
     pub async fn to_view(&self) -> TaskView {
         TaskView {
             id: self.id,
+            kind: self.kind,
             name: self.name.clone(),
             output: self.output.clone(),
             info: self.params.info.clone(),
@@ -922,6 +962,7 @@ fn describe_params(params: &RenderParams, output: &Path, encoder: &str) -> Strin
 #[derive(Serialize)]
 pub struct TaskView {
     pub id: u32,
+    pub kind: TaskKind,
     name: String,
     pub output: PathBuf,
     info: ChartInfo,
@@ -1061,9 +1102,18 @@ impl TaskQueue {
     }
 
     pub async fn post(&self, params: RenderParams) -> Result<u32> {
+        self.post_kind(TaskKind::Render, params).await
+    }
+
+    /// 把一次逐帧导出排进同一个队列（与成片渲染共用并发额度与顺序）。
+    pub async fn post_frames(&self, params: RenderParams) -> Result<u32> {
+        self.post_kind(TaskKind::Frames, params).await
+    }
+
+    async fn post_kind(&self, kind: TaskKind, params: RenderParams) -> Result<u32> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut guard = self.tasks.lock().await;
-        let task = Arc::new(Task::new(id, params).await?);
+        let task = Arc::new(Task::new(id, kind, params).await?);
         guard.push(Arc::clone(&task));
         self.sender.send(task)?;
         drop(guard);
@@ -1110,9 +1160,15 @@ impl TaskQueue {
         // worker 手里那个 `Arc<Task>` 照样继续渲染 —— 不置取消位的话它会变成一条
         // 「看不见的任务」，继续写文件、继续占着那一格并发额度（「批量移除后还在渲染」就是它）。
         task.cancel();
-        if remove_file && task.output.exists() && task.output.is_file() {
-            // 刚取消的任务：ffmpeg 那头的文件锁可能还在，退避重试几秒（见 `remove_file_retry`）
-            remove_file_retry(&task.output).await?;
+        if remove_file {
+            if task.kind == TaskKind::Frames {
+                if task.output.is_dir() {
+                    remove_dir_retry(&task.output).await?;
+                }
+            } else if task.output.is_file() {
+                // 刚取消的任务：ffmpeg 那头的文件锁可能还在，退避重试几秒（见 `remove_file_retry`）
+                remove_file_retry(&task.output).await?;
+            }
         }
         self.remove(id).await;
         self.save().await;
@@ -1174,4 +1230,3 @@ impl Drop for TaskQueue {
         self.worker.abort();
     }
 }
-

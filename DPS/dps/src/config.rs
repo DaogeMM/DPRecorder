@@ -627,6 +627,11 @@ pub struct Config {
     pub message_particle_opacity: f32,
     pub render_bg: bool,
     pub render_bg_dim: bool,
+    /// 「透明背景」：不铺谱面背景（图 / 纯色都跳过），整帧清成透明黑，
+    /// 渲染目标带 alpha 通道，用于导出透明 PNG 序列或单帧。
+    pub transparent_bg: bool,
+    /// 「鬼影效果」：每帧不清外层目标，旧帧残影一直累积；不画背景。
+    pub ghost_effect: bool,
     /// 「纯色背景」：`Some(rgb)`（0~1）时不画谱面背景贴图，整屏直接铺这一个颜色；
     /// `None`（默认）= 照旧画背景图。由渲染页「界面」里的「纯色背景」填，留空即关。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1408,6 +1413,8 @@ impl Default for Config {
             message_particle_opacity: a.message.particle_opacity,
             render_bg: true,
             render_bg_dim: true,
+            transparent_bg: false,
+            ghost_effect: false,
             solid_bg: None,
             render_block_area: true,
             block_area_hover: true,

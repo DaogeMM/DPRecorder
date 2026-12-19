@@ -25,6 +25,7 @@ const router = createRouter({
     { path: '/noise', name: 'noise-player', component: () => import('../VideoNoiseView.vue') },
     { path: '/malody', name: 'malody-import', component: () => import('../MalodyImportView.vue') },
     { path: '/berry', name: 'berry-import', component: () => import('../BerryImportView.vue') },
+    { path: '/riztime', name: 'riztime-merge', component: () => import('../RiztimeMergeView.vue') },
     { path: '/pjsk', name: 'pjsk-import', component: () => import('../PjskImportView.vue') },
     { path: '/settings', name: 'settings', component: () => import('../SettingsView.vue') },
   ],

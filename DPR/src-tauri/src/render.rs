@@ -17,7 +17,7 @@ pub(crate) use special::*;
 
 
 use crate::{
-    common::{get_output_dir, parse_args, read_config, test_output_dir},
+    common::{get_output_dir, parse_args, read_config, test_output_dir, CliArgs},
     diagnose,
     ipc::IPCEvent,
     task::generate_filename,
@@ -285,6 +285,7 @@ pub async fn build_player(config: &RenderConfig) -> Result<BasicPlayer> {
 pub async fn generate_resource(
     is_cli: bool,
     generate_output: bool,
+    cli_arg: Option<&CliArgs>,
 ) -> Result<(
     Box<dyn FileSystem + Send + Sync>,
     PathBuf,
@@ -293,8 +294,18 @@ pub async fn generate_resource(
     PathBuf,
 )> {
     if is_cli {
-        let (args_input, args_output, args_config, args_info) =
-            parse_args(std::env::args().collect());
+        let owned_cli;
+        let cli = match cli_arg {
+            Some(cli) => cli,
+            None => {
+                let (parsed, error) = parse_args(std::env::args().collect());
+                if let Some(error) = error {
+                    bail!("{error}");
+                }
+                owned_cli = parsed;
+                &owned_cli
+            }
+        };
 
         // 配置文件也按 exe 位置找；错误里带上路径，否则「没有 config.toml」看不出找的是哪
         let read_config_toml = || -> Result<RenderConfig> {
@@ -309,32 +320,51 @@ pub async fn generate_resource(
                 .with_context(|| format!("配置文件不是合法 TOML：{}", path.display()))
         };
 
-        let mut config: RenderConfig = if let Some(config) = &args_config {
-            match serde_json::from_str(config) {
-                Ok(config_json) => {
+        let config_value_from_arg = |arg: &str| -> Result<serde_json::Value> {
+            match serde_json::from_str::<serde_json::Value>(arg) {
+                Ok(value) => {
                     crate::console!("[配置] 使用传入的 JSON 配置");
-                    config_json
+                    Ok(value)
                 }
                 Err(error) => {
                     crate::console!(warn, "[配置] 传入的 JSON 配置解析失败：{error}");
-                    crate::console!(warn, "[配置] 改用 {} 里的配置", config);
-                    let text = std::fs::read_to_string(config)
-                        .with_context(|| format!("读取配置失败：{config}"))?;
-                    toml::from_str(&text)
-                        .with_context(|| format!("配置文件不是合法 TOML：{config}"))?
+                    crate::console!(warn, "[配置] 改用 {} 里的配置", arg);
+                    let text = std::fs::read_to_string(arg)
+                        .with_context(|| format!("读取配置失败：{arg}"))?;
+                    let value: toml::Value = toml::from_str(&text)
+                        .with_context(|| format!("配置文件不是合法 TOML：{arg}"))?;
+                    serde_json::to_value(value).context("配置无法转换成 JSON")
                 }
             }
+        };
+        let mut config: RenderConfig = if let Some(preset_name) = &cli.preset {
+            let presets = crate::common::load_presets()?;
+            let preset = presets
+                .get(preset_name)
+                .ok_or_else(|| anyhow::anyhow!("找不到预设：{preset_name}"))?;
+            crate::console!("[配置] 使用预设 {preset_name}");
+            let mut value = serde_json::to_value(preset)?;
+            if let Some(config_arg) = &cli.config {
+                merge_json(&mut value, config_value_from_arg(config_arg)?);
+                crate::console!("[配置] 预设上叠加 --config");
+            }
+            serde_json::from_value(value)?
+        } else if let Some(config_arg) = &cli.config {
+            serde_json::from_value(config_value_from_arg(config_arg)?)?
         } else {
             read_config_toml()?
         };
 
-        let path = args_input.unwrap();
+        let path = cli
+            .input
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("缺少 --input <谱面文件>"))?;
         apply_chart_animations(&mut config, Path::new(&path));
 
         let mut fs = fs::fs_from_file(path.as_ref())
             .with_context(|| tl!("load-chart-failed", "path" => path.clone()))?;
 
-        let mut info: ChartInfo = if let Some(info) = args_info {
+        let mut info: ChartInfo = if let Some(info) = &cli.info {
             serde_json::from_str(&info)?
         } else {
             fs::load_info(fs.deref_mut()).await?
@@ -345,7 +375,27 @@ pub async fn generate_resource(
         let output_path = if generate_output {
             let file_name = generate_filename(&info, &config, Some(Path::new(&path)));
 
-            let output_path = if let Some(output_string) = args_output {
+            let output_path = if let Some(frames) = &cli.frames {
+                PathBuf::from(frames)
+            } else if cli.time.is_some() {
+                let stem = Path::new(&file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("output")
+                    .to_string();
+                let png_name = format!("{stem}.png");
+                if let Some(output_string) = &cli.output {
+                    let output_dir = PathBuf::from(output_string);
+                    if output_dir.extension().is_some() {
+                        output_dir
+                    } else {
+                        test_output_dir(output_dir.clone())?;
+                        output_dir.join(png_name)
+                    }
+                } else {
+                    get_output_dir()?.join(png_name)
+                }
+            } else if let Some(output_string) = &cli.output {
                 let output_dir = PathBuf::from(output_string);
                 if output_dir.extension().is_some() {
                     output_dir
@@ -388,6 +438,97 @@ pub async fn generate_resource(
 
         Ok((fs, output_path, config, info, path))
     }
+}
+
+/// 把 `overlay` 合并进 `base`：对象递归合并，其它类型整体覆盖。
+fn merge_json(base: &mut serde_json::Value, overlay: serde_json::Value) {
+    match (base, overlay) {
+        (serde_json::Value::Object(base_map), serde_json::Value::Object(overlay_map)) => {
+            for (key, value) in overlay_map {
+                if let Some(slot) = base_map.get_mut(&key) {
+                    if slot.is_object() && value.is_object() {
+                        merge_json(slot, value);
+                    } else {
+                        *slot = value;
+                    }
+                } else {
+                    base_map.insert(key, value);
+                }
+            }
+        }
+        (base_slot, overlay_value) => *base_slot = overlay_value,
+    }
+}
+
+/// 把一行 JSON 写到 stdout（`--json`）；日志走 stderr，不会混进来。
+fn emit_json(value: serde_json::Value) {
+    println!("{value}");
+}
+
+/// 帧序列目录里是否已经有上一轮导出的帧（`--skip-existing` 用）。
+fn frame_sequence_exists(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with("frame_") && name.ends_with(".png")
+    })
+}
+
+/// 帧循环跑完后处理打击音轨：去掉溺水 / 被烧死按键对应的音效，写成最终 wav。
+///
+/// 视频路径把它交给最后的 remux，逐帧导出直接混进帧目录里的 `audio.wav`，两边同一份口径。
+fn write_final_sfx_wav(
+    ffmpeg: &str,
+    sample_rate: u32,
+    output_sfx: &mut Array1<f32>,
+    output_sfx_len: usize,
+    sfx_placed: &mut Vec<(f64, &Array1<f32>, f64, u8, f64, f64)>,
+    drowned_notes: &[(f64, u8, f64)],
+    stereo_hit: bool,
+) -> Result<Option<TempPath>> {
+    if sfx_placed.is_empty() {
+        return Ok(None);
+    }
+    let sample_rate_f64 = sample_rate as f64;
+    let mut removed = 0usize;
+    for (pos, sfx, note_time, kind_tag, note_height, position_x) in sfx_placed.drain(..) {
+        let hit = drowned_notes.iter().any(|(t, k, h)| {
+            *k == kind_tag && (t - note_time).abs() < 1e-6 && (h - note_height).abs() < 1e-6
+        });
+        if !hit {
+            continue;
+        }
+        let position = (pos * sample_rate_f64).ceil() as usize * 2;
+        let end = position + sfx.len();
+        if end > output_sfx_len {
+            continue;
+        }
+        let mut slice = output_sfx.slice_mut(s![position..end]);
+        // 必须和 `place_sfx` 用同一组增益：否则「立体按键」开着时减不掉溺水按键那一段。
+        let (left, right) = stereo_hit_gains(stereo_hit, position_x);
+        if left == 1. && right == 1. {
+            slice -= sfx;
+        } else {
+            for (i, sample) in sfx.iter().enumerate() {
+                slice[i] -= sample * if i % 2 == 0 { left } else { right };
+            }
+        }
+        removed += 1;
+    }
+    if removed > 0 {
+        crate::console!("[进水] 已从打击音轨里去掉 {removed} 个溺水按键的音效");
+    }
+    let wav = TempPath::new("sfx");
+    write_audio_wav(
+        ffmpeg,
+        wav.path(),
+        sample_rate,
+        output_sfx.as_slice().unwrap(),
+    )?;
+    Ok(Some(wav))
 }
 
 
@@ -433,13 +574,100 @@ fn warn_old_ffmpeg(ffmpeg: &str) {
 }
 
 pub async fn main(cmd: bool) -> Result<()> {
+    render_main(cmd, &CliArgs::default()).await.map(|_| ())
+}
+
+/// 命令行直接渲染（`--render`）的入口：解析参数、校验，按模式渲染并返回退出码。
+/// `Ok(0)` 成功，`Ok(2)` 参数错误，`Ok(3)` 因 `--skip-existing` 跳过，`Err` 是渲染失败。
+pub async fn cli_main() -> Result<i32> {
+    let (cli, error) = parse_args(std::env::args().collect());
+    let json = cli.json;
+    if let Some(error) = error {
+        crate::console!("[命令行] {error}");
+        if json {
+            emit_json(serde_json::json!({ "ok": false, "error": error }));
+        }
+        return Ok(2);
+    }
+    if let Err(error) = cli.validate() {
+        crate::console!("[命令行] {error}");
+        if json {
+            emit_json(serde_json::json!({ "ok": false, "error": error }));
+        }
+        return Ok(2);
+    }
+    match render_main(true, &cli).await {
+        Ok(code) => Ok(code),
+        Err(err) => {
+            if json {
+                emit_json(serde_json::json!({ "ok": false, "error": format!("{err:#}") }));
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     // 渲染全程静音：引擎里的实时播放（AUTOPLAY 按键音、进水受击 / 死亡音效、BGM、结尾曲）
     // 只是在跑帧时被听见，成片的音轨全部由这个进程离线合成 / 混流 ⇒ 直接关掉实时播放。
     dps::ext::set_audio_silent(true);
     // 长谱面渲染期间别让系统睡过去：渲染一停，ffmpeg 子进程与帧读回都会一起卡住
     let _awake = SleepGuard::new();
     let loading_time = Instant::now();
-    let (mut fs, output_path, mut config, info, chart_path) = generate_resource(cmd, true).await?;
+    let (mut fs, output_path, mut config, info, chart_path) =
+        generate_resource(cmd, true, if cmd { Some(cli) } else { None }).await?;
+    // 逐帧导出：命令行 `--frames <目录>` 直接给目录；GUI 的「逐帧导出」由父进程通过
+    // 环境变量开启，输出目录走 stdin 的第二行（`output_path` 就是那个目录）。
+    let export_frames = std::env::var_os("DPR_EXPORT_FRAMES").is_some();
+    let frames_dir = if export_frames {
+        Some(output_path.clone())
+    } else {
+        cli.frames.as_ref().map(PathBuf::from)
+    };
+    if cli.skip_existing {
+        let exists = if frames_dir.is_some() {
+            output_path.is_dir() && frame_sequence_exists(&output_path)
+        } else {
+            output_path.is_file()
+        };
+        if exists {
+            crate::console!("[输出] 已存在，跳过：{}", output_path.display());
+            if cli.json {
+                emit_json(serde_json::json!({
+                    "ok": true,
+                    "skipped": true,
+                    "mode": cli.mode(),
+                    "chart": chart_path.display().to_string(),
+                    "output": output_path.display().to_string(),
+                }));
+            }
+            return Ok(3);
+        }
+    }
+    if let Some(time) = cli.time {
+        let used = snapshot(
+            RenderParams {
+                path: chart_path.clone(),
+                info,
+                config,
+            },
+            time,
+            output_path.clone(),
+            cli.alpha,
+        )
+        .await?;
+        if cli.json {
+            emit_json(serde_json::json!({
+                "ok": true,
+                "mode": "frame",
+                "chart": chart_path.display().to_string(),
+                "output": output_path.display().to_string(),
+                "time": used,
+                "alpha": cli.alpha,
+            }));
+        }
+        return Ok(0);
+    }
     // 高性能模式的第一件事：在碰 GL / 建窗口**之前**把高能显卡偏好在进程上设好
     // （后面 `get_internal_gl()` 才会创建 GL 上下文）。见 `prefer_high_performance_gpu`。
     if config.high_performance {
@@ -448,7 +676,7 @@ pub async fn main(cmd: bool) -> Result<()> {
 
     set_pc_assets_folder(ASSET_PATH.get().unwrap().to_str().unwrap());
     use crate::ipc::client::*;
-    let ipc = !cmd;
+    let ipc = !cmd && std::env::var_os("DPR_NO_IPC").is_none();
     let font = FontArc::try_from_vec(load_file("font.ttf").await?)?;
     let mut painter = TextPainter::new(font);
     let volume_music = std::mem::take(&mut config.volume_music);
@@ -460,9 +688,12 @@ pub async fn main(cmd: bool) -> Result<()> {
     let sfx_channel_gain = channel_gain_filter(config.sfx_left_gain, config.sfx_right_gain);
     let mut prpr_config = config.to_config();
     prpr_config.mods = Mods::AUTOPLAY;
+    // `--alpha` 是命令行开关，界面上由 `transparentBg` 配置项控制，两者任一打开都生效
+    prpr_config.transparent_bg |= cli.alpha;
     // 资源包：跟着 config 里选的那份走；没选、或选中的包已被删掉，就用默认皮肤
-    // （`appendant.official` 在的话优先，否则用程序自带的那份 `assets/respack`）。
-    prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    // （`appendant.outline` 优先、其次 `appendant.official`，都没有就用程序自带的那份 `assets/respack`）。
+    prpr_config.res_pack_path =
+        crate::common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
     // 「Milthm 界面」固定用 Milthm 皮肤（界面上没有「资源包」这一项可选），与引擎侧同一条口径；
     // 包里缺素材时 `Resource::new` 那边会自己退回默认皮肤。
     if prpr_config.render_ui_milthm {
@@ -478,7 +709,7 @@ pub async fn main(cmd: bool) -> Result<()> {
     require_output_space(&output_path, SPACE_BEFORE_RENDER)?;
 
     let pause_requested = Arc::new(AtomicBool::new(false));
-    if !cmd {
+    if !cmd && ipc {
         let pause_requested = Arc::clone(&pause_requested);
         let render_thread = std::thread::current();
         std::thread::spawn(move || {
@@ -639,19 +870,23 @@ pub async fn main(cmd: bool) -> Result<()> {
         ENCODER_LIST_AVC
     };
 
-    let ffmpeg_encoder =
-        if let Some(ffmpeg_encoder) = get_encoder(&ffmpeg, &config, encoder_list, true) {
-            ffmpeg_encoder
-        } else {
-            bail!(tl!("no-hwacc"))
-        };
+    let ffmpeg_encoder = if frames_dir.is_some() {
+        // 逐帧导出只写 PNG，不需要视频编码器；留空即可，后面在真正开跑前就返回了。
+        String::new()
+    } else if let Some(ffmpeg_encoder) = get_encoder(&ffmpeg, &config, encoder_list, true) {
+        ffmpeg_encoder
+    } else {
+        bail!(tl!("no-hwacc"))
+    };
 
-    crate::console!("[编码器] 选用 {}", ffmpeg_encoder);
+    if frames_dir.is_none() {
+        crate::console!("[编码器] 选用 {}", ffmpeg_encoder);
 
-    // 高性能模式：把上下翻转挪进 GPU 的帧读回（见 `mark_readback_flip` 上的注释）。
-    // 只有硬件编码器才这么做 —— 软件编码器的滤镜链在 CPU 上，改读回方向不改 `-vf` 会颠倒。
-    if config.high_performance && is_hardware_encoder_name(&ffmpeg_encoder) {
-        mark_readback_flip(true);
+        // 高性能模式：把上下翻转挪进 GPU 的帧读回（见 `mark_readback_flip` 上的注释）。
+        // 只有硬件编码器才这么做 —— 软件编码器的滤镜链在 CPU 上，改读回方向不改 `-vf` 会颠倒。
+        if config.high_performance && is_hardware_encoder_name(&ffmpeg_encoder) {
+            mark_readback_flip(true);
+        }
     }
 
     // 各阶段耗时先攒着，收尾时合成一行打出来 —— 逐行打会把控制台刷满，中间还夹着别的日志。
@@ -1302,7 +1537,8 @@ pub async fn main(cmd: bool) -> Result<()> {
     // 高性能模式的第三件事：连 RGB→YUV 也交给显卡。`-pix_fmt rgba` 让 NVENC 直接吃渲染出来的
     // RGBA 帧（驱动在显卡上转 YUV），这样 ffmpeg 那一侧完全没有 swscale。只有探测通过才用。
     // GPU 已经把帧打包成 yuv420p 时（`gpu_yuv`）不需要它，那条路连显存里那一趟转换都省了。
-    let gpu_color_convert = !gpu_yuv
+    let gpu_color_convert = frames_dir.is_none()
+        && !gpu_yuv
         && READBACK_FLIP.load(AtomicOrdering::Relaxed)
         && nvenc_native_rgba(&ffmpeg_encoder)
         && encoder_accepts_rgba_input(&ffmpeg, &ffmpeg_encoder);
@@ -1310,6 +1546,248 @@ pub async fn main(cmd: bool) -> Result<()> {
         crate::console!("[高性能模式] RGBA→YUV 交给 NVENC 在显卡上做，省掉 ffmpeg 的 swscale");
     }
     let pixel_format = if gpu_color_convert { "rgba" } else { "yuv420p" };
+
+    // 逐帧导出：PNG 帧和混好的音频写进同一个目录（`frame_000000.png` + `audio.wav`）。
+    if let Some(frames_dir) = &frames_dir {
+        std::fs::create_dir_all(frames_dir)
+            .with_context(|| format!("创建帧输出目录失败：{}", frames_dir.display()))?;
+        // 清掉上一轮留下的帧，避免旧帧混进新序列。
+        if let Ok(entries) = std::fs::read_dir(frames_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with("frame_") && name.ends_with(".png") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+        let (vw, vh) = config.resolution;
+        let frames_alpha = cli.alpha || config.transparent_bg;
+        let pattern = frames_dir.join("frame_%06d.png");
+        let vf = if frames_alpha {
+            "vflip,format=rgba"
+        } else {
+            "vflip,format=rgb24"
+        };
+        let fps_str = fps.to_string();
+        let size = format!("{vw}x{vh}");
+        let mut child = cmd_hidden(&ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-video_size",
+            ])
+            .arg(&size)
+            .arg("-framerate")
+            .arg(&fps_str)
+            .args(["-i", "pipe:0", "-vf", vf])
+            .args(["-start_number", "0", "-loglevel", "error"])
+            .arg(&pattern)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| tl!("run-ffmpeg-failed"))?;
+        let mut input = child.stdin.take().unwrap();
+        let mut pixels = vec![0u8; (vw * vh * 4) as usize];
+        let fps_f = fps as f64;
+        let started = Instant::now();
+        // 进水 / 岩浆音效由帧循环内实时记到事件日志，先清掉之前攒下的。
+        let _ = dps::core::water::take_sfx_events();
+        let _ = dps::core::lava::take_sfx_events();
+        let _ = dps::core::lava::take_dead_notes();
+        if ipc {
+            send(IPCEvent::RenderFrame(video_frames));
+        }
+        for frame in 0..video_frames {
+            if !cmd && pause_requested.load(AtomicOrdering::SeqCst) {
+                crate::console!("[渲染] 已暂停");
+                if ipc {
+                    send(IPCEvent::Paused);
+                }
+                while pause_requested.load(AtomicOrdering::SeqCst) {
+                    std::thread::park();
+                }
+                crate::console!("[渲染] 继续渲染");
+                if ipc {
+                    send(IPCEvent::Resumed);
+                }
+            }
+            *my_time.borrow_mut() = (frame as f64) / fps_f;
+            gl.quad_gl.render_pass(Some(mst.output().render_pass));
+            main.update()?;
+            main.render(&mut painter)?;
+            if *my_time.borrow() <= LoadingScene::TOTAL_TIME && config.render_loading {
+                draw_rectangle(0., 0., 0., 0., Color::default());
+            }
+            gl.flush();
+            if MSAA.load(AtomicOrdering::SeqCst) {
+                mst.blit();
+            }
+            let gl_err = unsafe {
+                while glGetError() != GL_NO_ERROR {}
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                glReadPixels(
+                    0,
+                    0,
+                    vw as _,
+                    vh as _,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    pixels.as_mut_ptr() as _,
+                );
+                glGetError()
+            };
+            if gl_err != GL_NO_ERROR {
+                bail!("读取帧像素失败（第 {frame} 帧，GL 错误 0x{gl_err:x}）");
+            }
+            input.write_all(&pixels)?;
+            if ipc {
+                send(IPCEvent::Frame);
+            }
+        }
+        drop(input);
+        let status = child.wait()?;
+        if !status.success() {
+            bail!(
+                "ffmpeg 写帧序列失败（退出码 {}），帧目录不完整：{}",
+                diagnose::format_exit_code(status.code().unwrap_or_default()),
+                frames_dir.display()
+            );
+        }
+        // 帧循环里记下的进水 / 岩浆音效与溺水按键，与视频路径同一套口径。
+        let water_sfx_events = dps::core::water::take_sfx_events();
+        let lava_sfx_events = dps::core::lava::take_sfx_events();
+        let mut dead_notes = dps::core::water::take_drowned_notes();
+        dead_notes.extend(dps::core::lava::take_dead_notes());
+        let sfx_wav = if volume_sfx != 0.0 && !sfx_placed.is_empty() {
+            write_final_sfx_wav(
+                &ffmpeg,
+                sample_rate,
+                &mut output_sfx,
+                output_sfx_len,
+                &mut sfx_placed,
+                &dead_notes,
+                stereo_hit,
+            )?
+        } else {
+            None
+        };
+        let (water_wav, played) = write_water_sfx_wav(
+            &ffmpeg,
+            &water_sfx_events,
+            &lava_sfx_events,
+            sample_rate,
+            video_length,
+            before_time,
+            speed_time_ratio,
+            config.play_start_time,
+        )?;
+        // 逐帧导出的音轨按「主混音 + 进水音」一次混成：打击音直接用真正的 wav
+        // （视频路径那条是静音占位，真正的打击音在 remux 里才补进来）。
+        let mut audio_chain = format!(
+            "{}{}[1:a]volume={}{}[a0];",
+            ffmpeg_audio_filter_music,
+            ffmpeg_audio_filter_ending,
+            volume_sfx,
+            sfx_channel_gain
+        );
+        let mut audio_inputs = mix_count + 1;
+        let mut water_label = "";
+        if played > 0 {
+            let water_filter = if config.force_limit {
+                format!(
+                    "alimiter=limit={}:level=false:attack=0.1:release=1",
+                    config.limit_threshold.clamp(0.0625, 1.0)
+                )
+            } else {
+                "anull".to_owned()
+            };
+            audio_chain += &format!("[4:a]{water_filter}[w];");
+            audio_inputs += 1;
+            water_label = "[w]";
+        }
+        let single_mix = if config.hires {
+            format!(
+                "[a0]{mix_rest}{water_label}amix=inputs={audio_inputs}:duration=first:normalize=0[a]"
+            )
+        } else {
+            format!(
+                "[a0]{mix_rest}{water_label}amix=inputs={audio_inputs}:duration=first:normalize=0[aa];[aa]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]"
+            )
+        };
+        audio_chain += &single_mix;
+        let map = "-map [a]";
+        let audio_output = frames_dir.join("audio.wav");
+        let mut audio_cmd = cmd_hidden(&ffmpeg);
+        audio_cmd
+            .args(["-y", "-f", "lavfi", "-i"])
+            .arg(format!("anullsrc=r={sample_rate}:cl=stereo"))
+            .arg("-i")
+            .arg(
+                sfx_wav
+                    .as_ref()
+                    .map(|wav| wav.path())
+                    .unwrap_or(output_sfx_temp.path()),
+            )
+            .arg("-i")
+            .arg(output_music_temp.path());
+        // 结尾曲位置固定占第 3 路输入（没有结尾曲时给一条静音占位），这样进水音永远是
+        // 第 4 路，滤镜里的 `[4:a]` 不会因为结尾曲缺失而错位。
+        audio_cmd.arg("-i").arg(if has_ending_music {
+            output_ending_temp.path()
+        } else {
+            output_sfx_temp.path()
+        });
+        if played > 0 {
+            audio_cmd.arg("-i").arg(water_wav.path());
+        }
+        let audio_status = audio_cmd
+            .arg("-filter_complex")
+            .arg(&audio_chain)
+            .args(map.split_whitespace())
+            .args(["-c:a", "pcm_f32le", "-f", "wav", "-loglevel", "warning"])
+            .arg(&audio_output)
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| tl!("run-ffmpeg-failed"))?
+            .wait()?;
+        if !audio_status.success() {
+            bail!(
+                "ffmpeg 写音频失败（退出码 {}）：{}",
+                diagnose::format_exit_code(audio_status.code().unwrap_or_default()),
+                audio_output.display()
+            );
+        }
+        crate::console!(
+            "[帧序列] 已导出 {} 帧到 {}（耗时 {:.1}s）",
+            video_frames,
+            frames_dir.display(),
+            started.elapsed().as_secs_f64()
+        );
+        if cli.json {
+            emit_json(serde_json::json!({
+                "ok": true,
+                "mode": "frames",
+                "chart": chart_path.display().to_string(),
+                "output": frames_dir.display().to_string(),
+                "frames": video_frames,
+                "fps": fps,
+                "duration": video_length,
+                "alpha": frames_alpha,
+            }));
+        }
+        if ipc {
+            send(IPCEvent::Done(started.elapsed().as_secs_f64()));
+        }
+        return Ok(0);
+    }
 
     let mut args2 = format!(
         "-c:a {} -c:v {} -movflags +faststart -pix_fmt {} {} {} -filter_complex {} -map 0:v:0{}{} -f {}",
@@ -1602,42 +2080,15 @@ pub async fn main(cmd: bool) -> Result<()> {
     // 真正的打击音一律由这里写出的 `sfx_wav` 在最后的 remux 里混进去。
     // 因此只要铺过音（`sfx_placed` 非空）就必须写出这条 wav，否则普通渲染会丢掉全部打击音。
     if volume_sfx != 0.0 && !sfx_placed.is_empty() {
-        let mut removed = 0usize;
-        for (pos, sfx, note_time, kind_tag, note_height, position_x) in sfx_placed.drain(..) {
-            let hit = drowned_notes.iter().any(|(t, k, h)| {
-                *k == kind_tag && (t - note_time).abs() < 1e-6 && (h - note_height).abs() < 1e-6
-            });
-            if !hit {
-                continue;
-            }
-            let position = (pos * sample_rate_f64).ceil() as usize * 2;
-            let end = position + sfx.len();
-            if end > output_sfx_len {
-                continue;
-            }
-            let mut slice = output_sfx.slice_mut(s![position..end]);
-            // 必须和 `place_sfx` 用同一组增益：否则「立体按键」开着时减不掉溺水按键那一段。
-            let (left, right) = stereo_hit_gains(stereo_hit, position_x);
-            if left == 1. && right == 1. {
-                slice -= sfx;
-            } else {
-                for (i, sample) in sfx.iter().enumerate() {
-                    slice[i] -= sample * if i % 2 == 0 { left } else { right };
-                }
-            }
-            removed += 1;
-        }
-        if removed > 0 {
-            crate::console!("[进水] 已从打击音轨里去掉 {removed} 个溺水按键的音效");
-        }
-        let wav = TempPath::new("sfx");
-        write_audio_wav(
+        sfx_wav = write_final_sfx_wav(
             &ffmpeg,
-            wav.path(),
             sample_rate,
-            output_sfx.as_slice().unwrap(),
+            &mut output_sfx,
+            output_sfx_len,
+            &mut sfx_placed,
+            &drowned_notes,
+            stereo_hit,
         )?;
-        sfx_wav = Some(wav);
     }
     if cmd {
         crate::console!("[渲染] 完成 {}/{} 帧", video_frames, video_frames);
@@ -1724,7 +2175,18 @@ pub async fn main(cmd: bool) -> Result<()> {
     if ipc {
         send(IPCEvent::Done(render_start_time.elapsed().as_secs_f64()));
     }
-    Ok(())
+    if cli.json {
+        emit_json(serde_json::json!({
+            "ok": true,
+            "mode": "video",
+            "chart": chart_path.display().to_string(),
+            "output": output_path.display().to_string(),
+            "frames": video_frames,
+            "fps": fps,
+            "duration": video_length,
+        }));
+    }
+    Ok(0)
 }
 
 
@@ -1743,7 +2205,7 @@ pub async fn snapshot_main() -> Result<()> {
     line.clear();
     stdin.read_line(&mut line)?;
     let output: PathBuf = serde_json::from_str(line.trim())?;
-    let used = snapshot(params, time, output).await?;
+    let used = snapshot(params, time, output, false).await?;
     // 只把「实际截的是哪个时间点」这一行写到 stdout：父进程（`export_frame`）要读它
     // 来判断时间点是不是被夹到了谱面范围内。控制台日志走 stderr，不会混进来。
     println!("{used}");
@@ -1751,7 +2213,7 @@ pub async fn snapshot_main() -> Result<()> {
 }
 
 /// 返回实际用到的时间点（秒，视频时间轴）：超出谱面范围时已经夹到区间内。
-async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<f64> {
+async fn snapshot(params: RenderParams, time: f64, output: PathBuf, alpha: bool) -> Result<f64> {
     if !time.is_finite() || time < 0. {
         bail!("截图时间点无效");
     }
@@ -1769,7 +2231,9 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<f6
     let mut painter = TextPainter::new(font);
     let mut prpr_config = config.to_config();
     prpr_config.mods = Mods::AUTOPLAY;
-    prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    prpr_config.transparent_bg |= alpha;
+    prpr_config.res_pack_path =
+        crate::common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
     // 「Milthm UI」固定用 Milthm 皮肤，与渲染、引擎侧同一条口径。
     if prpr_config.render_ui_milthm {
         if let Some(path) = dps::core::appendant::pack(dps::core::appendant::MILTHM) {
@@ -1908,22 +2372,18 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf) -> Result<f6
     // 交给 ffmpeg 编码 PNG，省掉一个图像编码依赖；`vflip` 是因为 `glReadPixels`
     // 读出来的行序是自下而上，而 PNG 要求自上而下；`format=rgb24` 丢掉 alpha ——
     // FBO 的 alpha 不可靠，带 alpha 的 PNG 会被看图软件当成透明底、看起来一片白。
+    // 显式要透明底（`--alpha`）时反而要保留 alpha，同时引擎按透明背景渲染。
+    let png_format = if alpha { "rgba" } else { "rgb24" };
+    let vf = format!("vflip,format={png_format}");
     let mut child = cmd_hidden(&ffmpeg)
         .args(["-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size"])
         .arg(format!("{vw}x{vh}"))
-        .args([
-            "-i",
-            "pipe:0",
-            "-frames:v",
-            "1",
-            "-vf",
-            "vflip,format=rgb24",
-            "-loglevel",
-            "error",
-        ])
+        .args(["-i", "pipe:0", "-frames:v", "1", "-vf"])
+        .arg(&vf)
+        .args(["-loglevel", "error"])
         .arg(&output)
         .stdin(Stdio::piped())
-        .stdout(Stdio::inherit())
+        .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .spawn()
         .with_context(|| tl!("run-ffmpeg-failed"))?;

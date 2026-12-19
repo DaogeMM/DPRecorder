@@ -80,8 +80,11 @@ export type TaskStatus =
       output: string;
     };
 
+export type TaskKind = 'render' | 'frames';
+
 export interface Task {
   id: number;
+  kind: TaskKind;
   name: string;
   output: string;
   path: string;
@@ -180,6 +183,8 @@ export interface RenderConfig {
   challengeColor: string;
   challengeRank: number;
   noteScale: number;
+  /** 默认皮肤使用描边版按键，关闭后改用原版 */
+  noteOutline: boolean;
   /** 按键不透明度：乘在按键的 alpha 上，长按条、贴图、文字一起变。1 = 原样，0 = 完全看不见 */
   noteAlpha: number;
   /** TAP 不透明度：只压暗 TAP 的贴图，其余键型、判定范围与判定规则都不受影响。1 = 原样，0 = 完全看不见 */
@@ -597,6 +602,8 @@ export interface RenderConfig {
   forceAspectRatio: boolean;
   /** 折叠式入场：按键的入场动画改成折叠式 */
   foldAnimation: boolean;
+  /** 透明背景：不画背景图与底色，帧序列 / 单帧 PNG 保留透明通道 */
+  transparentBg: boolean;
   /** 画面宽高比（= 宽 ÷ 高，默认 16:9 ≈ 1.7777778） */
   aspectRatio: number;
   /** 音符统一缩放 */
@@ -765,6 +772,8 @@ export interface RenderConfig {
   /** 判定范围与噪域重合的部分是否让给噪域（官方行为 = 开） */
   judgeRangeNoiseOcclusion: boolean;
   preserveFramebuffer: boolean;
+  /** 「鬼影效果」：每帧不清外层目标，旧帧画面一直累积；不画背景 */
+  ghostEffect: boolean;
   renderExtra: boolean;
   /** 「纯配置谱面」：解析完谱面后把判定线拍平，只留下按键在屏幕上的横向位置（谱面文件不受影响） */
   pureConfigChart: boolean;
@@ -953,7 +962,7 @@ export interface AppConfig {
   /** 是否把预览帧率（每秒一行 AVG / NOW / MIN）打到控制台。默认关闭。 */
   printPreviewStats: boolean;
   showDetailedLog: boolean;
-  /** 是否在渲染页显示「游玩」按钮（默认关闭）。 */
+  /** 是否在渲染页显示「游玩」与「逐帧导出」按钮（默认关闭）。 */
   enablePlayButton: boolean;
   /** 预览 / 试玩 / 调整偏移的窗口是否全屏（默认关闭）。 */
   previewFullscreen: boolean;

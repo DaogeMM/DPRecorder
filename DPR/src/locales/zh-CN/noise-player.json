@@ -35,7 +35,7 @@
   "vn-dir": "输出目录",
   "vn-pick-dir": "选择目录",
 
-  "vn-list": "输出",
+  "vn-list": "输出文件",
   "vn-col-name": "文件名",
   "vn-col-path": "文件路径",
   "vn-col-preview": "预览",
@@ -43,7 +43,7 @@
   "vn-open-render": "在渲染页打开",
 
   "vn-open-folder": "打开输出文件夹",
-  "vn-generate": "生成谱面",
+  "vn-generate": "输出谱面",
   "vn-done": "谱面已生成",
   "vn-speed": "{fps} FPS",
   "vn-stage-probe": "读取视频…",

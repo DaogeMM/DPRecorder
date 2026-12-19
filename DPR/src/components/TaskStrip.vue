@@ -109,6 +109,7 @@ watch(activeTask, () => void nextTick(clamp));
       <div class="task-strip__main">
         <div class="task-strip__row">
           <span class="task-strip__name">{{ activeTask.name }}</span>
+          <span v-if="activeTask.kind === 'frames'" class="task-strip__kind">{{ t('kind.frames') }}</span>
           <span v-if="activeDiffBadge" class="task-strip__diff">
             <span class="task-strip__diff-tier">{{ activeDiffTier || activeDiffBadge }}</span>
             <span v-if="activeDiffTier && activeDiffLvl" class="task-strip__diff-lvl">Lv.{{ activeDiffLvl }}</span>
@@ -220,6 +221,17 @@ watch(activeTask, () => void nextTick(clamp));
 
 .task-strip__diff-tier {
   text-transform: uppercase;
+}
+
+.task-strip__kind {
+  flex: none;
+  padding: 1px 6px;
+  border: 0.5px solid var(--phi-border-l3);
+  border-radius: 0;
+  color: var(--phi-label-secondary);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .task-strip__diff-lvl {

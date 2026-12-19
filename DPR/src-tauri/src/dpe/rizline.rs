@@ -180,7 +180,7 @@ impl Source {
         let name = file_name_of(path);
         let bytes = std::fs::read(path).with_context(|| format!("读不到 {}", path.display()))?;
         if !is_chart(&bytes) {
-            anyhow::bail!("这不是 Rizline 谱面：{}", path.display());
+            anyhow::bail!("无法识别为 Rizline 谱面：{}", path.display());
         }
         let mut files = vec![(name.clone(), bytes)];
         if let Some(parent) = path.parent() {
@@ -224,7 +224,7 @@ impl Source {
         let file = files
             .get(chart)
             .or_else(|| files.first())
-            .with_context(|| format!("没找到能读的 Rizline 谱面：{}", self.root))?;
+            .with_context(|| format!("无法识别为 Rizline 谱面：{} 里没有可读的谱面文件", self.root))?;
         let raw = self.parse_chart(file)?;
         let names: Vec<String> = self.files.keys().cloned().collect();
         let audio: Vec<String> = names.iter().filter(|it| is_audio(it)).cloned().collect();
@@ -255,7 +255,8 @@ impl Source {
 
     fn parse_chart(&self, file: &str) -> Result<RzlChart> {
         let bytes = self.file_bytes(file)?;
-        serde_json::from_slice(&bytes).with_context(|| format!("Rizline 谱面解析失败：{file}"))
+        serde_json::from_slice(&bytes)
+            .with_context(|| format!("无法识别为 Rizline 谱面：解析 {file} 失败"))
     }
 
     fn file_bytes(&self, file: &str) -> Result<Vec<u8>> {
@@ -589,8 +590,10 @@ fn collect_dir(root: &Path, dir: &Path, depth: u32, out: &mut Vec<(String, Vec<u
 }
 
 fn read_zip(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
-    let file = File::open(path).with_context(|| format!("打不开 {}", path.display()))?;
-    let mut archive = ZipArchive::new(file).with_context(|| format!("不是 zip：{}", path.display()))?;
+    let file =
+        File::open(path).with_context(|| format!("无法识别为 Rizline 谱面：{}", path.display()))?;
+    let mut archive =
+        ZipArchive::new(file).with_context(|| format!("无法识别为 Rizline 谱面包：{}", path.display()))?;
     let mut out = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;

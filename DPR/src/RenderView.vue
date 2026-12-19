@@ -8,7 +8,7 @@ const { t } = useI18n();
 import { invoke } from '@tauri-apps/api/core';
 import { event } from '@tauri-apps/api';
 
-import { toastError, RULES, toast, anyFilter, isString, openExternal } from './common';
+import { toastError, RULES, toast, anyFilter, isString, openExternal, useWindowListen } from './common';
 import { DEFAULT_APP_CONFIG, DEFAULT_RENDER_CONFIG } from './model';
 import {
   APPENDANT_DOWNLOAD_PASSWORD,
@@ -52,7 +52,6 @@ import CfgField from './components/CfgField.vue';
 import moment from 'moment';
 import * as dialog from "@tauri-apps/plugin-dialog"
 
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { StorageSerializers, useStorage } from '@vueuse/core';
 import { finishPageLoad } from './pageLoad';
 import { applyCouplings } from './config/couplings';
@@ -185,13 +184,17 @@ async function applyChartAspectRatio() {
 async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) {
   try {
     loadingParsingChart.value = true;
-    chartPath.value = file;
     if (info) {
+      chartPath.value = file;
       chartInfo.value = info;
       markLoadedDiffLvl();
       await new Promise(r => setTimeout(r, 0));
     } else {
-      chartInfo.value = (await invoke('parse_chart', { path: file })) as ChartInfo;
+      // 先解析再落到界面上：拖入图片之类的非谱面文件会在这里被后端拒绝，
+      // 不能让它把旧的谱面信息顶掉、只留下一条图片路径。
+      const parsed = (await invoke('parse_chart', { path: file })) as ChartInfo;
+      chartPath.value = file;
+      chartInfo.value = parsed;
       markLoadedDiffLvl();
     }
     // 从查询串带进来的 info 可能是旧结构、没有 `format`：补问一次后端，
@@ -221,6 +224,18 @@ async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) 
   } finally {
     loadingParsingChart.value = false;
   }
+}
+
+/** 点格式标签清掉已导入的谱面，回到空态 */
+function clearChart() {
+  chartInfo.value = undefined;
+  chartPath.value = '';
+  chartTip.value = '';
+  chartForcedConfig.value = null;
+  rizline.value = null;
+  rizlineChartIndex.value = 0;
+  rizlineToken++;
+  chartRowStorage.value = null;
 }
 
 /* ------------------------ Rizline 谱面（原生渲染，不转制） ------------------------
@@ -396,8 +411,6 @@ watch(
 
 onBeforeUnmount(() => {
   // 窗口级监听与快捷键都跟着本页走：留在窗口上会让别的页面也吃到拖入 / PageDown。
-  for (const unlisten of dropUnlisteners) unlisten();
-  dropUnlisteners.length = 0;
   document.removeEventListener('keydown', onPageDown);
 
   if (chartRowTimer === undefined) return;
@@ -407,19 +420,16 @@ onBeforeUnmount(() => {
 
 const fileHovering = ref(false);
 
-/** 拖入导入谱面的监听：页面销毁时**必须解绑**。
- *  它们是挂在窗口上的，不解绑的话切到别的页面再拖文件，这里仍会收到 drop 并去 loadChart ——
- *  在「工具」页拖一个视频进来就会报「读取谱面失败」（parse_chart 把视频当 zip 打开）。 */
-const dropUnlisteners: UnlistenFn[] = [];
-listen('tauri://drag-over', () => (fileHovering.value = true)).then((unlisten) => dropUnlisteners.push(unlisten));
-listen('tauri://drag-leave', () => (fileHovering.value = false)).then((unlisten) => dropUnlisteners.push(unlisten));
-listen('tauri://drag-drop', async (event) => {
-  const files = (event.payload as FileDropEvent).paths;
+useWindowListen('tauri://drag-over', () => (fileHovering.value = true));
+useWindowListen('tauri://drag-leave', () => (fileHovering.value = false));
+useWindowListen<FileDropEvent>('tauri://drag-drop', async (event) => {
+  if (router.currentRoute.value.name !== 'render') return;
+  const files = event.payload.paths;
 
   // 只支持拖动导入谱面: 拖入后直接解析, 并回到"渲染参数"页(谱面信息就在这一页最下面)
   fileHovering.value = false;
   await loadChart(files[0] as string);
-}).then((unlisten) => dropUnlisteners.push(unlisten));
+});
 
 async function onPageDown(event: KeyboardEvent) {
   if (document.hasFocus() && event.key === 'PageDown') {
@@ -467,7 +477,7 @@ async function checkAppendants(config: RenderConfig) {
   }
   const missing: AppendantItem[] = [];
   const addMissing = (item: AppendantItem | null | undefined) => {
-    // 可选包（`appendant.official`）缺了不算缺：后端会自动退回内置默认皮肤
+    // 可选包（`appendant.outline` / `appendant.official`）缺了不算缺：后端会自动退回内置默认皮肤
     if (item && !item.present && !isOptionalAppendant(item.file) && !missing.some((it) => it.file.toLowerCase() === item.file.toLowerCase()))
       missing.push(item);
   };
@@ -616,6 +626,7 @@ const loadingNext = ref(false);
 const loadingPreview = ref(false);
 const loadingPlay = ref(false);
 const loadingTweakoffset = ref(false);
+const loadingFrames = ref(false);
 
 async function previewChart() {
   loadingPreview.value = true;
@@ -668,6 +679,24 @@ async function previewPlay() {
     return false;
   } finally {
     loadingPlay.value = false;
+  }
+}
+
+/** 逐帧导出：排进任务队列，音频与每帧 PNG 写进输出目录下的同名文件夹。 */
+async function exportFrames() {
+  loadingFrames.value = true;
+  try {
+    let params = await buildParams();
+    if (!params) return false;
+    if (!(await confirmPerfIfNeeded(params))) return false;
+    await invoke<number>('export_frames', { params });
+    toast(t('export-frames-queued'), 'success');
+    return true;
+  } catch (e) {
+    toastError(e);
+    return false;
+  } finally {
+    loadingFrames.value = false;
   }
 }
 
@@ -817,9 +846,9 @@ event.listen('render-done', (msg) => {
 
 // DPDebugger 那边每改一个参数就把整份渲染配置发回来：直接套进这一页，
 // 之后无论预览、游玩还是渲染，用的都是调试窗口里调好的这份值。
-listen<RenderConfig>('debug-config', (payload) => {
+useWindowListen<RenderConfig>('debug-config', (payload) => {
   configView.value?.applyConfig(payload.payload);
-}).then((unlisten) => dropUnlisteners.push(unlisten));
+});
 
 async function moveNext() {
   // 只有一步: 校验谱面信息与渲染参数, 提交成功后弹个绿色提示(进度/结果在「任务」页看)
@@ -1045,7 +1074,7 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
            横幅 = 曲绘背景 + 曲名/难度/定数/谱师; 未导入谱面时横幅自己显示拖放提示 -->
       <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" :rizline-chart="rizlineChart" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
           <template #chart-head>
-            <ChartHero :info="chartInfo" :path="chartPath"></ChartHero>
+            <ChartHero :class="{ 'chart-hero--drop': fileHovering }" :info="chartInfo" :path="chartPath" format="Phigros | RPE | Rizline 谱面" @clear="clearChart"></ChartHero>
           </template>
           <template #chart-info>
             <!-- Rizline 谱面与普通谱面共用这一张谱面信息表单（曲名 / 曲师 / 难度… 都能改），
@@ -1157,8 +1186,9 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
       <!-- 带演出动画的谱面才有：打开 DPDebugger 调这套演出（只有开了「显示隐藏选项」才露面） -->
       <v-btn v-if="debugEnabled && debugFamily && chartInfo" :loading="loadingDebugger" variant="text" @click="openDebugger">{{ t('debug-open') }}</v-btn>
       <v-spacer />
-      <!-- 「游玩」默认关闭, 在「设置」里打开才显示 -->
-      <v-btn v-if="appConfig.enablePlayButton" :loading="loadingPlay" :disabled="!chartInfo" variant="tonal" @click="previewPlay" class="gradient-primary">{{ t('play') }}</v-btn>
+      <!-- 「逐帧导出」与「游玩」默认关闭, 在「设置」里打开才显示 -->
+      <v-btn v-if="appConfig.enablePlayButton" :loading="loadingFrames" :disabled="!chartInfo" variant="tonal" @click="exportFrames">{{ t('export-frames') }}</v-btn>
+      <v-btn v-if="appConfig.enablePlayButton" :loading="loadingPlay" :disabled="!chartInfo" variant="tonal" @click="previewPlay">{{ t('play') }}</v-btn>
       <v-btn :loading="loadingPreview" :disabled="!chartInfo" variant="tonal" @click="previewChart" class="gradient-primary">{{ t('preview') }}</v-btn>
       <v-btn :loading="loadingNext" variant="tonal" :disabled="!chartInfo" @click="moveNext" class="gradient-primary">{{ t('render') }}</v-btn>
     </div>
@@ -1246,11 +1276,6 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
         </v-card>
       </v-dialog>
 
-    <v-overlay v-model="fileHovering" contained class="align-center justify-center drop-zone-overlay" persistent :close-on-content-click="false">
-      <div class="drop-pulse">
-        <h1 v-t="'choose.drop'"></h1>
-      </div>
-    </v-overlay>
     <!-- 拖入谱面后的解析遮罩 -->
     <v-overlay v-model="loadingParsingChart" contained class="align-center justify-center" persistent :close-on-content-click="false">
       <v-progress-circular indeterminate> </v-progress-circular>
@@ -1301,6 +1326,12 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
   color: var(--phi-label-inverted) !important;
 }
 
+/* 无谱面时「预览 / 渲染」是 disabled：压掉强调色，看起来就是失效状态 */
+.gradient-primary.v-btn--disabled {
+  background: var(--phi-bg-layer-3) !important;
+  color: var(--phi-label-caption) !important;
+}
+
 /* 谱面自带 `config.toml` 时谱面信息顶部的那条提示：左侧强调色竖条 + 深底，
    只解释「哪些项由谱面钉死」，不参与布局（不挡下面那些输入框）。 */
 /* 整页铺满内容区（外面没有卡片、也没有 pa-8 内边距） */
@@ -1344,14 +1375,14 @@ h2 {
 }
 
 
-.drop-pulse {
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-  100% { transform: scale(1); }
+/* 拖着谱面进来时给横幅加虚线，与各转谱页的拖入提示一致 */
+.chart-hero--drop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px dashed var(--phi-accent);
+  pointer-events: none;
 }
 
 :deep(.v-slider__thumb) {

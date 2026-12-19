@@ -428,8 +428,8 @@ pub(crate) async fn delete_path(path: String) -> Result<(), InvokeError> {
         let path = PathBuf::from(path);
         if path.exists() && path.is_dir() {
             info!("[输出] 删除 {}", path.display());
-            tokio::fs::remove_dir_all(path).await?;
-        } else {
+            common::remove_dir_retry(&path).await?;
+        } else if path.exists() {
             bail!("Not a directory");
         }
         Ok(())

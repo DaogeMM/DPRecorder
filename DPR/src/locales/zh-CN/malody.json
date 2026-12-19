@@ -3,8 +3,8 @@
 
   "md-loading": "读取谱面…",
   "md-converting": "转换中…",
-  "md-no-charts": "这个输入里没有能转的谱面",
-  "md-not-malody": "只能拖入 `.mc` / `.mcz` 谱面，或者一个谱面文件夹",
+  "md-no-charts": "没有找到可转换的 Malody 谱面",
+  "md-not-malody": "无法识别为 Malody 谱面：请选择 .mc / .mcz 谱面或谱面文件夹",
 
   "md-col-mode": "模式",
   "md-col-version": "难度",
@@ -21,7 +21,7 @@
   "md-speed": "下落速度",
   "md-speed-tip": "音符每秒下落的屏幕高度",
 
-  "md-output": "输出列表",
+  "md-output": "输出文件",
   "md-col-name": "谱面名",
   "md-col-path": "路径",
   "md-col-delete": "移除",
@@ -29,6 +29,6 @@
 
   "md-open-dir": "打开输出文件夹",
   "md-preview": "预览",
-  "md-convert": "生成谱面",
+  "md-convert": "输出谱面",
   "md-done": "已生成谱面包（{notes} 个按键）"
 }

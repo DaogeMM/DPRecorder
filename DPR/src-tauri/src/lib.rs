@@ -23,6 +23,7 @@ mod pjsk_convert;
 mod preview;
 mod render;
 mod rizline_convert;
+mod riztime_merge;
 mod score_calc;
 mod split;
 mod task;
@@ -162,6 +163,7 @@ pub fn run() -> Result<()> {
                 preview_tweakoffset,
                 preview_play,
                 export_frame,
+                export_frames,
                 check_chart,
                 count_notes,
                 parse_chart,
@@ -228,6 +230,9 @@ pub fn run() -> Result<()> {
             pjsk_convert::get_dpe_pjsk_dir_path,
             rizline_convert::dpe_rizline_probe,
             rizline_convert::dpe_rizline_convert,
+            riztime_merge::dpe_riztime_import,
+            riztime_merge::dpe_riztime_merge,
+            riztime_merge::get_dpe_riztime_dir_path,
             debugger::open_debug_window,
             debugger::debug_context,
             debugger::debug_chart_files,
@@ -473,6 +478,13 @@ pub fn run() -> Result<()> {
                 println!("  --output  -o    <文件/路径>   输出文件");
                 println!("  --config  -c    <文件/JSON>   配置");
                 println!("  --info    -ci   <JSON>        谱面信息");
+                println!("  --preset        <名字>        渲染预设（可与 --config 叠加）");
+                println!("  --frames        <目录>        导出 PNG 帧序列（frame_000000.png…）");
+                println!("  --time          <秒>          只导出该时刻的一帧 PNG");
+                println!("  --alpha                       帧序列 / 单帧保留透明背景");
+                println!("  --json                        结果以一行 JSON 写到 stdout（日志走 stderr）");
+                println!("  --skip-existing               输出已存在时跳过（退出码 3）");
+                println!("  退出码：0 成功，1 失败，2 参数错误，3 因 --skip-existing 跳过");
                 println!("  --version -V                  版本号");
                 println!("批量:");
                 println!("  --batch   <目录>  渲一遍目录里的谱面后退出（有失败时退出码为 1）");
@@ -497,7 +509,7 @@ pub fn run() -> Result<()> {
                 run_wrapped(preview::main(false, true, true), false);
             }
             "--render" | "-r" => {
-                run_wrapped(render::main(true), true);
+                run_wrapped_code(render::cli_main(), true);
             }
             "--play" => {
                 run_wrapped(preview::main(true, false, false), false);
@@ -735,4 +747,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-

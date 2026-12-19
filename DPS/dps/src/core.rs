@@ -82,6 +82,7 @@ pub use tween::{
 mod video;
 pub mod water;
 pub mod lava;
+pub mod riztime;
 #[cfg(feature = "video")]
 pub use prpr_avc::demux_audio;
 #[cfg(feature = "video")]

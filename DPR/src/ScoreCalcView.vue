@@ -7,18 +7,17 @@
  * 这一页只负责收输入、展示候选、把选中的策略写成 `<dpe>/score/<原名>.score.pez`。
  * 写进去的 `strategy.json` 只有 AUTOPLAY 会读（渲染 / 试玩），真实游玩不受影响。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useStorage } from '@vueuse/core';
 
 import CfgField from '@/components/CfgField.vue';
 import ChartHero from '@/components/ChartHero.vue';
 import PhiGroup from '@/components/PhiGroup.vue';
 import PhiSection from '@/components/PhiSection.vue';
-import { toast, toastError } from '@/common';
+import { toast, toastError, useWindowListen } from '@/common';
 import type { ChartInfo } from '@/model';
 import { finishPageLoad } from '@/pageLoad';
 
@@ -131,6 +130,15 @@ async function probePath(path: string) {
   }
 }
 
+/** 点格式标签清掉已导入的谱面，回到空态 */
+function clearInput() {
+  inputPath.value = '';
+  chartInfo.value = null;
+  strategies.value = [];
+  selected.value = -1;
+  fileHovering.value = false;
+}
+
 /** 能收的东西：谱面包（`.pez` / `.zip`）或者摊开的谱面文件夹（文件夹没有后缀） */
 function isChartPath(path: string) {
   const at = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'));
@@ -140,7 +148,7 @@ function isChartPath(path: string) {
 
 async function dropPath(path: string) {
   if (!isChartPath(path)) {
-    toast(t('sc-not-chart'), 'warning');
+    toast(t('sc-not-chart'), 'error');
     return;
   }
   await probePath(path);
@@ -239,7 +247,14 @@ async function deleteOutput(row: ToolOutput) {
   }
 }
 
-const unlisteners: UnlistenFn[] = [];
+useWindowListen('tauri://drag-over', () => (fileHovering.value = true));
+useWindowListen('tauri://drag-leave', () => (fileHovering.value = false));
+useWindowListen<{ paths: string[] }>('tauri://drag-drop', (event) => {
+  if (router.currentRoute.value.name !== 'score-calc') return;
+  fileHovering.value = false;
+  const path = event.payload.paths[0];
+  if (path) void dropPath(path);
+});
 
 /** 刷新后接着用上次导入的谱面：只重探，不弹错误（文件没了就当没导入过） */
 async function restorePath() {
@@ -257,22 +272,9 @@ async function restorePath() {
 }
 
 onMounted(async () => {
-  unlisteners.push(await listen('tauri://drag-over', () => (fileHovering.value = true)));
-  unlisteners.push(await listen('tauri://drag-leave', () => (fileHovering.value = false)));
-  unlisteners.push(
-    await listen<{ paths: string[] }>('tauri://drag-drop', (event) => {
-      fileHovering.value = false;
-      const path = event.payload.paths[0];
-      if (path) void dropPath(path);
-    }),
-  );
   await restorePath();
   await refreshOutputs();
   finishPageLoad();
-});
-
-onUnmounted(() => {
-  for (const unlisten of unlisteners) unlisten();
 });
 </script>
 
@@ -289,7 +291,13 @@ onUnmounted(() => {
           :collapsible="!!chartInfo"
         >
           <template #head>
-            <ChartHero :info="chartInfo?.info" :path="inputPath" hide-credits></ChartHero>
+            <ChartHero
+              :info="chartInfo?.info"
+              :path="inputPath"
+              hide-credits
+              format="Phigros 谱面"
+              @clear="clearInput"
+            ></ChartHero>
           </template>
           <dl v-if="chartInfo" class="sc-info">
             <div>
@@ -315,7 +323,7 @@ onUnmounted(() => {
           </dl>
         </PhiSection>
 
-        <PhiGroup id="grp-sc-config" :title="t('sc-config')">
+        <PhiGroup id="grp-sc-config" :title="t('sc-config')" :disabled="!chartInfo">
           <PhiSection id="sec-sc-config" :title="t('sc-params')">
             <div class="cfg-grid">
               <CfgField :label="t('sc-total')" :tip="t('sc-total-tip')" :default="1000000">
@@ -355,7 +363,7 @@ onUnmounted(() => {
         </PhiGroup>
 
         <!-- 策略列表：点一行选中，显示的结算分与目标差多少直接标出来 -->
-        <PhiGroup id="grp-sc-list" :title="t('sc-strategies')">
+        <PhiGroup id="grp-sc-list" :title="t('sc-strategies')" :disabled="!strategies.length">
           <v-table v-if="strategies.length" class="sc-table" density="compact">
             <thead>
               <tr>
@@ -391,7 +399,7 @@ onUnmounted(() => {
         </PhiGroup>
 
         <!-- 输出列表：已经写好的谱面包，名字点了用渲染页打开 -->
-        <PhiGroup id="grp-sc-output" :title="t('sc-outputs')">
+        <PhiGroup id="grp-sc-output" :title="t('sc-outputs')" :disabled="!outputs.length">
           <v-table v-if="outputs.length" class="sc-table" density="compact">
             <thead>
               <tr>
@@ -497,10 +505,14 @@ onUnmounted(() => {
   margin-bottom: var(--phi-space-4);
 }
 
-/* 拖着谱面进来时给横幅加一圈虚线，位置与大小都不变，不会让整页抖一下 */
-.sc-hero--drop {
-  outline: 1px dashed var(--phi-accent);
-  outline-offset: -1px;
+/* 拖着谱面进来时给横幅加虚线；横幅没有下拉栏，只画左右两侧 */
+.sc-hero--drop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px dashed var(--phi-accent);
+  pointer-events: none;
 }
 
 .sc-info {
@@ -644,5 +656,10 @@ onUnmounted(() => {
 .gradient-primary {
   background: var(--phi-accent) !important;
   color: var(--phi-label-inverted) !important;
+}
+
+.gradient-primary.v-btn--disabled {
+  background: var(--phi-bg-layer-3) !important;
+  color: var(--phi-label-caption) !important;
 }
 </style>

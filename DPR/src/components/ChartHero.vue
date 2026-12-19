@@ -25,6 +25,7 @@ import { useI18n } from 'vue-i18n';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { formatLvl, formatLvlInText } from '../lvl';
 import type { ChartInfo } from '../model';
+import HeroEmpty from './HeroEmpty.vue';
 
 /**
  * `info` 只要「有哪几行就显示哪几行」，不必是完整的 `ChartInfo`：
@@ -38,6 +39,9 @@ import type { ChartInfo } from '../model';
  * 半宽的卡片里排不下这三个署名，留着会被挤成两行。
  *
  * `pathLeft` 把谱面路径从右侧曲绘底下挪到左侧文字区最下面：右侧那条只留曲绘。
+ *
+ * `format` 是这张卡片要求的谱面格式（如「Phigros 谱面」），常驻在卡片左上角；
+ * 空态也显示，导入前就能看出该拖什么；点击它抛出 `clear`，由页面清掉已导入的谱面。
  */
 const props = defineProps<{
   info?: Partial<ChartInfo>;
@@ -46,6 +50,10 @@ const props = defineProps<{
   assetPath?: string;
   hideCredits?: boolean;
   pathLeft?: boolean;
+  format?: string;
+}>();
+const emit = defineEmits<{
+  (e: 'clear'): void;
 }>();
 
 const { t } = useI18n();
@@ -163,7 +171,15 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
 </script>
 
 <template>
-  <div class="chart-hero" :class="{ 'chart-hero--empty': !info }">
+  <HeroEmpty
+    v-if="!info"
+    class="chart-hero--empty"
+    :format="format"
+    :hint="t('choose.can-also-drop')"
+    @clear="emit('clear')"
+  />
+  <div v-else class="chart-hero">
+    <button v-if="format" type="button" class="chart-hero__format" @click.stop="emit('clear')">{{ format }}</button>
     <!-- 背景：整张曲绘放大 + CSS 模糊，再压一层渐变把文字区压暗 -->
     <img v-if="cover" class="chart-hero__bg" :src="cover" alt="" aria-hidden="true" @error="onCoverError" />
     <div v-if="cover" class="chart-hero__scrim" aria-hidden="true"></div>
@@ -203,11 +219,11 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
           <div v-if="path && pathLeft" class="chart-hero__path chart-hero__path--meta" :title="path">{{ path }}</div>
         </template>
 
-        <div v-else class="chart-hero__empty">{{ t('choose.can-also-drop') }}</div>
       </div>
 
-      <!-- 曲绘缩略图放在横幅右侧，按 2048:1080 的比例裁切；下面紧跟谱面文件的磁盘路径 -->
-      <div class="chart-hero__side">
+      <!-- 曲绘缩略图放在横幅右侧，按 2048:1080 的比例裁切；下面紧跟谱面文件的磁盘路径。
+           空态没有曲绘与路径，整个右侧不渲染，否则占位框会把空态横幅和拖放虚线撑高。 -->
+      <div v-if="info || path" class="chart-hero__side">
         <div class="chart-hero__cover">
           <img v-if="cover" :src="cover" alt="" @error="onCoverError" />
           <v-icon v-else size="30">mdi-image-outline</v-icon>
@@ -233,6 +249,27 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
   filter: blur(36px) saturate(1.4);
   opacity: 0.55;
   pointer-events: none;
+}
+
+.chart-hero__format {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 3px 8px;
+  border: 0;
+  background: color-mix(in srgb, var(--phi-bg-layer-3) 88%, transparent);
+  color: var(--phi-label-caption);
+  font-family: inherit;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chart-hero__format:hover {
+  color: var(--phi-label-primary);
 }
 
 .chart-hero__scrim {
@@ -399,22 +436,6 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
 .chart-hero__k {
   color: var(--phi-label-caption);
   font-size: 0.78rem;
-}
-
-.chart-hero__empty {
-  font-size: 0.95rem;
-  color: var(--phi-label-caption);
-}
-
-/* 没有谱面时：不画曲绘，只留一句拖放提示，高度也收一点 */
-.chart-hero--empty {
-  min-height: 96px;
-}
-.chart-hero--empty .chart-hero__inner {
-  min-height: 96px;
-  justify-content: center;
-  /* 空态没有折叠箭头，左右对称才居中 */
-  padding-right: var(--phi-space-5);
 }
 
 @media (max-width: 900px) {

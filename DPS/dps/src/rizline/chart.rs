@@ -145,6 +145,8 @@ pub struct Theme {
 /// Challenge时间段
 #[derive(Deserialize, Debug, Clone)]
 pub struct ChallengeTime {
+    #[serde(rename = "checkPoint", default)]
+    pub check_point: f64,
     pub start: f64,
     pub end: f64,
     #[serde(rename = "transTime")]

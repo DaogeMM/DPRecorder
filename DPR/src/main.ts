@@ -38,6 +38,7 @@ import taskzhCN from './locales/zh-CN/task.json';
 import noisePlayerzhCN from './locales/zh-CN/noise-player.json';
 import malodyzhCN from './locales/zh-CN/malody.json';
 import berryzhCN from './locales/zh-CN/berry.json';
+import riztimezhCN from './locales/zh-CN/riztime.json';
 import pjskzhCN from './locales/zh-CN/pjsk.json';
 import debuggerzhCN from './locales/zh-CN/debugger.json';
 import scorezhCN from './locales/zh-CN/score.json';
@@ -61,6 +62,7 @@ const i18n = createI18n({
       ...noisePlayerzhCN,
       ...malodyzhCN,
       ...berryzhCN,
+      ...riztimezhCN,
       ...pjskzhCN,
       ...debuggerzhCN,
       ...scorezhCN,
@@ -155,4 +157,3 @@ window.addEventListener('unhandledrejection', (e) => reportFatal(e.reason));
 void bootstrap().catch(reportFatal);
 
 export { i18n };
-

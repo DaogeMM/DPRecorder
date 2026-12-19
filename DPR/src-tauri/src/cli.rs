@@ -35,13 +35,21 @@ fn collect(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(charts)
 }
 
-/// 起一个渲染子进程渲一张谱面，返回是否成功。
-fn render_one(path: &Path, extra: &[String]) -> bool {
+/// 起一个渲染子进程的结果。退出码 3 是渲染端因 `--skip-existing` 主动跳过，
+/// 不算失败，批量统计里与成功一样不记失败数。
+enum RenderResult {
+    Success,
+    Skipped,
+    Failed,
+}
+
+/// 起一个渲染子进程渲一张谱面。
+fn render_one(path: &Path, extra: &[String]) -> RenderResult {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(err) => {
             crate::console!(error, "[批量] 找不到当前程序路径：{err}");
-            return false;
+            return RenderResult::Failed;
         }
     };
     let mut command = Command::new(exe);
@@ -52,7 +60,11 @@ fn render_one(path: &Path, extra: &[String]) -> bool {
     }
     crate::console!("[批量] 渲染 {}", path.display());
     match command.status() {
-        Ok(status) if status.success() => true,
+        Ok(status) if status.success() => RenderResult::Success,
+        Ok(status) if status.code() == Some(3) => {
+            crate::console!("[批量] 跳过（产物已存在）：{}", path.display());
+            RenderResult::Skipped
+        }
         Ok(status) => {
             crate::console!(
                 warn,
@@ -60,11 +72,11 @@ fn render_one(path: &Path, extra: &[String]) -> bool {
                 status.code().unwrap_or(-1),
                 path.display()
             );
-            false
+            RenderResult::Failed
         }
         Err(err) => {
             crate::console!(error, "[批量] 起渲染进程失败：{err}");
-            false
+            RenderResult::Failed
         }
     }
 }
@@ -102,7 +114,7 @@ pub fn run(dir: &str, watch: bool, extra: &[String]) -> i32 {
             if let Some(stamp) = stamp {
                 rendered.insert(chart.clone(), stamp);
             }
-            if !render_one(&chart, extra) {
+            if matches!(render_one(&chart, extra), RenderResult::Failed) {
                 failed += 1;
             }
             batch_count += 1;

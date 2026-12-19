@@ -7,7 +7,7 @@ const { t } = useI18n();
 
 // 谱面是否已导入(由 RenderView 传入): 导入后在本页最下面显示"谱面信息"插槽内容
 // showDropHint 只有"渲染参数"页会传(它是唯一支持拖动导入谱面的页面), 批量页不传, 因此批量页不会出现拖入提示
-defineProps<{
+const props = defineProps<{
   hasChart?: boolean;
   showDropHint?: boolean;
   /** 当前谱面是 Rizline：判定线、按键、演出全由谱面包决定，Phigros 那套开关改了不生效，
@@ -39,6 +39,7 @@ import { DEFAULT_RENDER_CONFIG, type Preset, type RenderConfig } from '../model'
 import { useRenderConfig } from '../config/useRenderConfig';
 import { provideConfigUi } from '../config/uiContext';
 import { useChartModOrder } from '../config/chartModOrder';
+import { setSectionsDisabled } from '../config/sectionGate';
 import { jumpToFirstError } from '../formError';
 import type { WorkingState } from '../config/types';
 
@@ -51,6 +52,31 @@ import DebugFieldSettings from './DebugFieldSettings.vue';
 import PhiSection from './PhiSection.vue';
 import PhiGroup from './PhiGroup.vue';
 import PhiSubMenu from './PhiSubMenu.vue';
+
+/* 渲染页未导入谱面时，两组里的分区（含左栏入口）一起置灰；批量页不传 hasChart，保持可编辑。 */
+const CHART_SECTION_IDS = [
+  'grp-render',
+  'grp-chart',
+  'sec-preset',
+  'sec-respack',
+  'sec-params',
+  'sec-audio',
+  'sec-render-item',
+  'sec-chart-bg',
+  'sec-player',
+  'sec-chart-key',
+  'sec-chart-line',
+  'sec-block-area',
+  'sec-chart-mod',
+  'sec-more-chart',
+  'sec-rizline',
+];
+watch(
+  () => props.hasChart === false,
+  (off) => setSectionsDisabled(CHART_SECTION_IDS, off),
+  { immediate: true },
+);
+onBeforeUnmount(() => setSectionsDisabled(CHART_SECTION_IDS, false));
 
 /**
  * 以秒为单位的时间输入框：既认秒数（`113.12`），也认从播放器抄来的时间码（`1:53.12`）。
@@ -230,7 +256,7 @@ const {
   renderUiScore, renderUiCombo, renderUiBar, renderUiMilthm, flipChart, flipUi, mirrorAngle, renderBg, renderBgDim, solidBg, backgroundDim,
   // 谱面侧渲染参数：它们与谱面信息（ChartInfo）同名，`RenderView.buildParams()` 会并进 info，
   // **配置值优先** ⇒ 导入谱面不再覆盖这些设置（详见下面对「宽 : 高」与「偏移」的说明）
-  forceAspectRatio, foldAnimation, pureConfigChart, pureConfigChartLineY, pureConfigChartSpeed,
+  forceAspectRatio, foldAnimation, transparentBg, pureConfigChart, pureConfigChartLineY, pureConfigChartSpeed,
   pureConfigChartSideLines, pureConfigChartSideX, pureConfigChartAngle, pureConfigChartNoise,
   pureConfigChartNoiseHeight, pureConfigChartNoiseWidth, pureConfigChartNoiseTime, pureConfigChartNoiseDelay,
   fixedLaneChart, fixedLaneGap, fixedLaneSpeed, fixedLaneLineY, fixedLaneInterval,
@@ -265,7 +291,7 @@ const {
   blockAreaNoiseEvoSpeed, blockAreaSparkColor, blockAreaSparkOpacity, blockAreaSparkHueShift, blockAreaSparkDisplace, blockAreaNoiseTint, blockAreaDisplaceBlend,
   directBlockHollow, blockAreaDistort, renderJudgeRange, judgeRangeWidth,
   judgeRangeWidthFlick, judgeRangeNoiseOcclusion,
-  judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer,
+  judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect,
   renderExtra, bgBlurriness, playStartTime, playEndTime, fadeAbove, fadeBelow, alphaTint, touchSim, touchSimWidth,
   // 「雪降SP」特殊演出的调试参数（谱面 → 调试）
   xuejiangSpFakeNotes, xuejiangSpFakeBarSeconds, xuejiangSpBurstCombo, xuejiangSpRollScale,
@@ -806,7 +832,7 @@ defineExpose({
          「预设配置」不是一级分组，而是收在「渲染」组里、放在该组最上面。 -->
 
     <!-- ===== 渲染 ===== -->
-    <PhiGroup id="grp-render" :title="t('title.render-group')">
+    <PhiGroup id="grp-render" :title="t('title.render-group')" :disabled="hasChart === false">
       <!-- 预设配置：组内第一条，按组内规矩用 PhiSection（DOM id 是 sec-preset，
            App.vue 的 renderGroups 与之同步）。 -->
       <PhiSection id="sec-preset" :title="t('presets')">
@@ -835,7 +861,7 @@ defineExpose({
         <div class="preset-row">
           <v-combobox density="compact" hide-details="auto" :items="respacks" item-title="name" v-model="respack" style="flex: 1;"></v-combobox>
           <!-- 选中的包不在 appendant/ 里：标出来，免得点了预览才看到下载提示 -->
-          <!-- 可选包（appendant.official）缺了不标：它会自动退回内置默认皮肤 -->
+          <!-- 可选包（appendant.outline / appendant.official）缺了不标：它会自动退回内置默认皮肤 -->
           <v-icon v-if="respack && respack.present === false && !isOptionalAppendant(respack.name)" color="warning" :title="respackMissingTip">
             mdi-alert-circle-outline
           </v-icon>
@@ -904,8 +930,8 @@ defineExpose({
             <v-combobox density="compact" hide-details="auto" :items="fpsList" type="number" :rules="[RULES.int, RULES.positive]" v-model="fps"></v-combobox>
           </CfgField>
           <CfgField :label="t('anti-aliasing')" :tip="t('sample-count-tips')" field="sampleCount">
-            <!-- 拖影画在单采样的累积缓冲上，抗锯齿在这种模式下没有意义，直接锁死 -->
-            <v-autocomplete density="compact" hide-details="auto" v-model="sampleCount" :items="antiAliasingList" item-title="title" item-value="value" :disabled="preserveFramebuffer"></v-autocomplete>
+            <!-- 拖影 / 鬼影画在单采样的累积缓冲上，抗锯齿在这种模式下没有意义，直接锁死 -->
+            <v-autocomplete density="compact" hide-details="auto" v-model="sampleCount" :items="antiAliasingList" item-title="title" item-value="value" :disabled="preserveFramebuffer || ghostEffect"></v-autocomplete>
           </CfgField>
           <CfgField :label="t('encoder')" :tip="t('video-encoder-tip')" :default="encoderList[0]">
             <v-combobox density="compact" hide-details="auto" v-model="encoder" :items="encoderList"></v-combobox>
@@ -946,8 +972,10 @@ defineExpose({
 
     <!-- ===== 谱面 =====
          Rizline 谱面的判定线 / 按键 / 演出全由谱面包自己决定，Phigros 那套开关改了不生效：
-         这一组换成 Rizline 自己的分区（`rizlineChart`），下面的 Phigros 分区整块不渲染。 -->
-    <PhiGroup id="grp-chart" :title="t('title.chart')">
+         这一组换成 Rizline 自己的分区（`rizlineChart`），下面的 Phigros 分区整块不渲染。
+         未导入谱面时（`hasChart === false`）连「渲染」组一起置灰收起；批量页不传 `hasChart`，
+         没谱面也要能编辑这两组。 -->
+    <PhiGroup id="grp-chart" :title="t('title.chart')" :disabled="hasChart === false">
       <template v-if="rizlineChart">
         <PhiSection id="sec-rizline" :title="t('title.rizline')">
           <div class="cfg-grid">
@@ -993,11 +1021,12 @@ defineExpose({
                     <CfgSwitch field="particleSquare" v-model="particleSquare" :disabled="!particle" />
                     <CfgSwitch :label="t('render-line')" :tip="t('render-line-tip')" v-model="renderLine" field="renderLine" />
                     <CfgSwitch field="renderBlockArea" v-model="renderBlockArea" />
-                    <!-- 背景：「拖影效果」开着时必须关掉（那一趟会整屏盖掉上一帧，见 `sec-more-chart`），
+                    <!-- 背景：「拖影效果」「鬼影效果」或「透明背景」开着时必须关掉（拖影会整屏盖掉上一帧，
+                         鬼影和透明背景不画背景），
                          所以那时这个开关灰掉、点不动 —— 与「打击特效」关掉时它下面那几个一样，
                          用模板上的 `:disabled` 灰；界面上选的值不动，交出去的生效值由
-                         `config/couplings.ts` 的 `applyCouplings()` 压成 false。 -->
-                    <CfgSwitch field="renderBg" v-model="renderBg" :disabled="preserveFramebuffer" />
+                          `config/couplings.ts` 的 `applyCouplings()` 压成 false。 -->
+                    <CfgSwitch field="renderBg" v-model="renderBg" :disabled="preserveFramebuffer || transparentBg || ghostEffect" />
                     <CfgSwitch field="renderUiPause" v-model="renderUiPause" />
                     <CfgSwitch field="renderUiName" v-model="renderUiName" />
                     <CfgSwitch field="renderUiScore" v-model="renderUiScore" />
@@ -1051,8 +1080,8 @@ defineExpose({
           <CfgField field="fadeAbove"><v-text-field density="compact" hide-details="auto" v-model="fadeAbove" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="fadeBelow"><v-text-field density="compact" hide-details="auto" v-model="fadeBelow" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <!-- 配置里的 `render_bg_dim` 由这个数值派生（见 script 里的 watch），0 就是不压暗；0~1 范围的项用数值输入框（`CfgSlider` 全项目已不再被引用）。 -->
-          <CfgField field="backgroundDim" :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
-          <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
+          <CfgField field="backgroundDim" :label="t('background-dim')"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderBg || preserveFramebuffer || transparentBg || ghostEffect" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(backgroundDim)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) backgroundDim = n; }"></v-text-field></CfgField>
+          <CfgField field="bgBlurriness"><v-text-field density="compact" hide-details="auto" :disabled="!renderBg || preserveFramebuffer || transparentBg || ghostEffect" v-model="bgBlurriness" type="number" :rules="[RULES.positiveOrZero, RULES.less10000]"></v-text-field></CfgField>
           <CfgField field="watermark"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow v-model="watermark"></v-textarea></CfgField>
           <CfgField field="combo"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiCombo" :rules="[RULES.notCOMBO]" v-model="combo"></v-textarea></CfgField>
           <!-- 「纯色背景」：填了十六进制颜色就整屏铺这个颜色（不画背景贴图）；留空 = 用谱面自带背景。 -->
@@ -1441,6 +1470,12 @@ defineExpose({
 .gradient-primary {
   background: var(--phi-accent) !important;
   color: var(--phi-label-inverted) !important;
+}
+
+/* 禁用时压掉强调色，显示为失效状态 */
+.gradient-primary.v-btn--disabled {
+  background: var(--phi-bg-layer-3) !important;
+  color: var(--phi-label-caption) !important;
 }
 
 /* 滚动容器。

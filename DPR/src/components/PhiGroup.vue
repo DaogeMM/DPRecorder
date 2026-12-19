@@ -28,14 +28,18 @@ const props = withDefaults(
     /** 纯标题模式（设置页用）：不折叠、不画浅底/组内淡色竖线，只留一行放大的标题
      *  和它左边一条加粗的蓝色竖条。 */
     plain?: boolean;
+    /** 没有内容时的失效状态：标题变淡、不可折叠 */
+    disabled?: boolean;
+    /** 跳过展开/收起动画（输出列表随结果出现时不播放高度过渡） */
+    noTransition?: boolean;
   }>(),
-  { title: '', tip: '', collapsible: true, plain: false },
+  { title: '', tip: '', collapsible: true, plain: false, disabled: false, noTransition: false },
 );
 
 const open = useStorage<boolean>(`phi.group.${props.id}`, true);
 
 /** plain 时不折叠（连 chevron 也一起不画） */
-const canCollapse = computed(() => props.collapsible && !props.plain);
+const canCollapse = computed(() => props.collapsible && !props.plain && !props.disabled);
 
 function toggle() {
   if (canCollapse.value) open.value = !open.value;
@@ -43,7 +47,11 @@ function toggle() {
 </script>
 
 <template>
-  <section :id="id" class="phi-group" :class="{ 'phi-group--collapsed': !open, 'phi-group--plain': plain }">
+  <section
+    :id="id"
+    class="phi-group"
+    :class="{ 'phi-group--collapsed': !open, 'phi-group--plain': plain, 'phi-group--disabled': disabled }"
+  >
     <!-- 标题行的提示走 `CfgHint` 的气泡（与配置条目一致），不再用原生 `title`。 -->
     <CfgHint :text="tip">
       <header class="phi-group__head" :class="{ 'phi-group__head--static': !canCollapse }" @click="toggle">
@@ -55,8 +63,13 @@ function toggle() {
         <v-icon v-if="canCollapse" size="small" class="phi-group__chevron">{{ open ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
       </header>
     </CfgHint>
-    <v-expand-transition>
-      <div v-show="open" class="phi-group__body">
+    <template v-if="noTransition">
+      <div v-show="open && !disabled" class="phi-group__body">
+        <slot></slot>
+      </div>
+    </template>
+    <v-expand-transition v-else>
+      <div v-show="open && !disabled" class="phi-group__body">
         <slot></slot>
       </div>
     </v-expand-transition>
@@ -76,6 +89,10 @@ function toggle() {
 /* hero（谱面信息曲绘横幅）后面那一组：横幅不像普通分区那样带一圈下内边距，
    16px 摆在那里看着像「贴着」，单独放宽到 32px。 */
 .phi-section--hero + .phi-group {
+  margin-top: var(--phi-space-8);
+}
+/* 直接以公共空态横幅（HeroEmpty）开头的页面（噪域播放器）：与上面 hero 横幅后面的分组保持同样间距 */
+.hero-empty + .phi-group {
   margin-top: var(--phi-space-8);
 }
 
@@ -109,6 +126,10 @@ function toggle() {
   line-height: 1.3;
   letter-spacing: 0.02em;
   color: var(--phi-label-primary);
+}
+
+.phi-group--disabled .phi-group__title {
+  color: var(--phi-label-tertiary);
 }
 
 .phi-group__chevron {

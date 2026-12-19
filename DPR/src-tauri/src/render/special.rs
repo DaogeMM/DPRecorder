@@ -150,7 +150,9 @@ pub(crate) fn baoying_sp_respack_path() -> Option<String> {
 /// 免得用户自己设过的颜色把演出改掉。
 pub(crate) fn apply_rr_chart(config: &mut RenderConfig) {
     apply_rr_look(config);
-    config.res_pack_path = rr_respack_path().or_else(crate::common::default_respack_path);
+    let note_outline = config.note_outline;
+    config.res_pack_path =
+        rr_respack_path().or_else(|| crate::common::default_respack_path(note_outline));
 }
 
 /// 「Rr」演出里与皮肤无关的那部分固定配置（皮肤由调用方决定：成片给磁盘路径，调试窗口给内存表目录名）。
@@ -174,7 +176,9 @@ pub(crate) fn apply_chart_animations(config: &mut RenderConfig, path: &Path) {
     if is_baoying_sp_chart(path) {
         config.baoying_sp = true;
         // 缺 `appendant.retri` 时退回默认皮肤，别拿着加载不了的路径去读
-        config.res_pack_path = baoying_sp_respack_path().or_else(crate::common::default_respack_path);
+        let note_outline = config.note_outline;
+        config.res_pack_path =
+            baoying_sp_respack_path().or_else(|| crate::common::default_respack_path(note_outline));
     }
     if is_rr_chart(path) {
         apply_rr_chart(config);

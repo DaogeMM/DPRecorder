@@ -362,7 +362,8 @@ export function useRenderConfig() {
    * 「一个配置压住另一个」不在这里做（不再用 watch 改界面上别的配置）：关系写在
    * `config/couplings.ts` 的 `applyCouplings()` 里，发渲染请求时一次性换算；被压住的那一项在
    * `fields.ts` / 模板里灰掉，界面上选的值与工作配置保持原样。
-   * 例外是罗马音与中文：这不是「压住」而是二选一，打开一个就把另一个关掉，两个开关此起彼落。 */
+   * 例外是二选一：罗马音与中文；鬼影效果 / 拖影效果 / 透明背景 —— 打开一个就把另外的关掉。
+   * 鬼影 / 拖影 / 透明背景都是整帧级的画面保留方式，不能叠着开。 */
   watch(
     () => ui.roman,
     (value) => {
@@ -373,6 +374,33 @@ export function useRenderConfig() {
     () => ui.chinese,
     (value) => {
       if (value) ui.roman = false;
+    }
+  );
+  watch(
+    () => ui.ghostEffect,
+    (value) => {
+      if (value) {
+        ui.preserveFramebuffer = false;
+        ui.transparentBg = false;
+      }
+    }
+  );
+  watch(
+    () => ui.preserveFramebuffer,
+    (value) => {
+      if (value) {
+        ui.ghostEffect = false;
+        ui.transparentBg = false;
+      }
+    }
+  );
+  watch(
+    () => ui.transparentBg,
+    (value) => {
+      if (value) {
+        ui.ghostEffect = false;
+        ui.preserveFramebuffer = false;
+      }
     }
   );
 

@@ -59,7 +59,7 @@ impl Scene for BaseScene {
 }
 
 pub async fn main(cmd: bool, tweak_offset: bool, autoplay: bool) -> Result<()> {
-    let (fs, _, config, info, _) = generate_resource(cmd, false)
+    let (fs, _, config, info, _) = generate_resource(cmd, false, None)
         .await
         .context("准备预览资源失败")?;
 
@@ -69,9 +69,12 @@ pub async fn main(cmd: bool, tweak_offset: bool, autoplay: bool) -> Result<()> {
 
     set_pc_assets_folder(ASSET_PATH.get().unwrap().to_str().unwrap());
     let mut prpr_config: Config = config.to_config();
+    // 预览窗口没有透明画布：透明背景只给成片导出用，预览强制不透明，避免上一帧残留
+    prpr_config.transparent_bg = false;
     // 资源包：跟着 config 里选的那份走；没选、或选中的包已被删掉，就用默认皮肤
-    // （`appendant.official` 在的话优先，否则用程序自带的那份 `assets/respack`）。
-    prpr_config.res_pack_path = crate::common::resolve_respack_path(config.res_pack_path.clone());
+    // （`appendant.outline` 优先、其次 `appendant.official`，都没有就用程序自带的那份 `assets/respack`）。
+    prpr_config.res_pack_path =
+        crate::common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
     if autoplay {
         prpr_config.mods |= Mods::AUTOPLAY;
     }

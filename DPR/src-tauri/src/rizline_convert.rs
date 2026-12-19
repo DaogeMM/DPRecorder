@@ -7,7 +7,7 @@
 #[path = "dpe/rizline.rs"]
 mod rizline;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::ipc::InvokeError;
@@ -64,5 +64,5 @@ pub async fn dpe_rizline_convert(
 
 fn open(path: &str) -> Result<rizline::Source> {
     let path = PathBuf::from(path);
-    rizline::Source::open(&path).with_context(|| format!("打不开谱面：{}", path.display()))
+    rizline::Source::open(&path)
 }

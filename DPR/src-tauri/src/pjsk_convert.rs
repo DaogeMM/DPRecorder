@@ -6,7 +6,7 @@
 #[path = "dpe/pjsk.rs"]
 mod pjsk;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::ipc::InvokeError;
@@ -68,5 +68,5 @@ pub fn get_dpe_pjsk_dir_path() -> Result<String, InvokeError> {
 
 fn open(path: &str) -> Result<pjsk::Source> {
     let path = PathBuf::from(path);
-    pjsk::Source::open(&path).with_context(|| format!("打不开谱面：{}", path.display()))
+    pjsk::Source::open(&path)
 }

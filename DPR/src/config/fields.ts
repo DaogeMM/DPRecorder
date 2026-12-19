@@ -198,6 +198,7 @@ const CHART_INFO = {
 const RENDER_ITEM = {
   renderLine: { widget: 'checkbox' },
   renderNote: { widget: 'checkbox' },
+  noteOutline: { widget: 'checkbox' },
   noiseNote: { widget: 'checkbox' },
   noiseNoteTint: { widget: 'checkbox' },
   noiseLine: { widget: 'checkbox' },
@@ -229,9 +230,10 @@ const RENDER_ITEM = {
   renderBg: {
     label: 'render-background',
     tip: 'render-background-tip',
-    // 拖影开着时背景在界面上不可调：背景会跟着残影一起拖出重影。存的值不动，真正生效的那份
-    // 由 `config/couplings.ts` 的 `applyCouplings()` 在发渲染请求时压成「关」。
-    enabled: (ui) => !ui.preserveFramebuffer, widget: 'checkbox' },
+    // 拖影 / 鬼影 / 透明背景开着时背景在界面上不可调：拖影会让背景跟着残影拖出重影，
+    // 鬼影和透明背景都不画背景。
+    // 存的值不动，真正生效的那份由 `config/couplings.ts` 的 `applyCouplings()` 压成「关」。
+    enabled: (ui) => !ui.preserveFramebuffer && !ui.transparentBg && !ui.ghostEffect, widget: 'checkbox' },
   particle: {
     label: 'render-particle',
     tip: 'render-particle-tip', widget: 'checkbox' },
@@ -516,6 +518,12 @@ const CHART = {
   foldAnimation: {
     label: 'info.fold-animation',
     tip: 'info.fold-animation-tip', widget: 'checkbox' },
+  transparentBg: {
+    label: 'info.transparent-bg',
+    tip: 'info.transparent-bg-tip', widget: 'checkbox' },
+  ghostEffect: {
+    label: 'ghost-effect',
+    tip: 'ghost-effect-tip', widget: 'checkbox' },
   aspectRatio: {
     widget: 'number',
     uiValue: 'number',

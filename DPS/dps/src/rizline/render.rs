@@ -566,50 +566,47 @@ impl RenderPipeline {
         }
     }
 
-    pub fn draw_background(&self, chart: &Chart, tick: f64) {
+    pub fn draw_background(&self, chart: &Chart, tick: f64, view_width: f64, view_height: f64) {
         let hw = CANVAS_WIDTH / 2.0;
         let base_y = -CANVAS_HEIGHT / 2.0 - OFFSET_Y;
         let base_h = CANVAS_HEIGHT + OFFSET_Y;
 
         draw_rectangle(-hw, base_y, CANVAS_WIDTH, base_h, Self::background_color(chart));
 
-        self.draw_riztime_background(chart, tick);
+        self.draw_riztime_background(chart, tick, view_width, view_height);
     }
 
-    fn draw_riztime_background(&self, chart: &Chart, tick: f64) {
-        let base_r = ((640.0 + 200.0) * (CANVAS_HEIGHT / 640.0)) as f64;
-        let base_y = 150.0 * (CANVAS_HEIGHT / 640.0) as f64;
-
-        // Pick the latest active challenge time independently.
-        //
-        // The original loop kept mutating the same radius while walking all challenge
-        // times. When challenge ranges overlap (for example: challenge A is still in
-        // its ending transition while challenge B has already started / is starting),
-        // A's shrinking radius would affect B, so B could not be shown fully until
-        // A's transition had finished. Treat those as "overlapped challenge times":
-        // the later active challenge wins and its transition is computed from a clean
-        // base radius.
-        let active = chart
-            .challengeTimes
-            .iter()
-            .enumerate()
-            .filter(|(_, ct)| tick >= ct.start && tick <= ct.end + ct.trans_time)
-            .last();
-
-        if let Some((i, ct)) = active {
-            let Some(theme) = chart.themes.get(i + 1) else {
-                return;
+    fn draw_riztime_background(&self, chart: &Chart, tick: f64, view_width: f64, view_height: f64) {
+        let view_width = if view_width > 0.0 { view_width } else { CANVAS_WIDTH as f64 };
+        let view_height = if view_height > 0.0 { view_height } else { CANVAS_HEIGHT as f64 };
+        // 可见区是 [-view_width/2, view_width/2] × [-0.75*view_height, 0.25*view_height]。
+        // 退出动画从屏幕上沿中心开始，到下方远角的距离最大，半径按这一要求适配宽屏。
+        let base_r = 1.08 * ((view_width / 2.0).powi(2) + view_height.powi(2)).sqrt();
+        let base_y = 150.0 * (view_height / 640.0);
+        // 所有仍在生效的时段按顺序叠着画：后开始的在上层，先开始的那层不会在切换时
+        // 直接消失；每层的转场都从基准半径独立计算。
+        for (i, ct) in chart.challengeTimes.iter().enumerate() {
+            if tick < ct.start || tick > ct.end + ct.trans_time {
+                continue;
+            }
+            let Some(color) = chart
+                .themes
+                .get(i + 1)
+                .and_then(|theme| theme.colors_list.get(0))
+            else {
+                continue;
             };
-            let Some(color) = theme.colors_list.get(0) else {
-                return;
-            };
-
             let mut r = base_r;
             let mut y = base_y;
 
             if ct.trans_time > 0.0 {
-                if tick >= ct.start && tick <= ct.start + ct.trans_time {
-                    let progress = ((tick - ct.start) / ct.trans_time).clamp(0.0, 1.0);
+                // 进入过渡最晚在 end 前 2.2 秒结束，退出开始前整屏已经是挑战主题色。
+                let end_sec = tick_to_seconds(ct.end, chart);
+                let start_sec = tick_to_seconds(ct.start, chart);
+                let entry_end_tick = seconds_to_tick((end_sec - 2.2).max(start_sec), chart);
+                let entry_len = ((ct.start + ct.trans_time).min(entry_end_tick) - ct.start).max(0.0);
+                if entry_len > 0.0 && tick >= ct.start && tick <= ct.start + entry_len {
+                    let progress = ((tick - ct.start) / entry_len).clamp(0.0, 1.0);
                     r = base_r * EASE_FUNCS[2](progress);
                 } else if tick >= ct.end && tick <= ct.end + ct.trans_time {
                     let progress = ((tick - ct.end) / ct.trans_time).clamp(0.0, 1.0);
@@ -618,7 +615,12 @@ impl RenderPipeline {
                 }
             }
 
-            draw_circle(0.0, y as f32, r.max(0.0) as f32, chart_to_quad_color(color));
+            crate::core::riztime::draw_smooth_circle(
+                0.0,
+                y as f32,
+                r.max(0.0) as f32,
+                chart_to_quad_color(color),
+            );
         }
     }
 

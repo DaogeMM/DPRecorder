@@ -91,6 +91,7 @@ impl RizlineRender {
         skin: Option<&crate::core::NoteStyle>,
         background: Option<PhiBackground<'_>>,
         hit_fx: Option<PhiHitFx<'_>>,
+        transparent: bool,
     ) {
         gl_use_default_material();
         // 绘制区取渲染目标自己的像素尺寸：预览窗口的大小和谱面目标（配置里的分辨率）不是一回事，
@@ -114,8 +115,10 @@ impl RizlineRender {
         camera.render_target = target;
         set_camera(&camera);
 
-        // 「Phi 样式」下背景交给引擎那套（纯色或曲绘），Rizline 那层主题色底与 Riztime 色带都不画。
-        // 引擎的背景画在另一个渲染目标上，这里看不到，所以按同样的口径自己再铺一遍。
+        // 「Phi 样式」下背景默认交给引擎那套（纯色或曲绘）；谱面带 Riztime 且没有
+        // 强制纯色底时改铺主题色底，Riztime 圆在下面统一画。引擎的背景画在另一个
+        // 渲染目标上，这里看不到，所以按同样的口径自己再铺一遍。
+        let has_riztime = !self.chart.challengeTimes.is_empty() && !self.chart.themes.is_empty();
         if let Some(bg) = &background {
             if let Some(c) = bg.solid {
                 draw_rectangle(
@@ -124,6 +127,14 @@ impl RizlineRender {
                     vw,
                     vh,
                     Color::new(c[0], c[1], c[2], 1.0),
+                );
+            } else if has_riztime {
+                draw_rectangle(
+                    -vw / 2.0,
+                    -vh * 0.75,
+                    vw,
+                    vh,
+                    render::RenderPipeline::background_color(&self.chart),
                 );
             } else if let Some(tex) = bg.texture {
                 draw_cover(tex, -vw / 2.0, -vh * 0.75, vw, vh);
@@ -137,7 +148,7 @@ impl RizlineRender {
                     );
                 }
             }
-        } else if !phi {
+        } else if !phi && !transparent {
             // 谱面左右两侧（16:9 比 1080 宽出来的部分）先铺一层背景色，免得露出黑边。
             draw_rectangle(
                 -vw / 2.0,
@@ -167,8 +178,8 @@ impl RizlineRender {
             // 换到这里的世界宽度 `vw` 上；高度由贴图自己换算。
             settings.note_width = vw as f64 * 0.13175016 / 2.0;
         }
-        if !phi {
-            pipeline.draw_background(&self.chart, tick);
+        if !transparent && (!phi || (has_riztime && background.as_ref().is_some_and(|bg| bg.solid.is_none()))) {
+            pipeline.draw_background(&self.chart, tick, vw as f64, vh as f64);
         }
         // 两种样式都画谱面的判定线：Rizline 的线本身就是一段段短线段（带颜色、随画布移动），
         // 换成 Phigros 的外观后正好是「一根根断开的判定线」，缩放演出也照旧。

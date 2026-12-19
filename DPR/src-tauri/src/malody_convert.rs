@@ -7,7 +7,7 @@
 #[path = "dpe/malody.rs"]
 mod malody;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Serialize;
 use std::{path::{Path, PathBuf}};
 use tauri::ipc::InvokeError;
@@ -85,5 +85,5 @@ pub fn get_dpe_malody_dir_path() -> Result<String, InvokeError> {
 
 fn open(path: &str) -> Result<malody::Source> {
     let path = PathBuf::from(path);
-    malody::Source::open(&path).with_context(|| format!("打不开谱面：{}", path.display()))
+    malody::Source::open(&path)
 }

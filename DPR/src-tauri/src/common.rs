@@ -58,49 +58,195 @@ pub fn set_console_title(title: &str) {
     dps::log::set_console_title(title);
 }
 
-pub fn parse_args(
-    args: Vec<String>,
-) -> (
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-) {
-    let mut args_input = None;
-    let mut args_output = None;
-    let mut args_config = None;
-    let mut args_info = None;
-    let mut args_now = 1; // the first argument is the binary file name.
+/// 命令行参数（`--render` / `--preview` 两个入口共用）。
+#[derive(Debug, Clone, Default)]
+pub struct CliArgs {
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub config: Option<String>,
+    pub info: Option<String>,
+    /// 渲染预设名（配置目录里的 `presets.toml` / `presets.json`）。
+    pub preset: Option<String>,
+    /// 结果以一行 JSON 写到 stdout；日志仍走 stderr。
+    pub json: bool,
+    /// 输出已存在时跳过（退出码 3）。
+    pub skip_existing: bool,
+    /// 单帧导出：视频时间轴上的秒数。
+    pub time: Option<f64>,
+    /// 帧序列导出：PNG 帧的输出目录。
+    pub frames: Option<String>,
+    /// 帧序列 / 单帧保留 alpha 通道（透明背景）。
+    pub alpha: bool,
+}
+
+impl CliArgs {
+    /// 参数之间的关系校验；返回的错误直接展示给用户（退出码 2）。
+    pub fn validate(&self) -> std::result::Result<(), String> {
+        if self.input.is_none() {
+            return Err("缺少 --input <谱面文件>".to_owned());
+        }
+        if self.time.is_some() && self.frames.is_some() {
+            return Err("--time 与 --frames 不能同时使用".to_owned());
+        }
+        if self.alpha && self.time.is_none() && self.frames.is_none() {
+            return Err("--alpha 只能和 --time 或 --frames 一起用（视频格式不写透明通道）".to_owned());
+        }
+        if self.frames.is_some() && self.output.is_some() {
+            return Err("--frames 已经指定了输出目录，不要再给 --output".to_owned());
+        }
+        Ok(())
+    }
+
+    pub fn mode(&self) -> &'static str {
+        if self.frames.is_some() {
+            "frames"
+        } else if self.time.is_some() {
+            "frame"
+        } else {
+            "video"
+        }
+    }
+}
+
+/// argv[1] 是模式名时跳过它（`--render` / `--preview` 等），后面的才是参数。
+fn is_mode_token(arg: &str) -> bool {
+    matches!(
+        arg,
+        "--render"
+            | "-r"
+            | "--preview"
+            | "-p"
+            | "--play"
+            | "--tweakoffset"
+            | "-t"
+            | "render"
+            | "preview"
+            | "play"
+            | "tweakoffset"
+    )
+}
+
+fn arg_value(args: &[String], index: usize, flag: &str) -> std::result::Result<String, String> {
+    args.get(index + 1)
+        .cloned()
+        .ok_or_else(|| format!("参数 {flag} 缺少取值"))
+}
+
+/// 解析命令行参数；出错时仍把已经认出的参数带回去（`--json` 要用来输出机器可读的错误）。
+pub fn parse_args(args: Vec<String>) -> (CliArgs, Option<String>) {
+    let mut cli = CliArgs::default();
+    let mut error: Option<String> = None;
+    let mut args_now = if args.len() > 1 && is_mode_token(&args[1]) { 2 } else { 1 };
     while args_now < args.len() {
-        match args[args_now].as_str() {
-            "--input" | "-i" => {
-                args_input = args.get(args_now + 1).cloned();
-                args_now += 2;
+        let arg = args[args_now].as_str();
+        match arg {
+            "--input" | "-i" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.input = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--output" | "-o" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.output = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--config" | "-c" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.config = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--info" | "-ci" | "ci" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.info = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--preset" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.preset = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--frames" => match arg_value(&args, args_now, arg) {
+                Ok(v) => {
+                    cli.frames = Some(v);
+                    args_now += 2;
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--time" => match arg_value(&args, args_now, arg) {
+                Ok(v) => match v.parse::<f64>() {
+                    Ok(t) if t.is_finite() && t >= 0.0 => {
+                        cli.time = Some(t);
+                        args_now += 2;
+                    }
+                    Ok(_) => {
+                        error.get_or_insert(format!("--time 的取值必须是非负有限秒数：{v}"));
+                        break;
+                    }
+                    Err(_) => {
+                        error.get_or_insert(format!("--time 的取值不是数字：{v}"));
+                        break;
+                    }
+                },
+                Err(e) => {
+                    error.get_or_insert(e);
+                    break;
+                }
+            },
+            "--json" => {
+                cli.json = true;
+                args_now += 1;
             }
-            "--output" | "-o" => {
-                args_output = args.get(args_now + 1).cloned();
-                args_now += 2;
+            "--skip-existing" => {
+                cli.skip_existing = true;
+                args_now += 1;
             }
-            "--config" | "-c" => {
-                args_config = args.get(args_now + 1).cloned();
-                args_now += 2;
+            "--alpha" => {
+                cli.alpha = true;
+                args_now += 1;
             }
-            "--info" | "ci" => {
-                args_info = args.get(args_now + 1).cloned();
-                args_now += 2;
+            a if a.starts_with('-') && a.len() > 1 => {
+                error.get_or_insert(format!("未知参数：{a}"));
+                args_now += 1;
             }
-            arg => {
-                if !arg.starts_with("--") && args_input.is_none() {
-                    args_input = Some(arg.to_string());
-                } else if args_now != 1 {
-                    // the second argument is the mode.
-                    crate::console!("[命令行] 未知参数：{}", arg);
+            a => {
+                if cli.input.is_none() {
+                    cli.input = Some(a.to_string());
+                } else {
+                    error.get_or_insert(format!("多余的参数：{a}"));
                 }
                 args_now += 1;
             }
         }
     }
-    return (args_input, args_output, args_config, args_info);
+    (cli, error)
 }
 
 pub fn ensure_dir(path: PathBuf) -> PathBuf {
@@ -358,9 +504,10 @@ pub fn stage_chart_into(src: &Path, dir: &Path) -> Result<PathBuf> {
 /// 把 zip 整个解到 `to`。包里的绝对路径与 `..` 由 `enclosed_name` 挡掉。
 fn extract_zip(from: &Path, to: &Path) -> Result<()> {
     let file =
-        std::fs::File::open(from).with_context(|| format!("打不开谱面 {}", from.display()))?;
+        std::fs::File::open(from)
+            .with_context(|| format!("无法识别为谱面：打不开 {}", from.display()))?;
     let mut archive = zip::ZipArchive::new(file)
-        .with_context(|| format!("{} 不是合法的谱面包", from.display()))?;
+        .with_context(|| format!("无法识别为谱面：{} 不是有效的谱面包", from.display()))?;
     std::fs::create_dir_all(to)?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
@@ -532,6 +679,34 @@ pub async fn remove_file_retry(path: &Path) -> Result<()> {
     ))
 }
 
+/// 删整个目录（逐帧导出的产物目录）的带重试版本，理由同 `remove_file_retry`：
+/// 取消任务时子进程 / ffmpeg 可能还占着目录里的帧文件。目录本来就不在算成功。
+pub async fn remove_dir_retry(path: &Path) -> Result<()> {
+    const DELAYS_MS: [u64; 8] = [200, 250, 350, 500, 700, 900, 1200, 1500];
+    let mut last_error = None;
+    for (attempt, delay) in DELAYS_MS.iter().enumerate() {
+        match tokio::fs::remove_dir_all(path).await {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => {
+                if attempt == 0 {
+                    info!("[文件] {} 被占用（{}），稍后重试", path.display(), err);
+                }
+                last_error = Some(err);
+                if attempt + 1 < DELAYS_MS.len() {
+                    tokio::time::sleep(std::time::Duration::from_millis(*delay)).await;
+                }
+            }
+        }
+    }
+    let last_error = last_error.expect("loop always sets last_error before falling through");
+    Err(anyhow::anyhow!(
+        "failed to remove {}: {}",
+        path.display(),
+        last_error
+    ))
+}
+
 /// 资源包目录：和 output 一样**优先放在程序目录**下（`<程序目录>/respack`），
 /// 程序目录不可写时（例如装在 Program Files）才退回配置目录里的 `respack`。
 ///
@@ -582,24 +757,33 @@ pub fn appendant_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// 「默认」皮肤包：`appendant/appendant.official.zip`（或同名目录）。
+/// 「默认」皮肤包：`appendant/` 下的描边皮肤优先，其次官方皮肤（zip 或同名目录）。
+/// `note_outline` 关掉时跳过描边皮肤，只用官方皮肤。
 ///
 /// 这个包**可选**：不在（或里面缺文件）就退回编进程序的内置皮肤，界面不该为此提示下载；
 /// 齐全时当默认皮肤用。
-pub fn default_respack_path() -> Option<String> {
+pub fn default_respack_path(note_outline: bool) -> Option<String> {
     let dir = appendant_dir().ok()?;
-    let pack = dps::core::appendant::pack_in(&dir, dps::core::appendant::OFFICIAL)?;
-    dps::core::appendant::has_files(&pack, dps::core::appendant::SKIN_FILES).then(|| pack.to_string_lossy().into_owned())
+    let skins: &[&str] = if note_outline {
+        dps::core::appendant::DEFAULT_SKINS
+    } else {
+        &[dps::core::appendant::OFFICIAL]
+    };
+    skins.iter().find_map(|name| {
+        let pack = dps::core::appendant::pack_in(&dir, name)?;
+        dps::core::appendant::has_files(&pack, dps::core::appendant::SKIN_FILES)
+            .then(|| pack.to_string_lossy().into_owned())
+    })
 }
 
 /// 解析配置里选的资源包路径。
 ///
 /// 没选（`None`）、「选中的包已经被用户删掉」、以及「包在但缺文件」都退回默认皮肤 —— 后者前端
 /// 会拦，但配置可能来自别处（命令行参数、旧配置文件），后端不该拿着一个加载不了的路径硬读。
-pub fn resolve_respack_path(path: Option<String>) -> Option<String> {
+pub fn resolve_respack_path(path: Option<String>, note_outline: bool) -> Option<String> {
     match path {
         Some(path) if dps::core::appendant::has_files(Path::new(&path), dps::core::appendant::SKIN_FILES) => Some(path),
-        _ => default_respack_path(),
+        _ => default_respack_path(note_outline),
     }
 }
 
@@ -844,6 +1028,28 @@ pub async fn save_presets(presets: &HashMap<String, RenderConfig>) -> Result<()>
     let toml_string = toml::to_string(&toml::Value::Table(table))?;
     std::fs::write(file, toml_string)?;
     Ok(())
+}
+
+/// 读取配置目录里的预设，与 `commands::library::get_presets` 同口径：
+/// 先读 `presets.toml`，没有再退回旧的 `presets.json`。
+pub fn load_presets() -> Result<HashMap<String, RenderConfig>> {
+    let toml_file = get_presets_toml_file()?;
+    if toml_file.is_file() {
+        let text = std::fs::read_to_string(&toml_file)
+            .with_context(|| format!("读取预设失败：{}", toml_file.display()))?;
+        if !text.trim().is_empty() {
+            return toml::from_str(&text)
+                .with_context(|| format!("预设文件不是合法 TOML：{}", toml_file.display()));
+        }
+    }
+    let json_file = get_presets_json_file()?;
+    if json_file.is_file() {
+        let file = std::fs::File::open(&json_file)
+            .with_context(|| format!("读取预设失败：{}", json_file.display()))?;
+        return serde_json::from_reader(file)
+            .with_context(|| format!("预设文件不是合法 JSON：{}", json_file.display()));
+    }
+    Ok(HashMap::new())
 }
 
 #[derive(Deserialize, Serialize, Debug)]

@@ -153,7 +153,7 @@ async fn run_check_uncached(params: RenderParams) -> Result<ChartCheck> {
         let mut prpr_config = config.to_config();
         prpr_config.mods = dps::config::Mods::AUTOPLAY;
         prpr_config.res_pack_path =
-            crate::common::resolve_respack_path(config.res_pack_path.clone());
+            crate::common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
 
         let mut chart = match GameScene::load_chart(fs.deref_mut(), &info, &prpr_config).await {
             Ok((chart, _format)) => chart,
@@ -480,7 +480,7 @@ async fn run_count_full(params: RenderParams) -> Result<u64> {
     let mut prpr_config = config.to_config();
     prpr_config.mods = dps::config::Mods::AUTOPLAY;
     prpr_config.res_pack_path =
-        crate::common::resolve_respack_path(config.res_pack_path.clone());
+        crate::common::resolve_respack_path(config.res_pack_path.clone(), config.note_outline);
 
     let (mut chart, _) = GameScene::load_chart(fs.deref_mut(), &params.info, &prpr_config).await?;
     let chart_mods = dps::core::chart_mod::Mods::from_config(&prpr_config);

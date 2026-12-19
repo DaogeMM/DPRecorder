@@ -106,6 +106,8 @@ impl Args {
         }
         // 键盘交给宿主（DPE 自己响应空格 / 左右键），别让 GameScene 也去抢
         config.interactive = false;
+        // 交互窗口没有透明画布：透明背景只给成片导出用
+        config.transparent_bg = false;
         if let Some(start) = start {
             config.play_start_time = start;
         }
@@ -141,7 +143,8 @@ fn parse_num<T: std::str::FromStr>(value: &str, name: &str) -> Result<T> {
     value.parse().map_err(|_| anyhow::anyhow!("{name} 的取值 {value} 不是数字"))
 }
 
-/// 皮肤包：给了就用它（必须是齐全的皮肤包），没给或给的不齐全就退回 appendant 里的 official。
+/// 皮肤包：给了就用它（必须是齐全的皮肤包），没给或给的不齐全就退回 appendant 里的默认皮肤
+/// （描边版优先，其次 official）。
 /// 与 DPR 的 `common::resolve_respack_path` 同一套判据，DPR 那份是 `dpr` 包私有的，这里重写一遍。
 fn resolve_respack(path: Option<String>) -> Option<String> {
     let complete = |path: &Path| appendant::has_files(path, appendant::SKIN_FILES);
@@ -151,7 +154,8 @@ fn resolve_respack(path: Option<String>) -> Option<String> {
         }
         eprintln!("[资源包] 皮肤包 {path} 不完整，改用 appendant 里的默认皮肤");
     }
-    appendant::pack(appendant::OFFICIAL)
-        .filter(|pack| complete(pack))
-        .map(|pack| pack.to_string_lossy().into_owned())
+    appendant::DEFAULT_SKINS.iter().find_map(|name| {
+        let pack = appendant::pack(name)?;
+        complete(&pack).then(|| pack.to_string_lossy().into_owned())
+    })
 }

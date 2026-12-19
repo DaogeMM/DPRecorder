@@ -104,7 +104,11 @@ function toggle() {
 </script>
 
 <template>
-  <section :id="id" class="phi-section" :class="[`phi-section--${variant}`, { 'phi-section--collapsed': !open }]">
+  <section
+    :id="id"
+    class="phi-section"
+    :class="[`phi-section--${variant}`, { 'phi-section--collapsed': !open, 'phi-section--static': !collapsible }]"
+  >
     <!-- 标题行的提示走 `CfgHint` 的气泡（与配置条目一致），不再用原生 `title`。
          里面那个总开关自己也是 `CfgHint`（挂 `gateTip`），`CfgHint` 会忽略来自嵌套实例的事件。 -->
     <CfgHint :text="tip" :default-value="defaultText">
@@ -238,6 +242,11 @@ function toggle() {
 .phi-section--hero {
   border-bottom: 0.5px solid var(--phi-border-l3);
 }
+/* 没有下拉（不可折叠）的卡片不是分隔条的一部分：上下两条细线都不画 */
+.phi-section--static {
+  border-top: none;
+  border-bottom: none;
+}
 .phi-section--hero .phi-section__head {
   position: relative;
   display: block;
@@ -263,5 +272,10 @@ function toggle() {
 }
 .phi-section--hero .phi-section__body {
   padding: var(--phi-space-3) var(--phi-space-2) var(--phi-space-4);
+}
+/* hero 横幅下没有内容时（例如转谱页把整张横幅都放在 head 插槽里）不保留空 body 的内边距，
+   否则拖放虚线框会比横幅本身多出一截。 */
+.phi-section--hero .phi-section__body:empty {
+  display: none;
 }
 </style>

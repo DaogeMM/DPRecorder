@@ -707,7 +707,7 @@ onMounted(async () => {
         <!-- 输出：`<程序目录>/dpe/modify` 里已经生成过的谱面，格式与噪域播放器那张表一致。
              列表空的时候什么都不画（与噪域播放器一致），只留上面那行标题 —— 不写「还没有生成过」这类
              占位文字：这一页默认就是空的，占位句只会让空页面看起来像出了错。 -->
-        <PhiGroup id="grp-dpe-output" :title="t('dpe-output')">
+        <PhiGroup id="grp-dpe-output" :title="t('dpe-output')" :disabled="!outputs.length">
           <v-table v-if="outputs.length" class="dpe-table" density="compact">
             <thead>
               <tr>

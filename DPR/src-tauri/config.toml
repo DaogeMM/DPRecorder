@@ -104,6 +104,7 @@ flipUi = false           # 颠倒界面 · 界面：分数 / 连击 / 曲名 / �
 mirrorAngle = 0          # 镜像角度：按给定角度（度，自动对 360 取余）镜像谱面；0 表示不镜像，叠加在 flip 之后
 renderBg = true
 preserveFramebuffer = false
+ghostEffect = false         # 鬼影效果：每帧不清外层目标，旧帧残影一直累积；不画背景
 renderBgDim = true
 backgroundDim = 0.1        # 背景暗淡：黑色遮罩的不透明度 0~1（覆盖谱面信息里的同名值，默认 0.1）
 # ---------------------- 谱面侧渲染参数 ----------------------
@@ -111,6 +112,7 @@ backgroundDim = 0.1        # 背景暗淡：黑色遮罩的不透明度 0~1（�
 # GUI 的 buildParams() 会把它们并进 info 且**配置值优先** ⇒ 导入谱面不再覆盖这些设置。
 forceAspectRatio = true    # 强制宽高比：按 aspectRatio 强制画面比例（关闭时只保证不超过该比例）
 foldAnimation = true       # 折叠式入场：按键的入场动画改成折叠式
+transparentBg = false      # 透明背景：不画背景图与底色，帧序列 / 单帧 PNG 保留透明通道
 aspectRatio = 1.7777778    # 画面宽高比 = 宽 ÷ 高（默认 16:9）
 noteUniformScale = false   # 音符统一缩放
 holdPartialCover = false   # 长按部分遮挡

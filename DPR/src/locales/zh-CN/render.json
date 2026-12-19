@@ -70,7 +70,9 @@
         "hold-particle-interval-ratio": "Hold 打击特效间隔倍率",
         "hold-particle-interval-ratio-tip": "特效间隔倍率，越大越稀",
         "fold-animation": "折叠式入场",
-        "fold-animation-tip": "谱面前后横向展开、收起的过场"
+        "fold-animation-tip": "谱面前后横向展开、收起的过场",
+        "transparent-bg": "透明背景",
+        "transparent-bg-tip": "不画背景图与底色；仅帧序列 / 单帧 PNG 保留透明通道；与鬼影效果、拖影效果互斥"
     },
     "error": {
         "preview-start-end-15s": "预览时间不能大于15秒"
@@ -112,6 +114,9 @@
     "snapshot-time-invalid": "时间点格式不对，填秒数或 mm:ss",
     "snapshot-done": "谱面截图已导出",
     "snapshot-time-clamped": "时间点超出谱面范围，已改到 {time}s",
+    "export-frames": "逐帧导出",
+    "export-frames-done": "逐帧导出完成：{path}",
+    "export-frames-queued": "已加入任务列表：逐帧导出",
     "rl-notes": "音符",
     "rl-multi-tip": "包里只有一张谱面时只读；多张时在这里挑要渲染的那张"
 }

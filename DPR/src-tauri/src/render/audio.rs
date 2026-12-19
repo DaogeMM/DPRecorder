@@ -150,34 +150,20 @@ pub(crate) fn write_silent_wav(ffmpeg: &str, output: &Path, sample_rate: u32, sa
     Ok(())
 }
 
-/// 把这一遍渲染里真正播放过的进水 / 岩浆音效（见 [`dps::core::water::take_sfx_events`] 与
-/// [`dps::core::lava::take_sfx_events`]）混进渲染好的视频。
+/// 把这一遍渲染里真正播放过的进水 / 岩浆音效写成一条 wav，返回 wav 与实际铺进去的事件数。
 ///
-/// 这些音效由引擎实时播放（`sasa::Sfx`），而主 ffmpeg 进程在开跑前就要拿到三条 wav 轨，
-/// 所以只能等视频写完再补一遍：`-c:v copy` 只重混音频、不重编码画面，代价很小。
-/// 素材（[`dps::core::water::hit_sfx_bytes`] / [`dps::core::lava::sfx_bytes`]）是 44.1 kHz 的
-/// mp3，这里线性重采样到音轨的 48 kHz；事件时刻是引擎的**谱面时间**，按「音符音效」那套公式
-/// 换算成视频里的位置（`before_time + (t - play_start_time) * speed_time_ratio`）。
-/// 音量已由引擎按 `water_sfx_volume` / `lava_sfx_volume` 施加在事件里，这里不再乘全局
-/// `volume_sfx`（与实时播放一致）。
-pub(crate) fn mix_water_sfx(
+/// 这些音效由引擎实时播放（`sasa::Sfx`），主 ffmpeg 进程在开跑前拿不到，只能等帧循环跑完
+/// 再补写：视频路径交给 `mix_water_sfx` 重混，逐帧导出直接混进 `audio.wav`。
+pub(super) fn write_water_sfx_wav(
     ffmpeg: &str,
-    output_path: &Path,
     events: &[(f64, usize, f32)],
     lava_events: &[(f64, usize, f32)],
-    sfx_wav: Option<&Path>,
-    volume_sfx: f32,
     sample_rate: u32,
     video_length: f64,
     before_time: f64,
     speed_time_ratio: f64,
     play_start_time: f64,
-    hires: bool,
-    force_limit: bool,
-    limit_threshold: f32,
-    sfx_channel_gain: &str,
-    separate_tracks: bool,
-) -> Result<()> {
+) -> Result<(TempPath, usize)> {
     let sample_rate_f64 = sample_rate as f64;
 
     // 1) 解码素材，统一成目标采样率的立体声交错样本。
@@ -280,13 +266,6 @@ pub(crate) fn mix_water_sfx(
         speed_time_ratio,
         play_start_time,
     );
-    // 缺 `appendant.water.zip` / `appendant.lavafall.zip` 时这里没有素材，但**不能**因此整体
-    // 返回：真正的打击音轨（`sfx_wav`）也靠这趟 remux 混进视频，提前返回就等于把打击音整条
-    // 丢掉，成片只剩背景音（主 ffmpeg 那条打击轨是静音占位）。
-    if played == 0 && sfx_wav.is_none() {
-        return Ok(());
-    }
-
     // 3) 写成采样率与音轨一致的 wav
     // 进水 / 受伤音效单独成一条 wav 交给最后的 remux；文件名也用 `sfx`，
     // 和按键音轨（`sfx`）在日志与临时目录里保持一致。
@@ -328,6 +307,54 @@ pub(crate) fn mix_water_sfx(
         }
     }
     drop(water);
+    Ok((water_wav, played))
+}
+
+/// 把这一遍渲染里真正播放过的进水 / 岩浆音效（见 [`dps::core::water::take_sfx_events`] 与
+/// [`dps::core::lava::take_sfx_events`]）混进渲染好的视频。
+///
+/// 这些音效由引擎实时播放（`sasa::Sfx`），而主 ffmpeg 进程在开跑前就要拿到三条 wav 轨，
+/// 所以只能等视频写完再补一遍：`-c:v copy` 只重混音频、不重编码画面，代价很小。
+/// 素材（[`dps::core::water::hit_sfx_bytes`] / [`dps::core::lava::sfx_bytes`]）是 44.1 kHz 的
+/// mp3，这里线性重采样到音轨的 48 kHz；事件时刻是引擎的**谱面时间**，按「音符音效」那套公式
+/// 换算成视频里的位置（`before_time + (t - play_start_time) * speed_time_ratio`）。
+/// 音量已由引擎按 `water_sfx_volume` / `lava_sfx_volume` 施加在事件里，这里不再乘全局
+/// `volume_sfx`（与实时播放一致）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mix_water_sfx(
+    ffmpeg: &str,
+    output_path: &Path,
+    events: &[(f64, usize, f32)],
+    lava_events: &[(f64, usize, f32)],
+    sfx_wav: Option<&Path>,
+    volume_sfx: f32,
+    sample_rate: u32,
+    video_length: f64,
+    before_time: f64,
+    speed_time_ratio: f64,
+    play_start_time: f64,
+    hires: bool,
+    force_limit: bool,
+    limit_threshold: f32,
+    sfx_channel_gain: &str,
+    separate_tracks: bool,
+) -> Result<()> {
+    let (water_wav, played) = write_water_sfx_wav(
+        ffmpeg,
+        events,
+        lava_events,
+        sample_rate,
+        video_length,
+        before_time,
+        speed_time_ratio,
+        play_start_time,
+    )?;
+    // 缺 `appendant.water.zip` / `appendant.lavafall.zip` 时这里没有素材，但**不能**因此整体
+    // 返回：真正的打击音轨（`sfx_wav`）也靠这趟 remux 混进视频，提前返回就等于把打击音整条
+    // 丢掉，成片只剩背景音（主 ffmpeg 那条打击轨是静音占位）。
+    if played == 0 && sfx_wav.is_none() {
+        return Ok(());
+    }
 
     // 4) remux：视频流原样 copy，把进水音轨 / 打击音轨混进原音轨
     let mut chain = String::new();

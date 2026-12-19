@@ -67,6 +67,8 @@ const ALLOWED: &[(&str, Kind)] = &[
     ("renderLineExtra", Kind::Bool),
     ("hideNotesOnNegativeLineAlpha", Kind::Bool),
     ("renderNote", Kind::Bool),
+    // 转谱产物自带：Riztime 合并默认打开按键描边（见 `riztime_merge.rs`）
+    ("noteOutline", Kind::Bool),
     ("renderDoubleHint", Kind::Bool),
     ("renderPendingNote", Kind::Bool),
     // 拉伸按键优化：转谱产物自带这一条，保证换到渲染页也按拆片画
@@ -282,9 +284,9 @@ pub fn write_generated(
     info: Option<&ChartInfo>,
 ) -> Result<()> {
     let file = std::fs::File::open(source)
-        .with_context(|| format!("打不开谱面 {}", source.display()))?;
+        .with_context(|| format!("无法识别为谱面：打不开 {}", source.display()))?;
     let mut archive = zip::ZipArchive::new(file)
-        .with_context(|| format!("{} 不是合法的 .pez", source.display()))?;
+        .with_context(|| format!("无法识别为谱面：{} 不是有效的 .pez", source.display()))?;
 
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
