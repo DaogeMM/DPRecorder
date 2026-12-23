@@ -5,7 +5,7 @@ use crate::{
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use dps::{
-    config::{Config, Mods},
+    config::Config,
     info::{difficulty_text_of, ChartInfo},
     scene::SimpleRecord,
 };
@@ -100,11 +100,6 @@ pub struct LocalChart {
     #[serde(default)]
     pub added: Option<DateTime<Utc>>,
     pub record: Option<SimpleRecord>,
-    #[serde(default)]
-    pub mods: Mods,
-    /// 谱面自己的 Mods 是否被玩家改过：没改过时套用设置页的「默认 Mods」。
-    #[serde(default)]
-    pub mods_customized: bool,
     /// 上次游玩这张谱面时的速度，`None` = 还没记过（用全局值）。
     #[serde(default)]
     pub speed: Option<f32>,
@@ -175,8 +170,6 @@ impl Data {
                     local_path: filename,
                     added: None,
                     record: None,
-                    mods: Mods::default(),
-                    mods_customized: false,
                     speed: None,
                     played_unlock: false,
                 });

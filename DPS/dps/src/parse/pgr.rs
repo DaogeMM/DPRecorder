@@ -358,6 +358,7 @@ fn parse_notes(r: f64, mut pgr: Vec<PgrNote>, _speed: &mut AnimFloatF64, height:
                 _ => ptl!(bail "unknown-note-type", "type" => pgr.kind),
             };
             let hitsound = HitSound::default_from_kind(&kind);
+            let depth = kind.depth();
             
             let note_color = match pgr.color {
                 Some(RGBColor(r, g, b)) => Color::from_rgba(r, g, b, 255),
@@ -384,6 +385,7 @@ fn parse_notes(r: f64, mut pgr: Vec<PgrNote>, _speed: &mut AnimFloatF64, height:
                     pgr.speed
                 },
                 height,
+                depth,
 
                 above,
                 multiple_hint: false,
@@ -395,8 +397,6 @@ fn parse_notes(r: f64, mut pgr: Vec<PgrNote>, _speed: &mut AnimFloatF64, height:
                 protected: false,
                 hidden: false,
                 pure_config_noise: false,
-                water: Default::default(),
-                lava: Default::default(),
                 rotary_arc: None,
                 hold_path: None,
             })
@@ -461,6 +461,7 @@ fn parse_judge_line(mut pgr: PgrJudgeLine, max_time: f64, format_version: u32) -
         rotate_with_parent: false,
         anchor: [0.5, 0.5],
         z_index: 0,
+        depth: 2.,
         show_below: false,
         length: None,
         attach_ui: None,

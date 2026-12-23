@@ -754,7 +754,7 @@ mod tests {
 		let corner: Vec<usize> = (0..ICON_SIDE as usize)
 			.flat_map(|y| (0..ICON_SIDE as usize).map(move |x| (x, y)))
 			.filter(|(x, y)| *x > 120 && *y > 120)
-			.map(|(x, y)| (y * ICON_SIDE as usize + x))
+			.map(|(x, y)| y * ICON_SIDE as usize + x)
 			.collect();
 		assert!(corner
 			.iter()

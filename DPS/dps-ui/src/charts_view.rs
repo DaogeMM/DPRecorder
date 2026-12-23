@@ -314,23 +314,15 @@ impl ChartsView {
                             continue;
                         }
                         let download_path = chart.info.id.map(|it| format!("download/{it}"));
-                        // 谱面没改过 Mods 时用设置页的「默认 Mods」；速度只在开启「记住谱面速度」时带进来。
-                        let (mods, chart_speed) = {
+                        // 速度只在开启「记住谱面速度」时带进来；Mods 始终使用全局设置。
+                        let chart_speed = {
                             let data = get_data();
                             let local = data.charts.iter().find(|it| Some(&it.local_path) == download_path.as_ref());
-                            let mods = local.map_or(data.config.mods, |it| {
-                                if it.mods_customized {
-                                    it.mods
-                                } else {
-                                    data.config.mods
-                                }
-                            });
-                            let speed = if data.config.remember_chart_speed {
+                            if data.config.remember_chart_speed {
                                 local.and_then(|it| it.speed)
                             } else {
                                 None
-                            };
-                            (mods, speed)
+                            }
                         };
                         let scene = SongScene::new(
                             chart.clone(),
@@ -347,7 +339,6 @@ impl ChartsView {
                             },
                             Arc::clone(&self.icons),
                             self.rank_icons.clone(),
-                            mods,
                             chart_speed,
                         );
                         self.transit = Some(TransitState {

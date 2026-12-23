@@ -159,11 +159,6 @@ export interface RenderConfig {
   effectChartInput: boolean;
   allGood: boolean;
   allBad: boolean;
-  /** 「落点模拟」：AUTOPLAY 下长条按下时把落点钉在按键当时的中心，之后判定照着这个固定落点
-   *  模拟真实手感（落点移出判定范围并持续一小会儿就会断连），不再是无条件 Perfect。 */
-  touchSim: boolean;
-  /** 「落点宽度」：落点的半径（谱面坐标，画成半透明蓝色球）。0 = 跟随判定范围。 */
-  touchSimWidth: number;
   fps: number;
   hardwareAccel: boolean;
   /** 高性能模式：勾选后渲染时尽量把工作交给 GPU（高能显卡偏好 + 帧读回翻转省掉 ffmpeg 的 CPU vflip）。
@@ -639,45 +634,6 @@ export interface RenderConfig {
   /** 噪域复用：把几何与动画形状相同的噪域条目认成同一个噪域的多次出现，编号共享 */
   blockAreaReuse: boolean;
   blockAreaLava: boolean;
-  waterScreen: boolean;
-  waterOpacity: number;
-  waterFlowSpeed: number;
-  waterCellScale: number;
-  waterHp: number;
-  waterDrownDelay: number;
-  waterDamage: number;
-  waterDamageInterval: number;
-  waterDeathTime: number;
-  waterDeathParticles: number;
-  waterSfxVolume: number;
-  /** 受伤 / 死亡音效的并发上限（1~8） */
-  waterSfxMax: number;
-  /** 谱面进岩浆：打击按键后从屏幕上缘垂下岩浆块，碰到就点燃按键、持续扣血 */
-  lavaFall: boolean;
-  /** 岩浆的不透明度（0~1） */
-  lavaOpacity: number;
-  /** 岩浆往下蔓延的速度（屏幕高 / 秒） */
-  lavaFlowSpeed: number;
-  /** 一块岩浆的半宽（屏幕宽的一半 = 1） */
-  lavaBlobSize: number;
-  /** 一块岩浆最长能垂多长（屏幕高的几分之几） */
-  lavaLength: number;
-  /** 按键的血量：被点燃后要扣掉这么多血才烧死 */
-  lavaHp: number;
-  /** 灼烧延迟（秒）：碰到岩浆后先烧这么久才开始扣血 */
-  lavaBurnDelay: number;
-  /** 每次扣血扣多少 */
-  lavaDamage: number;
-  /** 扣血间隔（秒） */
-  lavaDamageInterval: number;
-  /** 烧死动画时长（秒） */
-  lavaDeathTime: number;
-  /** 烧死时散落的粒子数 */
-  lavaDeathParticles: number;
-  /** 灼烧 / 受击音效的音量（0~1） */
-  lavaSfxVolume: number;
-  /** 灼烧 / 受击音效的并发上限（1~8） */
-  lavaSfxMax: number;
   /** 强制定位：忽略谱面自带的噪域，整屏铺一块噪域，并在每个按键周围挖掉一个矩形 */
   blockAreaForcePosition: boolean;
   /** 强制定位：按键矩形的高度 = 该值 × 屏幕高度（默认 0.2 = 20% 屏高） */
@@ -799,7 +755,7 @@ export interface RenderConfig {
   pureConfigChartNoiseDelay: number;
   /** 「定轨谱面」：把所有判定线拍平成一条横向基准线，按键按判定时刻吸附到固定轨道（谱面文件不受影响） */
   fixedLaneChart: boolean;
-  /** 「Rizline · Phi 样式」：Rizline 谱面改用 Phigros 的判定线与按键材质预览，不画 Rizline 的演出线 */
+  /** 「Rizline · Phi 样式」：固定开启；Rizline 谱面统一使用 Phigros 的按键材质与界面 */
   rizlinePhiStyle: boolean;
   /** 「定轨谱面」相邻轨道间隔：屏宽的几成，0.14 = 屏宽 14% */
   fixedLaneGap: number;

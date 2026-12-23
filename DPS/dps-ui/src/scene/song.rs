@@ -154,7 +154,6 @@ enum SideContent {
     Edit,
     Leaderboard,
     Info,
-    Mods,
 }
 
 impl SideContent {
@@ -163,7 +162,6 @@ impl SideContent {
             Self::Edit => 0.84,
             Self::Leaderboard => 0.94,
             Self::Info => 0.75,
-            Self::Mods => 0.8,
         }
     }
 }
@@ -221,12 +219,8 @@ pub struct SongScene {
     edit_btn: RectButton,
     edit_scroll: Scroll,
 
-    mods: Mods,
     /// 这张谱面记住的速度（「记住谱面速度」关掉时恒为 `None`，见 `charts_view`）。
     speed: Option<f32>,
-    mod_btn: RectButton,
-    mod_scroll: Scroll,
-    mod_btns: Vec<(DRectButton, bool)>,
 
     side_content: SideContent,
     side_enter_time: f32,
@@ -276,7 +270,6 @@ impl SongScene {
         local_path: Option<String>,
         icons: Arc<Icons>,
         rank_icons: [SafeTexture; 8],
-        mods: Mods,
         speed: Option<f32>,
     ) -> Self {
         if let Some(path) = &local_path {
@@ -385,11 +378,7 @@ impl SongScene {
             edit_btn: RectButton::new(),
             edit_scroll: Scroll::new(),
 
-            mods,
             speed,
-            mod_btn: RectButton::new(),
-            mod_scroll: Scroll::new(),
-            mod_btns: Vec::new(),
 
             side_content: SideContent::Edit,
             side_enter_time: f32::INFINITY,
@@ -547,8 +536,6 @@ impl SongScene {
                         local_path,
                         added: Some(Utc::now()),
                         record: None,
-                        mods: Mods::default(),
-                        mods_customized: false,
                         speed: None,
                         played_unlock: false,
                     })
@@ -661,7 +648,15 @@ impl SongScene {
                     .iter()
                     .find(|it| it.local_path == *local_path)
                     .is_some_and(|it| it.info.has_unlock && !it.played_unlock));
-        self.scene_task = Self::global_launch(self.info.id, local_path, self.mods, self.speed, mode, None, is_unlock)?;
+        self.scene_task = Self::global_launch(
+            self.info.id,
+            local_path,
+            get_data().config.mods,
+            self.speed,
+            mode,
+            None,
+            is_unlock,
+        )?;
         Ok(())
     }
 
@@ -1037,90 +1032,6 @@ impl SongScene {
         });
     }
 
-    fn side_mods(&mut self, ui: &mut Ui, rt: f32) {
-        let pad = 0.03;
-        ui.dx(pad);
-        ui.dy(0.03);
-        let width = self.side_content.width() - pad;
-        self.mod_scroll.size((width - pad, ui.top * 2. - 0.06));
-        self.mod_scroll.render(ui, |ui| {
-            const ITEM_HEIGHT: f32 = 0.15;
-            let mut h = 0.;
-            macro_rules! dy {
-                ($e:expr) => {{
-                    let dy = $e;
-                    h += dy;
-                    ui.dy(dy);
-                }};
-            }
-            dy!(ui.text(tl!("mods")).size(0.8).draw().h + 0.02);
-            let rh = ITEM_HEIGHT * 3. / 5.;
-            let rr = Rect::new(width - 0.24, (ITEM_HEIGHT - rh) / 2., 0.2, rh);
-            let mut index = 0;
-            let mut item = |title: Cow<'_, str>, subtitle: Option<Cow<'_, str>>, flag: Mods| {
-                const TITLE_SIZE: f32 = 0.6;
-                const SUBTITLE_SIZE: f32 = 0.35;
-                const LEFT: f32 = 0.03;
-                const PAD: f32 = 0.01;
-                const SUB_MAX_WIDTH: f32 = 1.;
-                if let Some(subtitle) = subtitle {
-                    let r1 = ui.text(Cow::clone(&title)).size(TITLE_SIZE).measure();
-                    let r2 = ui
-                        .text(Cow::clone(&subtitle))
-                        .size(SUBTITLE_SIZE)
-                        .max_width(SUB_MAX_WIDTH)
-                        .no_baseline()
-                        .measure();
-                    let h = r1.h + PAD + r2.h;
-                    ui.text(subtitle)
-                        .pos(LEFT, (ITEM_HEIGHT + h) / 2.)
-                        .anchor(0., 1.)
-                        .size(SUBTITLE_SIZE)
-                        .max_width(SUB_MAX_WIDTH)
-                        .color(semi_white(0.6))
-                        .draw();
-                    ui.text(title).pos(LEFT, (ITEM_HEIGHT - h) / 2.).no_baseline().size(TITLE_SIZE).draw();
-                } else {
-                    ui.text(title)
-                        .pos(LEFT, ITEM_HEIGHT / 2.)
-                        .anchor(0., 0.5)
-                        .no_baseline()
-                        .size(TITLE_SIZE)
-                        .draw();
-                }
-                if self.mod_btns.len() <= index {
-                    self.mod_btns.push(Default::default());
-                }
-                let (btn, clicked) = &mut self.mod_btns[index];
-                if *clicked {
-                    *clicked = false;
-                    self.mods.toggle(flag);
-                }
-                let on = self.mods.contains(flag);
-                let oh = rr.h;
-                let (r, path) = btn.build(ui, rt, rr);
-                let ct = r.center();
-                ui.fill_path(&path, if on { WHITE } else { ui.background() });
-                ui.text(if on { ttl!("switch-on") } else { ttl!("switch-off") })
-                    .pos(ct.x, ct.y)
-                    .anchor(0.5, 0.5)
-                    .no_baseline()
-                    .size(0.5 * (1. - (1. - r.h / oh).powf(1.3)))
-                    .max_width(r.w)
-                    .color(if on { Color::new(0.3, 0.3, 0.3, 1.) } else { WHITE })
-                    .draw();
-                dy!(ITEM_HEIGHT);
-                index += 1;
-            };
-            item(tl!("mods-autoplay"), Some(tl!("mods-autoplay-sub")), Mods::AUTOPLAY);
-            item(tl!("mods-flip-x"), Some(tl!("mods-flip-x-sub")), Mods::FLIP_X);
-            item(tl!("mods-fade-out"), Some(tl!("mods-fade-out-sub")), Mods::FADE_OUT);
-            item(tl!("mods-full-screen-judge"), None, Mods::FULL_SCREEN_JUDGE);
-            item(tl!("mods-strict-judge"), Some(tl!("mods-strict-judge-sub")), Mods::STRICT_JUDGE);
-            (width, h)
-        });
-    }
-
     fn save_edit(&mut self) {
         let Some(edit) = &self.info_edit else { unreachable!() };
         let info = edit.info.clone();
@@ -1278,15 +1189,6 @@ impl Scene for SongScene {
         if !self.side_enter_time.is_infinite() {
             if self.side_enter_time > 0. && tm.real_time() as f32 > self.side_enter_time + EDIT_TRANSIT {
                 if touch.position.x < 1. - self.side_content.width() && touch.phase == TouchPhase::Started && self.save_task.is_none() {
-                    if matches!(self.side_content, SideContent::Mods) {
-                        let chart = &mut get_data_mut().charts[get_data().find_chart_by_path(self.local_path.as_deref().unwrap()).unwrap()];
-                        if chart.mods != self.mods {
-                            chart.mods = self.mods;
-                            // 改过就记下来，之后这张谱面不再跟随设置页的「默认 Mods」。
-                            chart.mods_customized = true;
-                            save_data()?;
-                        }
-                    }
                     self.side_enter_time = -tm.real_time() as _;
                     return Ok(true);
                 }
@@ -1330,18 +1232,6 @@ impl Scene for SongScene {
                             return Ok(true);
                         }
                     }
-                    SideContent::Mods => {
-                        if self.mod_scroll.touch(touch, t) {
-                            return Ok(true);
-                        }
-                        let rt = tm.real_time() as _;
-                        for (btn, clicked) in &mut self.mod_btns {
-                            if btn.touch(touch, rt) {
-                                *clicked = true;
-                                return Ok(true);
-                            }
-                        }
-                    }
                 }
             }
             return Ok(false);
@@ -1374,12 +1264,6 @@ impl Scene for SongScene {
                 info.id = self.info.id;
                 self.info_edit = Some(ChartInfoEdit::new(info));
                 self.side_content = SideContent::Edit;
-                self.side_enter_time = tm.real_time() as _;
-                return Ok(true);
-            }
-            if self.mod_btn.touch(touch) {
-                button_hit();
-                self.side_content = SideContent::Mods;
                 self.side_enter_time = tm.real_time() as _;
                 return Ok(true);
             }
@@ -1715,9 +1599,6 @@ impl Scene for SongScene {
             }
             SideContent::Info => {
                 self.info_scroll.update(t);
-            }
-            SideContent::Mods => {
-                self.mod_scroll.update(t);
             }
         }
         if CONFIRM_UPLOAD.fetch_and(false, Ordering::Relaxed) {
@@ -2165,8 +2046,7 @@ impl Scene for SongScene {
             if click.is_some() {
                 self.menu_click = click;
             }
-            // MODS 扳手与信息页入口都已隐藏：按钮收成零尺寸，避免还能点到。
-            self.mod_btn.set(ui, Rect::new(0., 0., 0., 0.));
+            // 信息页入口已隐藏：按钮收成零尺寸，避免还能点到。
             self.info_btn.set(ui, Rect::new(0., 0., 0., 0.));
         });
         ui.scissor(None);
@@ -2197,10 +2077,6 @@ impl Scene for SongScene {
                     }
                     SideContent::Info => {
                         self.side_info(ui, rt);
-                        Ok(())
-                    }
-                    SideContent::Mods => {
-                        self.side_mods(ui, rt);
                         Ok(())
                     }
                 }

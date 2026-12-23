@@ -34,12 +34,6 @@ pub const RETRI: &str = "appendant.retri";
 /// 材质包：「岩浆噪域」用的下界岩贴图与岩浆帧。
 pub const LAVA: &str = "appendant.lava";
 
-/// 材质包：「屏幕进水」用的水面贴图与受伤音效。
-pub const WATER: &str = "appendant.water";
-
-/// 材质包：「谱面进岩浆」用的岩浆帧、灼烧音效与受伤音效。
-pub const LAVAFALL: &str = "appendant.lavafall";
-
 /// 演出包：「痉挛SP」谱面里顶替正中判定线的几张插画。
 pub const SPAS: &str = "appendant.spas";
 
@@ -82,12 +76,6 @@ pub const MILTHM_FILES: &[&str] = &["milthm.ttf", "milthm_pro.png", "milthm_paus
 
 /// 「岩浆噪域」材质包的必需文件。
 pub const LAVA_FILES: &[&str] = &["netherrock.png", "lava.gif"];
-
-/// 「屏幕进水」材质包的必需文件。
-pub const WATER_FILES: &[&str] = &["water.png", "hit/hit-1.mp3", "hit/hit-2.mp3"];
-
-/// 「谱面进岩浆」材质包的必需文件：岩浆帧、灼烧音效与两个受伤音效。
-pub const LAVAFALL_FILES: &[&str] = &["lava.gif", "hit/fire.mp3", "hit/hit-1.mp3", "hit/hit-2.mp3"];
 
 /// 「痉挛SP」演出包的必需文件。
 pub const SPAS_FILES: &[&str] = &["spasmodic_chan.png", "mopemope.png", "guang.png"];
@@ -283,27 +271,6 @@ pub fn has_files(pack: &Path, files: &[&'static str]) -> bool {
     files.iter().all(|path| has_entry(pack, path))
 }
 
-/// 「屏幕进水」的水面贴图（16×16 PNG）。
-pub fn water_image() -> Option<Vec<u8>> {
-    entry(WATER, "water.png")
-}
-
-/// 「屏幕进水」的受伤音效（`hit/hit-1.mp3`、`hit/hit-2.mp3`）。缺哪个就少哪个。
-pub fn hit_sfx() -> Vec<Vec<u8>> {
-    ["hit/hit-1.mp3", "hit/hit-2.mp3"].into_iter().filter_map(|path| entry(WATER, path)).collect()
-}
-
-/// 「谱面进岩浆」的岩浆帧（32×32、16 帧的 GIF）。
-pub fn lavafall_image() -> Option<Vec<u8>> {
-    entry(LAVAFALL, "lava.gif")
-}
-
-/// 「谱面进岩浆」的音效：下标 0 是灼烧音效（`hit/fire.mp3`），1、2 是受伤音效
-/// （`hit/hit-1.mp3`、`hit/hit-2.mp3`）。缺哪个就少哪个，调用方按取到的下标记事件。
-pub fn lavafall_sfx() -> Vec<Vec<u8>> {
-    ["hit/fire.mp3", "hit/hit-1.mp3", "hit/hit-2.mp3"].into_iter().filter_map(|path| entry(LAVAFALL, path)).collect()
-}
-
 /// 「岩浆噪域」没生效那一段的下界岩贴图（16×16 PNG）。
 pub fn netherrock_image() -> Option<Vec<u8>> {
     entry(LAVA, "netherrock.png")
@@ -379,19 +346,19 @@ mod tests {
     #[test]
     fn zip_wins_and_missing_files_are_listed() {
         let root = temp_root("zip");
-        let zip_path = root.join(format!("{WATER}.zip"));
+        let zip_path = root.join(format!("{LAVA}.zip"));
         let file = std::fs::File::create(&zip_path).unwrap();
         let mut zip = zip::ZipWriter::new(file);
-        for entry in ["water.png", "hit/hit-1.mp3"] {
+        for entry in ["netherrock.png"] {
             zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
             std::io::Write::write_all(&mut zip, b"x").unwrap();
         }
         zip.finish().unwrap();
-        std::fs::create_dir_all(root.join(WATER)).unwrap();
+        std::fs::create_dir_all(root.join(LAVA)).unwrap();
 
-        assert_eq!(pack_in(&root, WATER), Some(zip_path.clone()));
-        assert_eq!(missing_files(&zip_path, WATER_FILES), vec!["hit/hit-2.mp3"]);
-        assert!(!has_files(&zip_path, WATER_FILES));
+        assert_eq!(pack_in(&root, LAVA), Some(zip_path.clone()));
+        assert_eq!(missing_files(&zip_path, LAVA_FILES), vec!["lava.gif"]);
+        assert!(!has_files(&zip_path, LAVA_FILES));
 
         let _ = std::fs::remove_dir_all(&root);
     }

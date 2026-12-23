@@ -3,7 +3,7 @@ use crate::ext::{get_viewport, screen_aspect};
 use anyhow::{anyhow, bail, Result};
 use macroquad::prelude::*;
 use macroquad::texture::RenderTarget;
-use miniquad::UniformType;
+use miniquad::{BlendFactor, BlendState, BlendValue, Equation, PipelineParams, UniformType};
 use once_cell::sync::Lazy;
 use phf::phf_map;
 use regex::Regex;
@@ -171,6 +171,47 @@ pub struct Effect {
     uniforms: Vec<Box<dyn Uniform>>,
     pub global: bool,
     pub(crate) chart_only: bool,
+    /// PhiZone 的 `targetRange`：只让深度落在 `[min, max)` 的对象受这个着色器影响。
+    pub target_range: Option<(f32, f32)>,
+}
+
+/// 把一张透明层按预乘 alpha 叠回谱面画面的合成材质。
+pub(super) struct LayerCompositor {
+    pub material: Material,
+}
+
+impl LayerCompositor {
+    pub fn new() -> Self {
+        let blend = BlendState::new(
+            Equation::Add,
+            BlendFactor::One,
+            BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+        );
+        let material = load_material(
+            VERTEX_SHADER,
+            LAYER_COMPOSITE_FRAGMENT_SHADER,
+            MaterialParams {
+                pipeline_params: PipelineParams {
+                    color_blend: Some(blend),
+                    alpha_blend: Some(blend),
+                    ..Default::default()
+                },
+                uniforms: vec![
+                    ("UVScale".to_owned(), UniformType::Float2),
+                    ("ChartInputUV".to_owned(), UniformType::Float4),
+                ],
+                textures: vec!["layerTexture".to_owned()],
+            },
+        )
+        .expect("failed to load layer composite material");
+        Self { material }
+    }
+}
+
+impl Drop for LayerCompositor {
+    fn drop(&mut self) {
+        self.material.delete();
+    }
 }
 
 impl Effect {
@@ -249,6 +290,16 @@ impl Effect {
                 )
             })
             .collect::<Result<Vec<Box<dyn Uniform>>>>()?;
+        // PhiZone 的后期着色器常只写 `gl_FragColor.rgb`（灰度、亮度、色散等），
+        // alpha 保持未赋值。原模拟器最后画到不透明画布上看不出问题，但这里谱面 /
+        // 界面是带 alpha 的渲染目标，按 alpha 合成时未赋值的 0 会把目标对象变成
+        // 透明（屏幕上就是黑色剪影）。先把输出初始化为输入贴图，让没写到的通道
+        // 保留来源值；显式写入 alpha 的着色器（invis、patch 等）不受影响。
+        static MAIN_REGEX: Lazy<Regex> = Lazy::new(|| Regex::new(r"void\s+main\s*\(").unwrap());
+        let main_renamed = MAIN_REGEX.replacen(shader, 1, "void dpr_effect_main(");
+        let wrapped_shader = format!(
+            "{main_renamed}\nvoid main() {{ gl_FragColor = texture2D(screenTexture, uv); dpr_effect_main(); }}\n"
+        );
         let mut ocurred_uniforms = HashSet::new();
         let mut new_uniforms = Vec::new();
         let mut add_uniform = |(name, its_type): (String, UniformType)| {
@@ -272,7 +323,7 @@ impl Effect {
             defaults,
             material: load_material(
                 VERTEX_SHADER,
-                shader,
+                &wrapped_shader,
                 MaterialParams {
                     uniforms: new_uniforms,
                     textures: vec!["screenTexture".to_owned()],
@@ -282,6 +333,7 @@ impl Effect {
             uniforms,
             global,
             chart_only: false,
+            target_range: None,
         })
     }
 
@@ -299,7 +351,27 @@ impl Effect {
         self.time_range.contains(&self.t)
     }
 
+    /// 是否把界面层（深度 `8..16`）当作 `targetRange` 的目标之一。
+    pub(crate) fn targets_ui(&self) -> bool {
+        self.target_range.is_some_and(|(min, max)| min < 16. && max > 8.)
+    }
+
+    /// 是否把判定线 / 音符层（深度 `2..8`）当作 `targetRange` 的目标之一。
+    pub(crate) fn targets_chart(&self) -> bool {
+        self.target_range.is_none_or(|(min, max)| min < 8. && max > 2.)
+    }
+
+    /// 把效果整层作用于当前渲染目标，不按 `targetRange` 掩码合成。
+    /// 界面层单独绘制时用它：整个界面层就是目标，不存在掩码。
+    pub(crate) fn render_unmasked(&self, res: &mut Resource, chart_rect: (i32, i32, i32, i32)) {
+        self.render_inner(res, chart_rect);
+    }
+
     pub fn render(&self, res: &mut Resource, chart_rect: (i32, i32, i32, i32)) {
+        self.render_inner(res, chart_rect);
+    }
+
+    fn render_inner(&self, res: &mut Resource, chart_rect: (i32, i32, i32, i32)) {
         if !self.is_active() {
             return;
         }
@@ -327,6 +399,7 @@ impl Effect {
         let x1 = (x + w).clamp(x0, width as i32);
         let y1 = (y + h).clamp(y0, height as i32);
         let clip = (res.config.effect_chart_input && self.chart_only && !cfg!(target_arch = "wasm32")
+            && self.target_range.is_none()
             && (x0, y0, x1, y1) != (0, 0, width as i32, height as i32))
             .then_some((x0, height as i32 - y1, x1 - x0, y1 - y0));
         if clip.is_some_and(|(_, _, w, h)| w == 0 || h == 0) {
@@ -414,11 +487,69 @@ impl Effect {
     }
 }
 
+/// `targetRange` 作用到界面层时使用的一张透明界面层缓冲，以及把它按预乘
+/// alpha 混回谱面画面的合成材质。
+pub(crate) struct UiLayer {
+    pub dim: (u32, u32),
+    pub target: super::MSRenderTarget,
+    pub material: Material,
+}
+
+impl UiLayer {
+    pub fn new(dim: (u32, u32)) -> Self {
+        let blend = BlendState::new(
+            Equation::Add,
+            BlendFactor::One,
+            BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+        );
+        let material = load_material(
+            VERTEX_SHADER,
+            UI_COMPOSITE_FRAGMENT_SHADER,
+            MaterialParams {
+                pipeline_params: PipelineParams {
+                    color_blend: Some(blend),
+                    alpha_blend: Some(blend),
+                    ..Default::default()
+                },
+                uniforms: vec![
+                    ("UVScale".to_owned(), UniformType::Float2),
+                    ("ChartInputUV".to_owned(), UniformType::Float4),
+                ],
+                textures: vec!["uiTexture".to_owned()],
+            },
+        )
+        .expect("failed to load UI layer composite material");
+        Self {
+            dim,
+            target: super::MSRenderTarget::new(dim, 1),
+            material,
+        }
+    }
+}
+
+const UI_COMPOSITE_FRAGMENT_SHADER: &str = r#"#version 100
+precision mediump float;
+varying vec2 uv;
+uniform sampler2D uiTexture;
+
+void main() {
+    gl_FragColor = texture2D(uiTexture, uv);
+}"#;
+
 impl Drop for Effect {
     fn drop(&mut self) {
         self.material.delete();
     }
 }
+
+const LAYER_COMPOSITE_FRAGMENT_SHADER: &str = r#"#version 100
+precision mediump float;
+varying vec2 uv;
+uniform sampler2D layerTexture;
+
+void main() {
+    gl_FragColor = texture2D(layerTexture, uv);
+}"#;
 
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 position;

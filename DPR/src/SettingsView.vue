@@ -13,7 +13,7 @@ import { useI18n } from 'vue-i18n';
 useI18n();
 const { t } = useI18n();
 
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { DEFAULT_APP_CONFIG, type AppConfig } from './model';
 import * as dialog from '@tauri-apps/plugin-dialog';
@@ -27,6 +27,7 @@ import PhiGroup from './components/PhiGroup.vue';
 import BilibiliIcon from './components/BilibiliIcon.vue';
 import { useStorage } from '@vueuse/core';
 import { finishPageLoad } from './pageLoad';
+import { resetWorkingConfig } from './config/workingConfig';
 
 // 「PEZ 默认打开方式」那一行左侧的图标：就是程序自己的图标（窗口图标也来自这张图），
 // 所以关联出去的文件图标与程序图标永远一致。
@@ -81,15 +82,11 @@ function normalizeConfig() {
 }
 
 /* ---------------------- 改一下就自动保存 ----------------------
-   改完立刻自己落盘、也不用再点一次，所以标题右边那枚保存图标已经删了
-   （`saveConfig()` 还留着：重置对话框那颗「确认」要它，
-   那条路径需要「校验 + 立刻落盘」）。
-   两处刻意与 `saveConfig()` 不同：
-     - **不弹**校验失败 / 保存成功的 toast（字段错误本来就显示在控件下面），
-     - 保存后**不回读**（`updateConfig()` 回读会让下面的 watch 再触发一次，白转一圈）。
-   `autosaveStarted` 只在首屏把配置读回来之后才打开 —— 否则 `updateConfig()` 那一次赋值
+   改完立刻落盘、不弹校验失败或保存成功的 toast（字段错误显示在控件下面），保存后也不回读
+   （`updateConfig()` 回读会让下面的 watch 再触发一次）。
+   `autosaveStarted` 只在首屏把配置读回来之后才打开，否则 `updateConfig()` 那一次赋值
    自己就会先存一遍。
-   这里不再做防抖：早先攒 600ms 再存，用户在延迟窗口里切页面/关窗口就会丢掉最后一次改动。 */
+   这里不做防抖：切页面或关窗口时，延迟窗口里的最后一次改动会丢。 */
 let autosaveStarted = false;
 
 async function autoSaveConfig() {
@@ -282,51 +279,13 @@ const ffmpegPathShown = computed({
   set: (value: string) => { config.value.ffmpegPath = value || null; },
 });
 
-async function saveConfig() {
-  if (!(await form.value!.validate()).valid) {
-    toast(t('has-error'), 'error');
-    return null;
-  }
-  if (config.value.outputDir) {
-    try {
-      await invoke('test_output_dir', { dir: config.value.outputDir });
-    } catch (e) {
-      toastError(e);
-      return null;
-    }
-  }
-  normalizeConfig();
-
-  try {
-    await invoke('save_config', { config: config.value });
-  } catch (e) {
-    toastError(e);
-  }
-
-  updateConfig();
-  // 这条路只剩「重置 → 确认」在用，重置成功不必再弹一条绿色「保存成功」
-  // （失败时的红字由上面两条 catch 负责）。
-}
-
 const resetDialog = ref(false);
-/* 「重置」现在只有一个按钮：确认后把**写死的默认值**（`DEFAULT_APP_CONFIG`，不去读配置文件）
-   直接填回设置，再走一遍 `saveConfig()` 立刻落盘 —— 不再等自动保存那 600ms 防抖，所以旧的
-   两个选项（仅重置配置 / 重置并保存所有配置）合并成了一个。`saveConfig()` 自带表单校验与
-   输出目录检查，失败时只弹错误提示、不写文件。 */
-async function resetConfig() {
-  // 浅拷贝：`DEFAULT_APP_CONFIG` 里的值都是字符串/布尔/null，直接赋同一个对象会让之后
-  // 在界面上改设置时把那份「写死的默认值」本身改掉（下次重置就不是默认值了）。
-  config.value = { ...DEFAULT_APP_CONFIG };
-  // 这一组里还有两项**纯界面偏好**（存 localStorage、不进 `config.toml`，见下面的
-  // `listExpand` / `stripWidth`）：重置如果放着它们不管，用户会看到重置完开关还是关的、
-  // 滑杆还停在原来那格。所以一并填回各自的默认值（✅ / 15）。
-  listExpand.value = LIST_EXPAND_DEFAULT;
-  stripWidth.value = STRIP_WIDTH_DEFAULT;
-  nextTick(() => {
-    form.value?.resetValidation();
-  });
+/* 「重置」按钮只重置配置页：清掉渲染页保存在 localStorage 的工作配置，下次进入渲染页时
+   按出厂默认值重新初始化；设置页自己的配置（`config.toml` 与两项界面偏好 `listExpand` /
+   `stripWidth`）保持原样。 */
+function resetConfig() {
+  resetWorkingConfig();
   resetDialog.value = false;
-  await saveConfig();
 }
 
 async function selectDir(title: string) {
@@ -644,6 +603,8 @@ const upstreamProjects = [
   { repo: 'CHCAT1320/re-ch-rzl-rust', url: 'https://github.com/CHCAT1320/re-ch-rzl-rust', desc: 'about-proj-re-ch-rzl-rust' },
   // Milthm 渲染器（GPL-3.0）：Milthm UI 的 HUD、判定线、命中特效与背景处理参考它
   { repo: 'Maturing-Etern/Mil-Recorder', url: 'https://github.com/Maturing-Etern/Mil-Recorder', desc: 'about-proj-mil-recorder' },
+  // PhiZone 播放器（MPL-2.0）：内置片段着色器与自定义着色器约定取自它
+  { repo: 'PhiZone/player', url: 'https://github.com/PhiZone/player', desc: 'about-proj-phizone-player' },
 ];
 
 /** 上游依赖里的自定义 fork（`NOTICE` 第 1 节末尾那四个，都在 `github.com/2278535805/` 下） */

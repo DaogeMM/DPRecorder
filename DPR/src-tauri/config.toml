@@ -264,19 +264,6 @@ blockAreaDisplaceBlend = 0.411    # 明暗对比：填充里噪声阴影的浓�
 directBlockHollow = false     # 直接镂空：旧简化模式的遗留开关，原生路径下不再有作用
 blockAreaDistort = true       # 噪域扭曲：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度
 
-waterScreen = false          # 屏幕进水：整屏盖一层 MC 水贴图（最上层，压在判定线/音符/UI 之上）+ 按键血量系统（高一栏「更多」）
-waterOpacity = 0.5           # 水的透明度（0~1）
-waterFlowSpeed = 0.15        # 水的流速（屏幕高/秒，0 = 静止），贴图从上往下流动
-waterCellScale = 16.0         # 贴图格子大小：一格高 = 屏幕高 / 此值（16 = 1/16 屏高）
-waterHp = 1.0                 # 按键血量：按键出现在屏幕里就按扣血间隔掉血
-waterDrownDelay = 1.0        # 入水后多久才溺水（秒）：泡够这么久才开始掉血
-waterDamage = 1.0             # 每次扣血的血量（点）
-waterDamageInterval = 1.0    # 两次扣血之间的间隔（秒）：每这么多秒扣一次 waterDamage
-waterDeathTime = 0.5         # 按键死亡动画时长（秒）：常红 + 倾斜 + 淡出
-waterDeathParticles = 8.0     # 死亡时喷出的白色粒子数量
-waterSfxVolume = 0.5          # 受伤/死亡音效音量（0~1），随机取 assets/Minecraft/hit 里的音效
-waterSfxMax = 500.0           # 受伤/死亡音效并发上限（1~512）：同一时刻最多同时响几个，默认 500 等于不限
-
 aggressiveChart = true
 aggressiveNote = false
 aggressiveParticle = false

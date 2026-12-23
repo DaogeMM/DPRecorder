@@ -13,7 +13,6 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use dps::{
-    config::Mods,
     dir::Dir,
     ext::unzip_into,
     fs,
@@ -257,8 +256,6 @@ fn make_chart(local_path: String, info: ChartInfo, added: Option<DateTime<Utc>>)
         local_path,
         added,
         record: None,
-        mods: Mods::default(),
-        mods_customized: false,
         speed: None,
         played_unlock: false,
     }

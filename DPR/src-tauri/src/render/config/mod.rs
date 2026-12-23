@@ -69,11 +69,6 @@ pub struct RenderConfig {
     pub effect_chart_input: bool,
     pub all_good: bool,
     pub all_bad: bool,
-    /// 「落点模拟」（默认关闭）：AUTOPLAY 下长条按下时把落点钉在按键当时的中心，
-    /// 之后判定照着这个固定落点模拟真实手感（落点移出判定范围就会断连），不是无条件 Perfect。
-    pub touch_sim: bool,
-    /// 「落点宽度」：落点的半径（谱面坐标，画成半透明蓝色球，同时是断连判据）。0 = 跟随判定范围；默认 0.12。
-    pub touch_sim_width: f32,
     pub fps: u32,
     pub hardware_accel: bool,
     /// 高性能模式（默认关闭）：让渲染进程尽量把帧数据留在 GPU 侧。
@@ -182,7 +177,7 @@ pub struct RenderConfig {
     pub sfx_left_gain: f32,
     pub sfx_right_gain: f32,
     /// 「分离音轨」：音乐（含结尾曲）与按键音各输出一条音轨，不再混成一条。
-    /// 成片里音轨 0 = 音乐、1 = 按键音；进水 / 受伤音效跟着按键音那条。
+    /// 成片里音轨 0 = 音乐、1 = 按键音。
     pub separate_tracks: bool,
     /// 「立体按键」：按按键判定时的横向位置（-1..1）把打击音偏向对应声道。
     /// 居中时两侧增益都是 1（与关闭时一致），贴边时另一侧降到 0；只影响成片。
@@ -580,56 +575,6 @@ pub struct RenderConfig {
     /// 只在**没打开**「简化噪域」时生效，且只贴谱面里真实的普通噪域；打开时会把
     /// 「噪声斑点 / 噪域扭曲 / 噪域火花」当成关闭（默认关闭）
     pub block_area_lava: bool,
-    /// 「屏幕进水」总开关（高级 → 更多）：整屏盖一层 Minecraft 水的贴图（在噪域图层之后、压在判定线/音符/UI 之上），并启用「按键血量」系统。默认关闭。
-    pub water_screen: bool,
-    /// 水层的不透明度（0~1）。默认 `0.5`。
-    pub water_opacity: f32,
-    /// 水贴图向下流动的速度，单位「屏幕高 / 秒」；`0` 表示静止。默认 `0.15`。
-    pub water_flow_speed: f32,
-    /// 水贴图每格的尺寸：一格高 = 屏幕高 / 这个值（贴图是方形，格宽同格高）。默认 `16.`（1/16 屏高）。
-    pub water_cell_scale: f32,
-    /// 每个按键的血量（点）。按键只要被画在屏幕里，就会按下面的速度持续掉血，归零即「死亡」。默认 `1.`。
-    pub water_hp: f32,
-    pub water_drown_delay: f32,
-    /// 每次扣血的血量（点）。默认 `1.`。
-    pub water_damage: f32,
-    /// 两次扣血之间的间隔（秒）。默认 `1.`。
-    pub water_damage_interval: f32,
-    /// 按键死亡后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 `0.5`。
-    pub water_death_time: f32,
-    /// 按键死亡瞬间喷出的白色粒子数量。默认 `8.`。
-    pub water_death_particles: f32,
-    /// 按键受伤 / 死亡音效的音量（0~1）。默认 `0.5`。
-    pub water_sfx_volume: f32,
-    /// 受伤 / 死亡音效的并发上限（1~512）。默认 `500.`。
-    pub water_sfx_max: f32,
-    /// 「谱面进岩浆」总开关（高级 → 更多）：打击按键时在谱面上方留下一块岩浆，岩浆往下蔓延
-    /// 并下落，碰到岩浆的按键开始灼烧掉血。默认关闭。
-    pub lava_fall: bool,
-    /// 岩浆块的不透明度（0~1）。默认 `0.85`。
-    pub lava_opacity: f32,
-    /// 岩浆往下蔓延 / 下落的速度，单位「屏幕高 / 秒」。默认 `0.12`。
-    pub lava_flow_speed: f32,
-    /// 岩浆块的半宽（屏幕宽的一半 = `1.`）。默认 `0.12`。
-    pub lava_blob_size: f32,
-    /// 岩浆块长满之后的长度（屏幕高的几分之几）。默认 `0.35`。
-    pub lava_length: f32,
-    /// 每个按键的血量（点）。碰到岩浆后按下面的节奏持续掉血，归零即「烧死」。默认 `1.`。
-    pub lava_hp: f32,
-    /// 碰到岩浆之后要累计灼烧多久才开始掉血（秒）。默认 `1.`。
-    pub lava_burn_delay: f32,
-    /// 每次灼烧扣血的血量（点）。默认 `1.`。
-    pub lava_damage: f32,
-    /// 两次灼烧扣血之间的间隔（秒）。默认 `1.`。
-    pub lava_damage_interval: f32,
-    /// 按键烧死后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 `0.5`。
-    pub lava_death_time: f32,
-    /// 按键烧死瞬间喷出的白色粒子数量。默认 `8.`。
-    pub lava_death_particles: f32,
-    /// 灼烧 / 烧死音效的音量（0~1）。默认 `0.5`。
-    pub lava_sfx_volume: f32,
-    /// 灼烧音效的并发上限（1~512）。默认 `500.`。
-    pub lava_sfx_max: f32,
     /// 「噪域颜色」：简化噪域的颜色，默认 `#E61A1A`
     #[serde(with = "crate::color_hex")]
     pub block_area_color: [f32; 3],
@@ -749,7 +694,7 @@ pub struct RenderConfig {
     pub fixed_lane_chart: bool,
     /// 「Rizline · Phi 样式」：Rizline 谱面的按键换成 Phigros 的 TAP / HOLD / DRAG 材质，
     /// 界面也换成 DPS 自己的；判定线、轨道、演出与镜头缩放照谱面原样（见 dps 的 `rizline` 模块）。
-    /// 关闭时按键是 Rizline 的圆形材质、也不画 DPS 的 HUD。谱面文件不受影响，默认关闭。
+    /// 固定开启，不再提供关闭入口；谱面文件不受影响。
     pub rizline_phi_style: bool,
     /// 「定轨谱面」相邻轨道间隔：屏宽的几成，`0.14` 就是屏宽的 14%
     pub fixed_lane_gap: f32,
@@ -941,6 +886,8 @@ impl RenderConfig {
         // 旧任务与 CLI 配置都从这儿过，所以迁移只写这一处。
         let mut this = self.clone();
         this.migrate_fade();
+        // Rizline 谱面统一使用 Phi 样式，旧配置或预设里的关闭值不再生效。
+        this.rizline_phi_style = true;
         let mut value = serde_json::to_value(this).expect("渲染配置序列化");
         let map = value.as_object_mut().expect("渲染配置是对象");
         for (from, to) in Self::CONFIG_ALIASES {

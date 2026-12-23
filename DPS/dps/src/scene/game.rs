@@ -13,7 +13,7 @@ use super::{
 use crate::{
     bin::BinaryReader,
     config::{Config, Mods},
-    core::{format_bpm, BUFFER_SIZE, BadNote, Chart, ChartExtra, DigitStyle, Effect, Point, Resource, UIElement},
+    core::{format_bpm, BUFFER_SIZE, BadNote, Chart, ChartExtra, DigitStyle, Effect, MSRenderTarget, Point, Resource, UIElement},
     ext::{RectExt, SafeTexture, ScaleType, draw_text_aligned, draw_text_aligned_opt_width, ease_in_out_quartic, get_latency, parse_time, push_frame_time, screen_aspect, semi_white, validate_combo},
     fs::FileSystem,
     gyro::GYRO,
@@ -77,7 +77,7 @@ const UI_PAD: f32 = 0.018;
 /// 整块横向中心（进度条以它为中心横贯）。
 const UI_PANEL_CX: f32 = UI_RIGHT - UI_PANEL_W / 2.;
 /// 第 1 行（起止时间 + 三个按键）的中心 y。
-const UI_ROW_Y: f32 = 0.27;
+const UI_ROW_Y: f32 = 0.255;
 /// 暂停菜单三个按键：统一的字形高度、图标间距、点击判定半径，整行右对齐贴面板右内边。
 /// 三张素材留白差别很大（`back.png` 41×41 满是内容、`retry.png` 64×64 里图形只占 48×47、
 /// `resume.png` 200×200 里只占 113×140），所以下面带上各自的图形包围盒，
@@ -119,9 +119,11 @@ const UI_BAR_H: f32 = 0.02;
 const UI_BAR_HANDLE_H: f32 = 0.03;
 const UI_BAR_GRAB_HW: f32 = 0.022;
 const UI_BAR_CHEVRON_W: f32 = 0.014;
+/// 手柄抓取区伸出条身的高度：起止手柄向上、当前位置手柄向下，错开重叠好按。
+const UI_BAR_TAB_H: f32 = 0.022;
 /// 当前时间：第 3 行左对齐，和右边的速度控件同高。
 const UI_TIME_X: f32 = UI_LEFT + UI_PAD;
-const UI_TIME_Y: f32 = 0.405;
+const UI_TIME_Y: f32 = 0.415;
 /// 第 1 行起止时间的字号。
 const UI_TIME_SIZE: f32 = 0.28;
 /// 第 3 行「当前时间」和「速度」的字号：两者高度保持一致。
@@ -350,6 +352,8 @@ macro_rules! reset {
         $self.xuejiang_sp_volume = 0.;
         $self.xuejiang_sp_volume_time = 0.;
         $self.ghost_started = false;
+        // 重开时清掉暂停界面控件的按下状态，避免旧触摸 id 一直被当成还按着进度条 / 滑条。
+        $self.exercise_press = None;
         // Milthm 版 HUD 的动画状态跟着清零：重开一局从 0 显示，不从上一局的分数滚下来
         $self.milthm_score_anim = (0., 0., f64::NEG_INFINITY);
         $self.milthm_combo_anim = (u32::MAX, f64::NEG_INFINITY);
@@ -1973,11 +1977,11 @@ impl GameScene {
                 let now = tm.now();
                 tm.speed = self.res.config.speed as _;
                 tm.resume();
-                tm.seek_to(now - 1.);
-                self.music.seek_to(now - 1.)?;
+                tm.seek_to(now - 3.);
+                self.music.seek_to(now - 3.)?;
                 self.pause_rewind = PauseRewind {
-                    time: Some(tm.now()),
-                    duration: Some(1.0),
+                    time: Some(tm.now() - 0.2),
+                    duration: Some(3.0),
                     dim: true,
                 };
                 self.res.disable_hit_fx = true;
@@ -2032,6 +2036,9 @@ impl GameScene {
                 debug!("Shake Mode: Resumed");
             }
         }
+        if !tm.paused() {
+            self.exercise_press = None;
+        }
         if tm.paused() {
             // 暂停界面 = 右下角一块控件区，右边贴死，**不画底色板**：
             //   第 1 行  起止时间（左） + 三个按键（右）
@@ -2050,6 +2057,7 @@ impl GameScene {
             draw_pause_icon(*res.icon_back, ix0, iy, c, UI_ICON_SRC_BACK, UI_ICON_H);
             draw_pause_icon(*res.icon_retry, ix1, iy, if no_retry { semi_white(res.alpha * 0.6) } else { c }, UI_ICON_SRC_RETRY, UI_ICON_H);
             draw_pause_icon(*res.icon_resume, ix2, iy, c, UI_ICON_SRC_RESUME, UI_ICON_H);
+            let mut pause_icon_used = false;
             if res.config.interactive {
                 let mut clicked = None;
                 let centers = [
@@ -2110,6 +2118,10 @@ impl GameScene {
                     }
                     _ => {}
                 }
+                pause_icon_used = clicked.is_some();
+            }
+            if pause_icon_used {
+                self.exercise_press = None;
             }
             if has_timeline {
                 let asp = self.touch_scale();
@@ -2164,7 +2176,7 @@ impl GameScene {
                         Color::new(1., 1., 1., 0.85),
                     );
                     ui.fill_circle(UI_SPEED_TRACK_X + UI_SPEED_TRACK_W * p, cy, UI_SPEED_KNOB_R, Color::new(1., 1., 1., 1.));
-                    if self.exercise_press.is_none() {
+                    if !pause_icon_used && self.exercise_press.is_none() {
                         let r = ui.rect_to_global(Rect::new(
                             UI_SPEED_TRACK_X - UI_SPEED_KNOB_R,
                             cy - UI_SPEED_KNOB_R,
@@ -2202,8 +2214,18 @@ impl GameScene {
                     ],
                     Color::new(0.66, 0.78, 0.98, 1.),
                 );
-                if self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(st - grab, -eh, grab * 2., eh * 2.));
+                // 起点 / 终点手柄的抓取区向上突出条身，画成一小块半透明手柄帽。
+                ui.fill_rect(
+                    Rect::new(st - grab, -eh - UI_BAR_TAB_H, grab * 2., UI_BAR_TAB_H),
+                    Color::new(0.66, 0.78, 0.98, 0.55),
+                );
+                if !pause_icon_used && self.exercise_press.is_none() {
+                    let r = ui.rect_to_global(Rect::new(
+                        st - grab,
+                        -eh - UI_BAR_TAB_H,
+                        grab * 2.,
+                        eh * 2. + UI_BAR_TAB_H,
+                    ));
                     self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
@@ -2218,8 +2240,17 @@ impl GameScene {
                     ],
                     Color::new(1., 0.34, 0.54, 1.),
                 );
-                if self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(en - grab, -eh, grab * 2., eh * 2.));
+                ui.fill_rect(
+                    Rect::new(en - grab, -eh - UI_BAR_TAB_H, grab * 2., UI_BAR_TAB_H),
+                    Color::new(1., 0.34, 0.54, 0.55),
+                );
+                if !pause_icon_used && self.exercise_press.is_none() {
+                    let r = ui.rect_to_global(Rect::new(
+                        en - grab,
+                        -eh - UI_BAR_TAB_H,
+                        grab * 2.,
+                        eh * 2. + UI_BAR_TAB_H,
+                    ));
                     self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
@@ -2227,54 +2258,63 @@ impl GameScene {
                 }
                 // 当前位置：一条 `|`，比条身略高一点，夹在 `<` `>` 中间好认。
                 ui.fill_rect(Rect::new(cur - 0.004, -eh, 0.008, eh * 2.), Color::new(1., 1., 1., 1.));
-                if self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(cur - grab, -eh, grab * 2., eh * 2.));
+                // 当前位置的抓取区向下突出条身，和上面两个起止手柄分开。
+                ui.fill_rect(
+                    Rect::new(cur - grab, eh, grab * 2., UI_BAR_TAB_H),
+                    Color::new(1., 1., 1., 0.55),
+                );
+                if !pause_icon_used && self.exercise_press.is_none() {
+                    let r = ui.rect_to_global(Rect::new(
+                        cur - grab,
+                        -eh,
+                        grab * 2.,
+                        eh * 2. + UI_BAR_TAB_H,
+                    ));
                     self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (0, it.id));
                 }
                 // 整条进度条都能按：点哪跳哪（两端手柄已经先一步拦走拖范围的手势）。
-                if self.exercise_press.is_none() {
+                if !pause_icon_used && self.exercise_press.is_none() {
                     let r = ui.rect_to_global(Rect::new(-hw, -eh, hw * 2., eh * 2.));
                     self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
                         .iter()
                         .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
                         .map(|it| (0, it.id));
                 }
-                if self.pause_rewind.time.is_some() {
-                    self.exercise_press = None;
-                }
-                if let Some((ctrl, id)) = &self.exercise_press {
-                    if let Some(touch) = Judge::get_touches(1.0, self.res.config.render_scale_factor()).iter().rfind(|it| it.id == *id) {
+                if let Some((ctrl, id)) = self.exercise_press {
+                    if let Some(touch) = Judge::get_touches(1.0, self.res.config.render_scale_factor()).iter().rfind(|it| it.id == id) {
                         // ⚠️ 进度条整体被 `ui.dx(UI_PANEL_CX)` 平移过，而 `touch.position` 是屏幕坐标
                         // （`overlay_ui` 空间），这里必须先减掉平移量，否则算出来的时间会直接顶到值域
                         // 两端，看起来就像「进度条拉不动」。
                         let x = touch.position.x - UI_PANEL_CX;
                         let p = (x + hw) / (hw * 2.) * (self.res.track_length - sp) as f32 + sp as f32;
-                        let p = if track_length - sp as f32 <= 3. || *ctrl >= 0 {
-                            p.clamp(sp as f32, track_length)
-                        } else {
-                            p.clamp(
-                                if *ctrl == -1 { sp as f32 } else { self.exercise_range.start as f32 + 3. },
-                                if *ctrl == -1 {
-                                    self.exercise_range.end as f32 - 3.
-                                } else {
-                                    track_length
-                                },
-                            )
+                        let lo = sp as f32;
+                        let hi = track_length;
+                        let p = match ctrl {
+                            // 当前播放位置：整条进度条都能点，只受时间轴两端限制。
+                            0 => p.clamp(lo, hi),
+                            // 起点 / 终点：两者保持 3 秒间隔、不能交叉；时间轴不足 3 秒时退回可用边界。
+                            -1 => p.clamp(lo, (self.exercise_range.end as f32 - 3.).max(lo)),
+                            1 => p.clamp((self.exercise_range.start as f32 + 3.).min(hi), hi),
+                            // 速度滑条不按时间轴取上限，这里只保留兜底。
+                            _ => p.clamp(lo, hi),
                         };
-                        if *ctrl == 2 {
+                        if ctrl == 2 {
                             // 速度滑条（`ctrl == 2`）：把触摸点横坐标直接映射回 `UI_SPEED_MIN..UI_SPEED_MAX`。
                             let q = ((touch.position.x - UI_SPEED_TRACK_X) / UI_SPEED_TRACK_W).clamp(0., 1.);
                             let v = UI_SPEED_MIN + q * (UI_SPEED_MAX - UI_SPEED_MIN);
                             self.res.config.speed = (v / UI_SPEED_STEP).round() * UI_SPEED_STEP;
                             crate::scene::LAST_PLAY_SPEED.store(self.res.config.speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                        } else if *ctrl == 0 {
-                            tm.seek_to(p as f64);
-                            self.music.seek_to(p as f64)?;
+                        } else if ctrl == 0 {
+                            // 手没动时不重复定位：拖动时每帧都发一次 seek 会刷新判定与音乐。
+                            if (tm.now() - p as f64).abs() > 1e-4 {
+                                tm.seek_to(p as f64);
+                                self.music.seek_to(p as f64)?;
+                            }
                         } else {
-                            *(if *ctrl == -1 {
+                            *(if ctrl == -1 {
                                 &mut self.exercise_range.start
                             } else {
                                 &mut self.exercise_range.end
@@ -2283,6 +2323,9 @@ impl GameScene {
                         if matches!(touch.phase, TouchPhase::Cancelled | TouchPhase::Ended) {
                             self.exercise_press = None;
                         }
+                    } else {
+                        // 手指已经不在了却没收到 Ended 时也别一直占着进度条。
+                        self.exercise_press = None;
                     }
                 }
                 Ok(())
@@ -2306,9 +2349,17 @@ impl GameScene {
                     dim: false
                 };
                 self.res.disable_hit_fx = false;
-            } else if dim {
-                // 旧版本：这里会画一层全屏遮罩 + 屏幕正中的回退倒计时数字（1 秒）。
-                // 录制时它会在视频里闪出数字并整屏变暗，故去掉；1 秒回退本身保留。
+            } else if dim && self.use_phira_pause_menu() {
+                // 照 Phira-Pro：继续时回退 3 秒，倒计时期间压暗全屏并在正中显示剩余秒数。
+                let alpha = (t / duration).clamp(0., 1.) as f32;
+                let screen = ui.screen_rect();
+                ui.fill_rect(screen, Color::new(0., 0., 0., alpha * self.res.alpha));
+                ui.text(t.ceil().to_string())
+                    .pos(0., 0.)
+                    .anchor(0.5, 0.5)
+                    .size(1.0)
+                    .color(semi_white(self.res.alpha))
+                    .draw();
             }
         }
         Ok(())
@@ -3089,7 +3140,110 @@ impl Scene for GameScene {
                 blank_bg,
             );
         } else {
+            let mut ranges: Vec<(f32, f32)> = Vec::new();
+            for effect in &self.chart.extra.effects {
+                if effect.is_active() && effect.targets_chart() {
+                    if let Some(range) = effect.target_range {
+                        if !ranges.contains(&range) {
+                            ranges.push(range);
+                        }
+                    }
+                }
+            }
+            // 被 targetRange 覆盖的对象先从底图排除，各自渲染到透明层，跑完效果再叠回。
+            res.depth_exclude.borrow_mut().clear();
+            for &range in &ranges {
+                res.depth_exclude.borrow_mut().push(range);
+            }
             self.chart.render(ui, res);
+            res.depth_exclude.borrow_mut().clear();
+
+            if !ranges.is_empty() && res.chart_target.is_some() {
+                let mut boundaries: Vec<f32> = Vec::new();
+                for &(min, max) in &ranges {
+                    boundaries.push(min);
+                    boundaries.push(max);
+                }
+                boundaries.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                boundaries.dedup_by(|a, b| (*a - *b).abs() < f32::EPSILON);
+                let object_depths = self.chart.object_depths();
+                let mut segments: Vec<(f32, f32, Vec<usize>)> = Vec::new();
+                for pair in boundaries.windows(2) {
+                    let (min, max) = (pair[0], pair[1]);
+                    if max <= min || !object_depths.iter().any(|d| *d >= min && *d < max) {
+                        continue;
+                    }
+                    let effects: Vec<usize> = self
+                        .chart
+                        .extra
+                        .effects
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, effect)| {
+                            effect.is_active()
+                                && effect.targets_chart()
+                                && effect.target_range.is_some_and(|(a, b)| a < max && b > min)
+                        })
+                        .map(|(index, _)| index)
+                        .collect();
+                    if !effects.is_empty() {
+                        segments.push((min, max, effects));
+                    }
+                }
+                if !segments.is_empty() {
+                    let dim = res.chart_target.as_ref().unwrap().dim();
+                    let mut pool = std::mem::take(&mut res.effect_layers);
+                    pool.retain(|target| target.dim() == dim);
+                    while pool.len() < segments.len() {
+                        pool.push(MSRenderTarget::new(dim, 1));
+                    }
+                    res.ensure_layer_compositor();
+                    for (min, max, effects) in &segments {
+                        let mut layer = pool.pop().unwrap();
+                        {
+                            let mut layer_camera = chart_camera.clone();
+                            layer_camera.render_target = Some(layer.output());
+                            unsafe { get_internal_gl() }.flush();
+                            set_camera(&layer_camera);
+                            clear_background(BLANK);
+                            res.depth_filter.set(Some((*min, *max)));
+                            res.depth_exclude.borrow_mut().clear();
+                            self.chart.render_masked_objects(ui, res);
+                            res.depth_filter.set(None);
+                            unsafe { get_internal_gl() }.flush();
+                        }
+                        // `Effect::render` 始终操作 `res.chart_target`，这里临时把对象层放进这个槽位。
+                        let main_target = res.chart_target.take().unwrap();
+                        res.chart_target = Some(layer);
+                        // 图层是用谱面相机（y 轴向下）画进离屏纹理的，跑效果时换成
+                        // 和全局效果相同的 y 轴向上全屏相机；否则全屏四边形会上下翻转，
+                        // 整个目标层里的按键都会倒过来。
+                        set_camera(&Camera2D {
+                            zoom: vec2(1., asp2_chart),
+                            ..Default::default()
+                        });
+                        for &effect_index in effects {
+                            self.chart.extra.effects[effect_index].render_unmasked(res, effect_chart_rect);
+                        }
+                        layer = res.chart_target.take().unwrap();
+                        res.chart_target = Some(main_target);
+                        set_camera(&Camera2D {
+                            zoom: vec2(1., asp2_chart),
+                            ..Default::default()
+                        });
+                        let texture = layer.output().texture;
+                        res.composite_layer(texture);
+                        pool.push(layer);
+                    }
+                    res.effect_layers = pool;
+                    set_camera(&chart_camera);
+                    self.gl.quad_gl.render_pass(chart_onto.map(|it| it.render_pass));
+                }
+            }
+            res.force_position_quads.borrow_mut().clear();
+            res.note_noise_quads.borrow_mut().clear();
+            res.line_noise_quads.borrow_mut().clear();
+            res.note_pos_map.clear();
         }
         // 打击特效（`emitter`）与坏键标记跟谱面同一层：拖影下必须画进累积缓冲。
         // 若这里回落到默认 framebuffer（拖影没有 `chart_target`，旧写法就会回落到屏幕），
@@ -3111,18 +3265,36 @@ impl Scene for GameScene {
                 ..Default::default()
             });
             for effect in &self.chart.extra.effects {
-                effect.render(res, effect_chart_rect);
+                if effect.targets_chart() && effect.target_range.is_none() {
+                    effect.render(res, effect_chart_rect);
+                }
             }
             // 「Message SP」：整套演出盖在谱面自带 effects 之后、界面之前 ——
             // 它压的是背景与谱面（判定线、音符、粒子），界面不该跟着一起反相或白掉。
             crate::core::message_sp::render(res);
         }
-        
+
+        // 只作用在界面层（`targetRange` 与 `8..16` 相交）的效果：
+        // 把界面单独画进一张透明缓冲，先在缓冲上跑效果，再按预乘 alpha 混回谱面画面。
+        let ui_effect_active = !res.no_effect
+            && res.chart_target.is_some()
+            && self.chart.extra.effects.iter().any(|effect| effect.is_active() && effect.targets_ui());
+        let mut ui_target = None;
+        if ui_effect_active {
+            let dim = res.chart_target.as_ref().unwrap().dim();
+            res.ensure_ui_layer(dim);
+            ui_target = res.ui_layer_target();
+        }
+        if let Some(target) = ui_target {
+            self.gl.quad_gl.render_pass(Some(target.render_pass));
+            clear_background(BLANK);
+        }
+
         {
             set_camera(&Camera2D {
                 zoom: if res.config.chart_ratio < 1. { vec2(asp2_ui_window * ratio, -1. * ratio) } else { vec2(asp2_ui * ratio, -1. * ratio) },
                 viewport: chart_viewport,
-                render_target: self.res.chart_onto(),
+                render_target: ui_target.or_else(|| self.res.chart_onto()),
                 ..Default::default()
             });
             // 「颠倒界面」：屏幕上的界面整体转 180° —— 每个元素绕自身包围盒中心转，
@@ -3131,6 +3303,15 @@ impl Scene for GameScene {
             ui.flip_ui = flip_ui;
             self.ui(ui, tm)?;
             ui.flip_ui = false;
+        }
+        if ui_target.is_some() {
+            self.gl.flush();
+            set_camera(&Camera2D {
+                zoom: vec2(1., asp2_chart),
+                ..Default::default()
+            });
+            let effects = &self.chart.extra.effects;
+            self.res.apply_ui_effects_and_composite(effects, effect_chart_rect);
         }
 
         // 方块图层：放在最高层 —— 压在分数 / 连击 / 暂停键（`renderUiPause` 等）以及
@@ -3162,10 +3343,6 @@ impl Scene for GameScene {
             // 所以两种模式都只在拷屏之后画一次（见下面 `noise_on_screen`）。
             if !accumulate {
                 self.chart.render_block_area(&mut self.res);
-                // 「屏幕进水」：同一台相机、同一层（在噪域之上）再盖一层水贴图。
-                crate::core::water::draw_water(&mut self.res);
-                // 「谱面进岩浆」：再盖一层岩浆块（叠在水面之上）。
-                crate::core::lava::draw_lava(&mut self.res);
             }
         }
 
@@ -3291,7 +3468,7 @@ impl Scene for GameScene {
             ui.flip_ui = false;
         }
 
-        // 拖影 / 鬼影的噪域与屏幕进水补画在拷屏之后（累积缓冲不能被它们污染），画完即弃。
+        // 拖影 / 鬼影的噪域补画在拷屏之后（累积缓冲不能被它们污染），画完即弃。
         let noise_on_screen = accumulate;
 
         // 拖影 / 鬼影要把累积缓冲整块拷到屏幕。
@@ -3345,9 +3522,6 @@ impl Scene for GameScene {
                     if self.res.config.block_area_reveal {
                         self.chart.render_noise_reveal(&self.res);
                     }
-                    crate::core::water::draw_water(&mut self.res);
-                    // 「谱面进岩浆」：拖影路径同样在拷屏之后补画（见上面 `noise_on_screen` 那条注释）。
-                    crate::core::lava::draw_lava(&mut self.res);
                 }
             }
         } else {

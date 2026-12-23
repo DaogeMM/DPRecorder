@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, toRefs, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
 
 import { useI18n } from 'vue-i18n';
@@ -10,9 +10,6 @@ const { t } = useI18n();
 const props = defineProps<{
   hasChart?: boolean;
   showDropHint?: boolean;
-  /** 当前谱面是 Rizline：判定线、按键、演出全由谱面包决定，Phigros 那套开关改了不生效，
-   *  「谱面」组换成 Rizline 自己的分区（`sec-rizline`）。 */
-  rizlineChart?: boolean;
 }>();
 
 /** 界面里任何一处配置改动都会（防抖后）从这里发出去：
@@ -34,10 +31,11 @@ import { VForm } from 'vuetify/components';
 
 import { RULES, toast, anyFilter, toastError } from '../common';
 import { secondsFromText } from '../timecode';
-import { isOptionalAppendant } from '../appendant';
+import { fetchAppendants, isOptionalAppendant, type AppendantStatus } from '../appendant';
 import { DEFAULT_RENDER_CONFIG, type Preset, type RenderConfig } from '../model';
 import { useRenderConfig } from '../config/useRenderConfig';
 import { provideConfigUi } from '../config/uiContext';
+import { provideAppendantStatus } from '../config/appendantContext';
 import { useChartModOrder } from '../config/chartModOrder';
 import { setSectionsDisabled } from '../config/sectionGate';
 import { jumpToFirstError } from '../formError';
@@ -69,7 +67,6 @@ const CHART_SECTION_IDS = [
   'sec-block-area',
   'sec-chart-mod',
   'sec-more-chart',
-  'sec-rizline',
 ];
 watch(
   () => props.hasChart === false,
@@ -238,6 +235,17 @@ const {
 // 那里要拿到整棵界面状态才能写 `enabled: (ui) => !ui.renderBg || …`，所以这里把 ui 发给下游。
 provideConfigUi(ui);
 
+// 配置项是否显示要先看附带包在不在；只抓一次，页面存活期间不重复请求。
+const appendantStatus = ref<AppendantStatus | null>(null);
+provideAppendantStatus(appendantStatus);
+onMounted(async () => {
+  try {
+    appendantStatus.value = await fetchAppendants();
+  } catch (error) {
+    console.error('fetch appendants failed', error);
+  }
+});
+
 // 界面状态摊回裸名字，模板的写法与搬走之前完全一致。
 // 名单 = 模板用到的那些键 + 几个界面独占的槽位（hwAccel / maxParticlesText /
 // judgeRangeTransition / respack / encoder / judgeMode —— 它们不是 RenderConfig 的键）。
@@ -276,10 +284,6 @@ const {
   negativeLengthHold, holdParticleIntervalRatio, lineLength, lineThicknessScale, lineAlpha, previewStart,
   previewEnd,
   renderBlockArea, simplifiedBlockArea, simplifiedBlockAreaText, blockAreaReuse, blockAreaLava,
-  waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage,
-  waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax,
-  lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay,
-  lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax,
   blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow,
   blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, blockAreaColor,
   blockAreaNormalColor, simplifiedBlockAreaTextColor, simplifiedBlockAreaTextPaleColor,
@@ -292,7 +296,7 @@ const {
   directBlockHollow, blockAreaDistort, renderJudgeRange, judgeRangeWidth,
   judgeRangeWidthFlick, judgeRangeNoiseOcclusion,
   judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect,
-  renderExtra, bgBlurriness, playStartTime, playEndTime, fadeAbove, fadeBelow, alphaTint, touchSim, touchSimWidth,
+  renderExtra, bgBlurriness, playStartTime, playEndTime, fadeAbove, fadeBelow, alphaTint,
   // 「雪降SP」特殊演出的调试参数（谱面 → 调试）
   xuejiangSpFakeNotes, xuejiangSpFakeBarSeconds, xuejiangSpBurstCombo, xuejiangSpRollScale,
   xuejiangSpDiffFake, xuejiangSpDiffReal, xuejiangSpVolumePercentile, xuejiangSpVolumeGamma,
@@ -325,8 +329,6 @@ const {
   clockParadoxSpFlash1On, clockParadoxSpFlash1Fade, clockParadoxSpFlash2On, clockParadoxSpFlash2Fade, clockParadoxSpFlash3On, clockParadoxSpFlash3Fade, clockParadoxSpFlash4On, clockParadoxSpFlash4Fade,
   // 界面独占的槽位
   hwAccel, maxParticlesText, judgeRangeTransition, respack, encoder, judgeMode, chartModOrder,
-  // Rizline「Phi 样式」：只长在「谱面 → Rizline」分区里（Rizline 谱面下取代 Phigros 那一组）
-  rizlinePhiStyle,
 } = toRefs(ui);
 
 /** 选中资源包的缺失说明：包在但缺文件时点名，整个不在时笼统提示。 */
@@ -971,22 +973,9 @@ defineExpose({
     </PhiGroup>
 
     <!-- ===== 谱面 =====
-         Rizline 谱面的判定线 / 按键 / 演出全由谱面包自己决定，Phigros 那套开关改了不生效：
-         这一组换成 Rizline 自己的分区（`rizlineChart`），下面的 Phigros 分区整块不渲染。
          未导入谱面时（`hasChart === false`）连「渲染」组一起置灰收起；批量页不传 `hasChart`，
          没谱面也要能编辑这两组。 -->
     <PhiGroup id="grp-chart" :title="t('title.chart')" :disabled="hasChart === false">
-      <template v-if="rizlineChart">
-        <PhiSection id="sec-rizline" :title="t('title.rizline')">
-          <div class="cfg-grid">
-            <!-- 关 = 按键是 Rizline 的圆形材质，也不画 DPS 的 HUD；
-                 开 = 按键换成 Phigros 的 TAP / HOLD / DRAG 材质，HUD 与背景也换成 DPS 的。
-                 判定线、轨道与镜头缩放两种模式都照谱面原样。 -->
-            <CfgSwitch field="rizlinePhiStyle" v-model="rizlinePhiStyle" />
-          </div>
-        </PhiSection>
-      </template>
-      <template v-else>
       <!-- ===== 功能之间的先后关系 =====
            上级没启用时，下级一律绑定 disabled（变灰、不可改），表达式就是「取反那个上级开关」。
            注意要带上整条上级链: 上级被灰掉时它自己的值还留着，所以下级得把链条上每一级都取反写进去
@@ -1200,7 +1189,7 @@ defineExpose({
 
       <!-- 「谱面 · 测试」：与「调试」一样是隐藏分区，只在设置页勾了「显示隐藏选项」时出现
             （`phi.debug.enabled`，入口由 Ctrl+Shift+点击左栏「设置」露出）。
-            里面是还没定型的选项（游玩分屏、定轨谱面、固定流速、卡顿变速、落点模拟），排布与别处一致：
+             里面是还没定型的选项（游玩分屏、定轨谱面、固定流速、卡顿变速），排布与别处一致：
             每个功能占一行三级菜单（开关 + 齿轮里的参数）。 -->
       <PhiSection v-if="debugEnabled" id="sec-chart-test" :title="t('title.chart-test')">
         <div class="cfg-grid">
@@ -1241,14 +1230,6 @@ defineExpose({
                音乐一起倒放；进度条倒着走，分数显示改成从满分往下扣。
                它只改时间的先后顺序，不改落点、速度与判定，所以不属于「谱面修改」那一类。 -->
           <CfgSwitch field="reverse" v-model="reverse" />
-          <!-- 落点模拟：AUTOPLAY 下不再无条件 Perfect —— 每颗按键由一根合成的手指自动点击，
-               判定走真实游玩那条链路，判定线把按键带离固定落点太远就断连。
-               「落点宽度」（方框半宽，0 = 跟随判定范围）收在这一行的齿轮弹窗里。 -->
-          <PhiSubMenu field="touchSim" :default-value="DEFAULT_RENDER_CONFIG.touchSim" id="sec3-touch-sim" :label="t('touch-sim')" :tip="t('touch-sim-tip')" v-model="touchSim">
-            <div class="cfg-grid">
-              <CfgField field="touchSimWidth"><v-text-field density="compact" hide-details="auto" v-model="touchSimWidth" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-            </div>
-          </PhiSubMenu>
         </div>
       </PhiSection>
 
@@ -1367,7 +1348,6 @@ defineExpose({
           </PhiSubMenu>
         </div>
       </PhiSection>
-      </template>
     </PhiGroup>
 
 

@@ -13,6 +13,7 @@ interface = 界面
 player = 玩家
 keys = 按键
 judge-line = 判定线
+judgment = 判定机制
 noise = 噪域
 chart-mod = 谱面修改
 more = 更多

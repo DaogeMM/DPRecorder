@@ -185,6 +185,8 @@ pub struct JudgeLine {
     pub parent: Option<usize>,
     pub rotate_with_parent: bool,
     pub z_index: i32,
+    /// 着色器 `targetRange` 筛选用的深度；非 RPE 谱面为 RPE 的 `2 + 同 zOrder 排序名次` 默认值。
+    pub depth: f32,
     pub show_below: bool,
     /// 判定线的半长（世界坐标，画出来是 `[-length, length]` 这一段）。
     /// `None` 用全局的 `res.info.line_length`；目前只有本程序自己扩展的 PEC 命令 `cl` 会写它
@@ -264,38 +266,6 @@ impl JudgeLine {
                 i += 1;
             }
         }
-        // 「屏幕进水」：普通按键（Click / Drag / Flick）不需要逐帧更新，所以第一次 `note.update`
-        // 之后就因为 `Note::dead()` 被移出 `update_order`（只有长度没走完的长条会留下）—— 溺水
-        // 扣血必须在这里单独补一遍，否则只有长条会掉血。`water_last == res.time` 表示这一帧上面
-        // 那圈已经更新过它（长条），跳过。
-        //
-        // 扣血条件是「按键画在屏幕里」（由 `Note::update_water` 自己判断），**不**限制离判定
-        // 还有多久：慢慢飘下来的按键可以在水里泡很久，早该掉血了。这里只用一个很宽的下界把
-        // 遥远未来的音符挡掉，省掉无谓的坐标变换。
-        if res.config.water_screen {
-            for note in self.notes.iter_mut() {
-                if note.water.last == res.time {
-                    continue;
-                }
-                // 只要按键的坐标还画在屏幕里就一直算溺水时间（由 `Note::update_water`
-                // 自己判断）—— 既不限制判定过去多久，也**不跳过未来音符**：表演用的 Drag
-                // 常常很晚才被判定（本谱 line9 上就有一条 2:32 的），却从 0:12 起就画在水里；
-                // 它一旦提前离开 `update_order`（例如 object 提前 dead），时间下界
-                //（如 `res.time < note.time - 60.`）会让它永远拿不到扣血。
-                crate::core::water::update(note, res, &tr, &mut ctrl_obj, line_height);
-            }
-        }
-        // 「谱面进岩浆」：同样的理由每帧补一遍 —— 普通按键第一次 `note.update` 之后就离开
-        // `update_order` 了，不补的话只有长条会被烧。`lava.last == res.time` 表示这一帧上面
-        // 那圈已经更新过它。
-        if res.config.lava_fall {
-            for note in self.notes.iter_mut() {
-                if note.lava.last == res.time {
-                    continue;
-                }
-                crate::core::lava::update(note, res, &tr, &mut ctrl_obj, line_height);
-            }
-        }
         drop(ctrl_obj);
         match &mut self.kind {
             JudgeLineKind::Text(anim) => {
@@ -328,20 +298,6 @@ impl JudgeLine {
         };
         let not_judge = |index: usize| {
             let note = &self.notes[index];
-            // 「屏幕进水」/「谱面进岩浆」：死亡动画播放期间（`death > 0`）不能被当成「可以跳过」
-            // 而移出渲染列表 —— 否则普通按键（Click / Drag / Flick）的常红 + 倾斜 + 淡出
-            // 只会闪一帧就没了（这个游标一推进，`Line::render` 的循环就再也扫不到它）。
-            let (death, death_total) = note.danger_death();
-            if death > 0. {
-                return false;
-            }
-            if death_total > 0. {
-                // 「屏幕进水」/「谱面进岩浆」：死亡的动画已经播完 ⇒ 直接移出渲染列表。否则长条要
-                // 一直画到自己的 `end_time`（原版「判定后长条淡化」那条路），屏幕上会留一根发白的
-                // 半透明长条（去掉长条死亡后的淡色效果）。`Note::dead()` 同一帧也会把它从
-                // `update_order` 里拿掉。
-                return true;
-            }
             let judged = matches!(note.judge, JudgeStatus::Judged);
             let force_end = match note.kind {
                 // Hold 的判定时刻取长条末尾，与 `Note::render_force_linger` 一致。
@@ -451,10 +407,11 @@ impl JudgeLine {
     pub fn render(&self, ui: &mut Ui, res: &mut Resource, lines: &[JudgeLine], bpm_list: &mut BpmList, settings: &ChartSettings, id: usize) {
         let alpha = self.object.now_alpha();
         let color = self.color.now_opt();
+        let line_in_filter = res.depth_allowed(self.depth);
         res.with_model(self.now_transform(res, lines), |res| {
             res.with_model(self.object.now_scale(), |res| {
                 // 「待判按键」染色那一趟只重画那一个按键，判定线本体（以及贴图/gif 判定线）不重画。
-                if !res.pending_tint.get() {
+                if !res.pending_tint.get() && line_in_filter {
                     res.apply_model(|res| match &self.kind {
                     JudgeLineKind::Normal => {
                         if res.config.render_line {
@@ -616,7 +573,7 @@ impl JudgeLine {
             });
             if let JudgeLineKind::Paint(_, state) = &self.kind {
                 let guard = state.borrow_mut();
-                if guard.1 && res.config.render_line_extra && !res.pending_tint.get() {
+                if guard.1 && res.config.render_line_extra && !res.pending_tint.get() && line_in_filter {
                     let ctx = unsafe { get_internal_gl() }.quad_context;
                     let tex = guard.0.as_ref().unwrap().texture(ctx);
                     let top = 1. / res.aspect_ratio;
@@ -709,11 +666,14 @@ impl JudgeLine {
                         // `not_judge` 的游标跳过），但「强制定位」採出来的洞还要再留
                         // `block_area_force_delay` 秒（默认 0.3）—— 见 `Note::render_force_linger`，
                         // 那里只推洞、不着色。
+                        if !res.depth_allowed(note.depth) {
+                            continue;
+                        }
                         let hold_running = match note.kind {
                             NoteKind::Hold { end_time, .. } => res.time <= end_time,
                             _ => false,
                         };
-                        if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.danger_death().0 <= 0. {
+                        if matches!(note.judge, JudgeStatus::Judged) && !hold_running {
                             note.render_force_linger(res, &mut config);
                             continue;
                         }
@@ -760,11 +720,14 @@ impl JudgeLine {
                             }
                             // 同上（判定线下方那一趟，方向已经镜像）：判定掉的音符（含已松手的 Hold）
                             // 不再绘制，但延后视窗里还要补推洞。
+                            if !res.depth_allowed(note.depth) {
+                                continue;
+                            }
                             let hold_running = match note.kind {
                                 NoteKind::Hold { end_time, .. } => res.time <= end_time,
                                 _ => false,
                             };
-                            if matches!(note.judge, JudgeStatus::Judged) && !hold_running && note.danger_death().0 <= 0. {
+                            if matches!(note.judge, JudgeStatus::Judged) && !hold_running {
                                 note.render_force_linger(res, &mut config);
                                 continue;
                             }

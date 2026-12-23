@@ -69,17 +69,9 @@ SPECIAL = ("judgeMode", "aspectRatio", "challengeColor")
 # 后者是给开发者试固定轨/变速用的，不属于常规配置。
 SKIP_SECTIONS = {"sec-chart-debug", "sec-chart-test"}
 
-# DPSimulator 不显示的条目：「自定义难度」只是加载界面色块里的文本，「谱面进水」「谱面进岩浆」整组是
-# DPRecorder 的水面 / 岩浆渲染，游玩页都没有对应效果，面板里直接不出现。
+# DPSimulator 不显示的条目：「自定义难度」只是加载界面色块里的文本，面板里直接不出现。
 HIDE_KEYS = {
     "difficulty",
-    "waterScreen", "waterOpacity", "waterFlowSpeed", "waterCellScale",
-    "waterHp", "waterDrownDelay", "waterDamage", "waterDamageInterval",
-    "waterDeathTime", "waterDeathParticles", "waterSfxVolume", "waterSfxMax",
-    "lavaFall", "lavaOpacity", "lavaFlowSpeed", "lavaBlobSize",
-    "lavaLength", "lavaHp", "lavaBurnDelay", "lavaDamage",
-    "lavaDamageInterval", "lavaDeathTime", "lavaDeathParticles",
-    "lavaSfxVolume", "lavaSfxMax",
 }
 
 # DPR 的 config.json 里压根没有文案的键（i18n 会直接把键名显示出来）。
@@ -109,6 +101,8 @@ RAW_TEXT = {
     "item-chart-mod-replace-hold": "替换 HOLD",
     "item-chart-mod-replace-flick": "替换 FLICK",
     "item-preserve-framebuffer-tip": "保留上一帧画面，部分演出需要",
+    "item-transparent-bg": "透明背景",
+    "item-transparent-bg-tip": "不画背景图与底色；仅帧序列 / 单帧 PNG 保留透明通道；与鬼影效果、拖影效果互斥",
 }
 
 # `dim_of` 里翻不出来的表达式（出现非 bool 字段）记在这里，生成完打出来核对。
@@ -429,6 +423,7 @@ def build_rows(fields, locale):
     walk(find_chart_group(text), rows, state)
 
     out = []
+    seen_keys = set()
     for row in rows:
         key = row["key"]
         if key in SKIP_KEYS:
@@ -436,6 +431,9 @@ def build_rows(fields, locale):
             continue
         if key in HIDE_KEYS:
             report.append("DPSimulator 不显示 {}（游玩页没有这一项）".format(key))
+            continue
+        if key in seen_keys:
+            report.append("跳过重复的 {}（只保留第一次出现的条目）".format(key))
             continue
         snake = EXTRA_FIELDS[key][0] if key in EXTRA_FIELDS else key if "_" in key else camel_to_snake(key)
         ty = fields.get(snake) or (EXTRA_FIELDS[key][1] if key in EXTRA_FIELDS else None)
@@ -458,6 +456,7 @@ def build_rows(fields, locale):
             report.append("跳过 {}（Config 里没有 {} 字段）".format(key, snake))
             continue
         name = kebab(snake)
+        seen_keys.add(key)
         out.append({
             "key": key,
             "snake": snake,
@@ -609,7 +608,7 @@ def write_rust(rows, fields):
     ]
     for row in rows:
         if row["kind"] != "None":
-            lines.append("        {} => ExtKind::{}, ".format(rust_str(row["key"]), row["kind"]))
+            lines.append("        {} => ExtKind::{},".format(rust_str(row["key"]), row["kind"]))
     lines += ["        _ => return None,", "    })", "}", ""]
     refs = []
     ref_of = {

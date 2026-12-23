@@ -291,6 +291,7 @@ fn parse_judge_line(mut pec: PECJudgeLine, id: usize, max_time: f64) -> Result<J
         rotate_with_parent: false,
         anchor: [0.5, 0.5],
         z_index: 0,
+        depth: 2.,
         show_below: false,
         length: pec.length,
         attach_ui: None,
@@ -388,6 +389,7 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         _ => unreachable!(),
                     };
                     let hitsound = HitSound::default_from_kind(&kind);
+                    let depth = kind.depth();
                     let position_x = it.take_f32()? / 1024.;
                     let above = it.take_usize()? == 1;
                     let fake = match it.take_usize()? {
@@ -405,6 +407,7 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         time,
                         height: 0.0,
                         speed: 1.0,
+                        depth,
 
                         above,
                         multiple_hint: false,
@@ -416,8 +419,6 @@ pub fn parse_pec(source: &str, extra: ChartExtra) -> Result<Chart> {
                         protected: false,
                         hidden: false,
                         pure_config_noise: false,
-                        water: Default::default(),
-                        lava: Default::default(),
                         rotary_arc: None,
                         hold_path: None,
                     });

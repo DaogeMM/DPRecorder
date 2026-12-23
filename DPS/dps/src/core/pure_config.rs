@@ -220,6 +220,7 @@ fn side_line(x: f32, rotation: f32, notes: Vec<Note>, end_time: f64, speed: f64)
         parent: None,
         rotate_with_parent: false,
         z_index: 0,
+        depth: 2.,
         show_below: true,
         length: None,
         attach_ui: None,

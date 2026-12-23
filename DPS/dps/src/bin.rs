@@ -415,6 +415,7 @@ impl BinaryData for Note {
             3 => NoteKind::Drag,
             _ => bail!("invalid note kind"),
         };
+        let depth = kind.depth();
         let hitsound = HitSound::default_from_kind(&kind);
         Ok(Self {
             object: r.read()?,
@@ -423,6 +424,7 @@ impl BinaryData for Note {
             time: r.time()?,
             height: r.read()?,
             speed: if r.read()? { r.read::<f64>()? } else { 1. },
+            depth,
             above: r.read()?,
             multiple_hint: false,
             fake: r.read()?,
@@ -434,8 +436,6 @@ impl BinaryData for Note {
             // 纯配置谱面在渲染前现算，二进制里不存（`write_binary` 也不写它），所以读进来一律 false。
             hidden: false,
             pure_config_noise: false,
-            water: Default::default(),
-            lava: Default::default(),
             rotary_arc: None,
             hold_path: None,
         })
@@ -514,6 +514,7 @@ impl BinaryData for JudgeLine {
             ctrl_obj,
             incline,
             z_index,
+            depth: 2.,
 
             cache,
         })

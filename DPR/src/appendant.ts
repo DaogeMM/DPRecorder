@@ -9,8 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
  * 文件名固定成这几个（`appendant.` 前缀把皮肤包与材质包排在一起）：
  * `appendant.outline.zip` / `appendant.official.zip` / `appendant.old.zip` / `appendant.retri.zip` 是皮肤，
  * `appendant.milthm.zip` 是 Milthm 皮肤（按键、打击特效与游玩界面素材：字体、进度条、暂停键），
- * `appendant.lava.zip`（基岩 + 岩浆帧）、`appendant.water.zip`（水面 + 受伤音效）与
- * `appendant.lavafall.zip`（岩浆帧 + 灼烧 / 受击音效）是材质。
+ * `appendant.lava.zip`（基岩 + 岩浆帧）是材质。
  */
 
 export interface AppendantItem {
@@ -48,8 +47,6 @@ export const APPENDANT_FILES = [
   'appendant.retri.zip',
   'appendant.milthm.zip',
   'appendant.lava.zip',
-  'appendant.water.zip',
-  'appendant.lavafall.zip',
   'appendant.spas.zip',
   'appendant.qzk.zip',
   'appendant.rr.zip',
@@ -109,6 +106,11 @@ export function appendantItem(status: AppendantStatus, file: string): AppendantI
   return status.items.find((it) => it.file.toLowerCase() === file.toLowerCase());
 }
 
+/** 这个包是否可用：包在、且必需文件齐全。状态还没读到时按缺包处理。 */
+export function hasAppendant(status: AppendantStatus | null | undefined, file: string): boolean {
+  return !!status && !!appendantItem(status, file)?.present;
+}
+
 /**
  * 可选包：`appendant.outline` / `appendant.official` 用来顶替编进程序的内置默认皮肤。
  *
@@ -124,16 +126,6 @@ export function isOptionalAppendant(file: string): boolean {
 /** 岩浆噪域用的材质包（基岩贴图 + 岩浆帧）。 */
 export function lavaPack(status: AppendantStatus): AppendantItem | undefined {
   return appendantItem(status, 'appendant.lava.zip');
-}
-
-/** 屏幕进水 / 受伤音效用的材质包（水面贴图 + 打击音效）。 */
-export function waterPack(status: AppendantStatus): AppendantItem | undefined {
-  return appendantItem(status, 'appendant.water.zip');
-}
-
-/** 谱面进岩浆用的材质包（岩浆帧 + 灼烧 / 受击音效）。 */
-export function lavaFallPack(status: AppendantStatus): AppendantItem | undefined {
-  return appendantItem(status, 'appendant.lavafall.zip');
 }
 
 /**

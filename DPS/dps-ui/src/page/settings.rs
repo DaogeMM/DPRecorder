@@ -6,7 +6,7 @@ use super::{NextPage, OffsetPage, Page, SharedState};
 use crate::{get_data, get_data_mut, save_data, scene::BGM_VOLUME_UPDATED};
 use anyhow::Result;
 use dps::{
-    config::{ChallengeModeColor, Config},
+    config::{ChallengeModeColor, Config, CustomJudgeWindows, Mods},
     ext::{poll_future, LocalTask, RectExt},
     scene::{request_input, return_input, show_error, show_message, take_input},
     ui::{theme, DRectButton, Dialog, Scroll, Slider, Ui},
@@ -34,7 +34,9 @@ pub enum SettingListType {
     Keys,
     /// 判定线与判定范围、打击特效。
     JudgeLine,
-    /// 噪域（含屏幕进水、谱面进岩浆）。
+    /// 判定机制：判定宽度与全屏判定。
+    Judgment,
+    /// 噪域。
     Noise,
     /// 谱面修改。
     ChartMod,
@@ -52,6 +54,7 @@ impl SettingListType {
             Self::Player => "player",
             Self::Keys => "keys",
             Self::JudgeLine => "judge-line",
+            Self::Judgment => "judgment",
             Self::Noise => "noise",
             Self::ChartMod => "chart-mod",
             Self::More => "more",
@@ -78,6 +81,7 @@ pub struct SettingsPage {
     list_player: ExtendList,
     list_keys: ExtendList,
     list_judge_line: ExtendList,
+    list_judgment: JudgmentList,
     list_noise: ExtendList,
     list_chart_mod: ExtendList,
     list_more: ExtendList,
@@ -97,6 +101,7 @@ macro_rules! with_list {
             SettingListType::Player => $self.list_player.$call($($arg),*),
             SettingListType::Keys => $self.list_keys.$call($($arg),*),
             SettingListType::JudgeLine => $self.list_judge_line.$call($($arg),*),
+            SettingListType::Judgment => $self.list_judgment.$call($($arg),*),
             SettingListType::Noise => $self.list_noise.$call($($arg),*),
             SettingListType::ChartMod => $self.list_chart_mod.$call($($arg),*),
             SettingListType::More => $self.list_more.$call($($arg),*),
@@ -117,6 +122,7 @@ impl SettingsPage {
             list_player: ExtendList::new(tab_rows("player")),
             list_keys: ExtendList::new(tab_rows("keys")),
             list_judge_line: ExtendList::new(tab_rows("judge-line")),
+            list_judgment: JudgmentList::new(),
             list_noise: ExtendList::new(tab_rows("noise")),
             list_chart_mod: ExtendList::new(tab_rows("chart-mod")),
             list_more: ExtendList::new(tab_rows("more")),
@@ -272,6 +278,255 @@ fn wide(w: f32) -> Rect {
     const H: f32 = 0.056;
     const WIDTH: f32 = 0.44;
     Rect::new(w - 0.04 - WIDTH, (ITEM_HEIGHT - H) / 2., WIDTH, H)
+}
+
+/// 「判定机制」页：判定宽度预设、四类按键的边界文本框、判定模式（常规 / 全屏 / 扫键）。
+struct JudgmentList {
+    preset_btn: DRectButton,
+    /// 三个判定模式各有一枚开关，互斥；不用单个循环按钮，避免手机上不知道还能继续点。
+    mode_btns: [DRectButton; 3],
+    /// 顺序与输入框一致：TAP 6、HOLD 6、FLICK 2、DRAG 2。
+    boxes: [DRectButton; 16],
+}
+
+impl JudgmentList {
+    fn new() -> Self {
+        Self {
+            preset_btn: DRectButton::new(),
+            mode_btns: std::array::from_fn(|_| DRectButton::new()),
+            boxes: std::array::from_fn(|_| DRectButton::new()),
+        }
+    }
+
+    fn top_touch(&mut self, _touch: &Touch, _t: f32) -> bool {
+        false
+    }
+
+    fn touch(&mut self, touch: &Touch, t: f32) -> Result<Option<bool>> {
+        if self.preset_btn.touch(touch, t) {
+            let config = &mut get_data_mut().config;
+            if config.custom_judge() {
+                config.mods.set(Mods::STRICT_JUDGE, false);
+                config.mods.set(Mods::CUSTOM_JUDGE, false);
+            } else if config.strict_judge() {
+                config.mods.set(Mods::STRICT_JUDGE, false);
+                config.mods.set(Mods::CUSTOM_JUDGE, true);
+                if config.judge_custom_windows.is_none() {
+                    config.judge_custom_windows = Some(CustomJudgeWindows::strict());
+                }
+            } else {
+                config.mods.set(Mods::STRICT_JUDGE, true);
+                config.mods.set(Mods::CUSTOM_JUDGE, false);
+            }
+            return Ok(Some(true));
+        }
+        for (index, btn) in self.mode_btns.iter_mut().enumerate() {
+            if btn.touch(touch, t) {
+                let config = &mut get_data_mut().config;
+                config.mods.set(Mods::FULL_SCREEN_JUDGE, index == 1);
+                config.mods.set(Mods::SWEEP_JUDGE, index == 2);
+                return Ok(Some(true));
+            }
+        }
+        for (index, btn) in self.boxes.iter_mut().enumerate() {
+            if !btn.touch(touch, t) {
+                continue;
+            }
+            let config = &mut get_data_mut().config;
+            if !config.custom_judge() {
+                return Ok(Some(false));
+            }
+            let windows = config
+                .judge_custom_windows
+                .get_or_insert_with(CustomJudgeWindows::default);
+            *windows = windows.sanitized();
+            let value = judge_field(windows, index).copied().unwrap_or(0.);
+            request_input(format!("judge:{index}"), &format!("{value:.0}"), tl!("item-judge-width"));
+            return Ok(Some(true));
+        }
+        Ok(None)
+    }
+
+    fn update(&mut self, _t: f32) -> Result<bool> {
+        let Some((id, text)) = take_input() else {
+            return Ok(false);
+        };
+        let Some(index) = id.strip_prefix("judge:").and_then(|it| it.parse::<usize>().ok()) else {
+            return_input(id, text);
+            return Ok(false);
+        };
+        let Ok(value) = text.trim().parse::<f32>() else {
+            show_message(tl!("illegal-input")).error();
+            return Ok(false);
+        };
+        if !value.is_finite() {
+            show_message(tl!("illegal-input")).error();
+            return Ok(false);
+        }
+        let config = &mut get_data_mut().config;
+        let windows = config
+            .judge_custom_windows
+            .get_or_insert_with(CustomJudgeWindows::default);
+        let mut next = windows.sanitized();
+        let Some(slot) = judge_field_mut(&mut next, index) else {
+            show_message(tl!("illegal-input")).error();
+            return Ok(false);
+        };
+        *slot = value;
+        if !next.is_valid() {
+            show_message(tl!("illegal-input")).error();
+            return Ok(false);
+        }
+        *windows = next;
+        Ok(true)
+    }
+
+    fn render(&mut self, ui: &mut Ui, r: Rect, t: f32, c: Color) -> (f32, f32) {
+        let w = r.w;
+        let mut h = 0.;
+        let config = &get_data().config;
+        let custom = config.custom_judge();
+        let width_label = if custom {
+            tl!("ext-judge-custom")
+        } else if config.strict_judge() {
+            tl!("ext-judge-strict")
+        } else {
+            tl!("ext-judge-wide")
+        };
+        let shown = if custom {
+            config.custom_judge_windows()
+        } else if config.strict_judge() {
+            CustomJudgeWindows::strict()
+        } else {
+            CustomJudgeWindows::default()
+        };
+
+        // 判定模式放在页首：常规判定 / 全屏判定 / 扫键允许用三枚互斥开关直接展示，
+        // 不再藏在一枚循环按钮里，进页面就能看到。
+        let full = config.full_scrrn_judge();
+        let sweep = config.sweep_judge();
+        render_group(ui, c, tl!("item-judge-mode"));
+        ui.dy(GROUP_HEIGHT);
+        h += GROUP_HEIGHT;
+        let modes = [
+            (tl!("ext-normal-judge"), !full && !sweep),
+            (tl!("ext-full-judge"), full && !sweep),
+            (tl!("ext-sweep-judge"), sweep && !full),
+        ];
+        for (index, (label, on)) in modes.into_iter().enumerate() {
+            render_title(ui, c, label, None);
+            render_switch(ui, right_rect(w), t, c, &mut self.mode_btns[index], on);
+            ui.dy(ITEM_HEIGHT);
+            h += ITEM_HEIGHT;
+        }
+
+        ui.dy(GROUP_GAP);
+        h += GROUP_GAP;
+        render_title(ui, c, tl!("item-judge-width"), None);
+        self.preset_btn
+            .render_text(ui, wide(w), t, c.a, width_label, 0.36, false);
+        ui.dy(ITEM_HEIGHT);
+        h += ITEM_HEIGHT;
+
+        let label_w = 0.18;
+        let gap = 0.008;
+        let avail = (w - label_w - 0.04).max(0.7);
+        let box_w = (avail - gap * 5.) / 6.;
+        let box_h = 0.05;
+        let box_c = Color {
+            a: c.a * if custom { 1. } else { 0.45 },
+            ..c
+        };
+        // 标题写在相邻档位框之间的缝里。
+        let header = [
+            (0usize, tl!("judge-late-bad")),
+            (1, tl!("judge-late-good")),
+            (2, tl!("judge-perfect")),
+            (3, tl!("judge-early-good")),
+            (4, tl!("judge-early-bad")),
+        ];
+        let header_h = 0.04;
+        for (col, label) in header {
+            let x = label_w + col as f32 * (box_w + gap) + box_w + gap * 0.5;
+            ui.text(label)
+                .pos(x, header_h * 0.5)
+                .anchor(0.5, 0.5)
+                .no_baseline()
+                .size(0.2)
+                .color(Color { a: c.a * 0.6, ..c })
+                .draw();
+        }
+        ui.dy(header_h);
+        h += header_h;
+
+        let rows = [
+            ("TAP", 6usize, 0usize),
+            ("HOLD", 6, 6),
+            ("FLICK", 2, 12),
+            ("DRAG", 2, 14),
+        ];
+        for (label, count, offset) in rows {
+            render_title(ui, c, label, None);
+            // 每行都铺满整行；FLICK / DRAG 只有 2 框，框会相应拉宽。
+            let col_w = (avail - gap * (count - 1) as f32) / count as f32;
+            let start = label_w;
+            for col in 0..count {
+                let value = shown_all(shown, offset + col);
+                let rect = Rect::new(
+                    start + col as f32 * (col_w + gap),
+                    (ITEM_HEIGHT - box_h) / 2.,
+                    col_w,
+                    box_h,
+                );
+                self.boxes[offset + col].render_text(
+                    ui,
+                    rect,
+                    t,
+                    box_c.a,
+                    format!("{value:.0}"),
+                    0.32,
+                    false,
+                );
+            }
+            ui.dy(ITEM_HEIGHT);
+            h += ITEM_HEIGHT;
+        }
+
+        (w, h)
+    }
+}
+
+fn judge_field(windows: &CustomJudgeWindows, index: usize) -> Option<&f32> {
+    match index {
+        0..=5 => windows.tap.get(index),
+        6..=11 => windows.hold.get(index - 6),
+        12..=13 => windows.flick.get(index - 12),
+        14..=15 => windows.drag.get(index - 14),
+        _ => None,
+    }
+}
+
+fn judge_field_mut(windows: &mut CustomJudgeWindows, index: usize) -> Option<&mut f32> {
+    match index {
+        0..=5 => windows.tap.get_mut(index),
+        6..=11 => windows.hold.get_mut(index - 6),
+        12..=13 => windows.flick.get_mut(index - 12),
+        14..=15 => windows.drag.get_mut(index - 14),
+        _ => None,
+    }
+}
+
+/// TAP / HOLD 的六个边界按顺序展示，FLICK / DRAG 的两个边界相应后移。
+fn shown_all(windows: CustomJudgeWindows, index: usize) -> f32 {
+    if index < 6 {
+        windows.tap[index]
+    } else if index < 12 {
+        windows.hold[index - 6]
+    } else if index < 14 {
+        windows.flick[index - 12]
+    } else {
+        windows.drag[index - 14]
+    }
 }
 
 /// 「通用」页：联机、延迟与校准、音量、判定与提示，底部是恢复默认配置。
@@ -769,31 +1024,6 @@ fn ext_ref<'a>(config: &'a mut Config, key: &str) -> Option<ExtRef<'a>> {
         "blockAreaForceWidth" => ExtRef::F(&mut config.block_area_force_width),
         "blockAreaForceTime" => ExtRef::F(&mut config.block_area_force_time),
         "blockAreaForceDelay" => ExtRef::F(&mut config.block_area_force_delay),
-        "waterScreen" => ExtRef::B(&mut config.water_screen),
-        "waterOpacity" => ExtRef::F(&mut config.water_opacity),
-        "waterFlowSpeed" => ExtRef::F(&mut config.water_flow_speed),
-        "waterCellScale" => ExtRef::F(&mut config.water_cell_scale),
-        "waterHp" => ExtRef::F(&mut config.water_hp),
-        "waterDrownDelay" => ExtRef::F(&mut config.water_drown_delay),
-        "waterDamage" => ExtRef::F(&mut config.water_damage),
-        "waterDamageInterval" => ExtRef::F(&mut config.water_damage_interval),
-        "waterDeathTime" => ExtRef::F(&mut config.water_death_time),
-        "waterDeathParticles" => ExtRef::F(&mut config.water_death_particles),
-        "waterSfxVolume" => ExtRef::F(&mut config.water_sfx_volume),
-        "waterSfxMax" => ExtRef::F(&mut config.water_sfx_max),
-        "lavaFall" => ExtRef::B(&mut config.lava_fall),
-        "lavaOpacity" => ExtRef::F(&mut config.lava_opacity),
-        "lavaFlowSpeed" => ExtRef::F(&mut config.lava_flow_speed),
-        "lavaBlobSize" => ExtRef::F(&mut config.lava_blob_size),
-        "lavaLength" => ExtRef::F(&mut config.lava_length),
-        "lavaHp" => ExtRef::F(&mut config.lava_hp),
-        "lavaBurnDelay" => ExtRef::F(&mut config.lava_burn_delay),
-        "lavaDamage" => ExtRef::F(&mut config.lava_damage),
-        "lavaDamageInterval" => ExtRef::F(&mut config.lava_damage_interval),
-        "lavaDeathTime" => ExtRef::F(&mut config.lava_death_time),
-        "lavaDeathParticles" => ExtRef::F(&mut config.lava_death_particles),
-        "lavaSfxVolume" => ExtRef::F(&mut config.lava_sfx_volume),
-        "lavaSfxMax" => ExtRef::F(&mut config.lava_sfx_max),
         "chartModReplace" => ExtRef::B(&mut config.chart_mod_replace),
         "chartModReplaceTap" => ExtRef::T(&mut config.chart_mod_replace_tap),
         "chartModReplaceDrag" => ExtRef::T(&mut config.chart_mod_replace_drag),

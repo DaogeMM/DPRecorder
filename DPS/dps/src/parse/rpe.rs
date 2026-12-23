@@ -387,6 +387,8 @@ pub struct RPENote {
     hit_fx_color: Option<RGBColor>,
     #[serde(default="f64_one", rename = "judgeArea")]
     judge_scale: f64,
+    #[serde(default, rename = "zIndex")]
+    z_index: Option<f32>,
 }
 
 impl RPENote {
@@ -418,6 +420,8 @@ pub struct RPEJudgeLine {
     is_cover: u8,
     #[serde(default)]
     z_order: i32,
+    #[serde(default, rename = "zIndex")]
+    z_index: Option<f32>,
     #[serde(rename = "attachUI")]
     attach_ui: Option<UIElement>,
 
@@ -700,6 +704,7 @@ async fn parse_notes(
             }
             None => HitSound::default_from_kind(&kind),
         };
+        let depth = note.z_index.unwrap_or_else(|| kind.depth());
         notes.push(Note {
             object: Object {
                 alpha: if note.visible_time >= time {
@@ -725,6 +730,7 @@ async fn parse_notes(
             time,
             height: note_height,
             speed: note.speed,
+            depth,
 
             above: note.above == 1,
             multiple_hint: false,
@@ -748,8 +754,6 @@ async fn parse_notes(
             protected: false,
             hidden: false,
             pure_config_noise: false,
-            water: Default::default(),
-            lava: Default::default(),
             rotary_arc: None,
             hold_path: None,
         })
@@ -893,6 +897,7 @@ async fn parse_judge_line(
     font_cache: &mut HashMap<String, usize>,
     fonts: &mut Vec<RefCell<TextPainter>>,
     rpe_version: i32,
+    depth: f32,
 ) -> Result<JudgeLine> {
     let mut line_texture_map: FxHashMap<String, SafeTexture> = FxHashMap::default();
     let event_layers: Vec<_> = rpe.event_layers.into_iter().flatten().collect();
@@ -1093,6 +1098,7 @@ async fn parse_judge_line(
         rotate_with_parent: rpe.rotate_with_parent.unwrap_or(rpe_version >= 163),
         anchor: rpe.anchor.unwrap_or([0.5, 0.5]),
         z_index: rpe.z_order,
+        depth,
         show_below: rpe.is_cover != 1,
         length: None,
         attach_ui: rpe.attach_ui,
@@ -1199,10 +1205,16 @@ pub async fn parse_rpe(source: &str, fs: &mut dyn FileSystem, extra: ChartExtra)
     let mut font_cache: HashMap<String, usize> = HashMap::new();
     let mut fonts: Vec<RefCell<TextPainter>> = Vec::new();
     let rpe_version = rpe.meta.rpe_version;
+    let mut z_orders: Vec<i32> = rpe.judge_line_list.iter().map(|line| line.z_order).collect();
+    z_orders.sort_unstable();
+    z_orders.dedup();
+    let z_count = z_orders.len().max(1) as f32;
     for (id, line) in rpe.judge_line_list.into_iter().enumerate() {
         let name = line.name.clone();
+        let precedence = z_orders.iter().position(|&z| z == line.z_order).unwrap_or(0) as f32 / z_count;
+        let depth = line.z_index.unwrap_or(2. + precedence);
         lines.push(
-            parse_judge_line(bpm_list.clone(), line, max_time, fs, &bezier_map, &mut hitsounds, &mut font_cache, &mut fonts, rpe_version)
+            parse_judge_line(bpm_list.clone(), line, max_time, fs, &bezier_map, &mut hitsounds, &mut font_cache, &mut fonts, rpe_version, depth)
                 .await
                 .with_context(move || ptl!("judge-line-location-name", "jlid" => id, "name" => name))?,
         );

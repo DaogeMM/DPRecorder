@@ -28,12 +28,16 @@ impl Default for MusicParams {
 struct SharedState {
     position: AtomicF64,
     paused: AtomicBool,
+    /// 待应用的定位目标（`NaN` 表示没有）。拖动进度条一帧内会连续发很多次 seek，
+    /// 这里只保留最后一次，避免命令队列被填满。
+    pending_seek: AtomicF64,
 }
 impl Default for SharedState {
     fn default() -> Self {
         Self {
             position: AtomicF64::default(),
             paused: AtomicBool::new(true),
+            pending_seek: AtomicF64::new(f64::NAN),
         }
     }
 }
@@ -42,7 +46,6 @@ enum MusicCommand {
     Pause,
     Resume,
     SetAmplifier(f32),
-    SeekTo(f64),
     SetLowPass(f32),
     FadeIn(f64),
     FadeOut(f64),
@@ -87,10 +90,6 @@ impl MusicRenderer {
                 MusicCommand::SetAmplifier(amp) => {
                     self.settings.amplifier = amp;
                 }
-                MusicCommand::SeekTo(position) => {
-                    self.index = (position * sample_rate as f64 / self.settings.playback_rate)
-                        .round() as usize;
-                }
                 MusicCommand::SetLowPass(low_pass) => {
                     self.low_pass = low_pass;
                 }
@@ -108,6 +107,13 @@ impl MusicRenderer {
                     self.fade_time = (-time * sample_rate as f64).round() as _;
                     self.fade_current = 0;
                 }
+            }
+        }
+        if let Some(state) = self.state.upgrade() {
+            let position = state.pending_seek.swap(f64::NAN, Ordering::SeqCst);
+            if position.is_finite() {
+                self.index = (position * sample_rate as f64 / self.settings.playback_rate)
+                    .round() as usize;
             }
         }
     }
@@ -276,10 +282,8 @@ impl Music {
     }
 
     pub fn seek_to(&mut self, position: f64) -> Result<()> {
-        self.prod
-            .push(MusicCommand::SeekTo(position))
-            .map_err(buffer_is_full)
-            .context("seek to")
+        self.arc.pending_seek.store(position, Ordering::SeqCst);
+        Ok(())
     }
 
     pub fn set_low_pass(&mut self, low_pass: f32) -> Result<()> {

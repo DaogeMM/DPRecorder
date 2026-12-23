@@ -46,8 +46,6 @@ pub struct EndingScene {
     player_rks: Option<f32>,
     challenge_texture: SafeTexture,
     challenge_rank: u32,
-    autoplay: bool,
-    speed: f32,
     next: u8, // 0 -> none, 1 -> pop, 2 -> exit
     update_state: Option<RecordUpdateState>,
     rated: bool,
@@ -123,8 +121,6 @@ impl EndingScene {
             player_rks,
             challenge_texture,
             challenge_rank: config.challenge_rank,
-            autoplay: config.autoplay(),
-            speed: config.speed,
             next: 0,
 
             upload_fn,
@@ -136,6 +132,122 @@ impl EndingScene {
             btn_proceed: RectButton::new(),
             config: config.clone()
         })
+    }
+
+    /// 结算界面底部列出的「与默认值不同的配置」，只统计配置页里的渲染选项。
+    fn enabled_configs_text(&self) -> Vec<String> {
+        let mut items: Vec<String> = Vec::new();
+        let c = &self.config;
+
+        if c.full_scrrn_judge() {
+            items.push("FULL_SCREEN_JUDGE：开".to_owned());
+        }
+        if c.strict_judge() {
+            items.push("STRICT_JUDGE：开".to_owned());
+        }
+        if c.has_mod(crate::config::Mods::CUSTOM_JUDGE) {
+            items.push("CUSTOM_JUDGE：开".to_owned());
+        }
+        if c.sweep_judge() {
+            items.push("SWEEP_JUDGE：开".to_owned());
+        }
+
+        let (Ok(current), Ok(default)) = (serde_json::to_value(c), serde_json::to_value(Config::default())) else {
+            return items;
+        };
+        let (Some(current), Some(default)) = (current.as_object(), default.as_object()) else {
+            return items;
+        };
+        for (key, value) in current {
+            if key == "mods" || !is_render_config_key(key) {
+                continue;
+            }
+            let default_value = default.get(key).unwrap_or(&serde_json::Value::Null);
+            if value == default_value {
+                continue;
+            }
+            let value = format_config_value(key, value);
+            items.push(format!("{key}：{value}"));
+        }
+        items
+    }
+}
+
+/// 配置页（`DPS/dps-ui/src/page/settings/chart_panel.rs` 的渲染选项）中实际写入
+/// `Config` 的字段；通用设置、资源包与谱面演出等内部字段不在其中。
+const RENDER_CONFIG_KEYS: &[&str] = &[
+    "rizlinePhiStyle", "renderNote", "renderDoubleHint", "particle", "particleSquare", "renderLine", "renderBlockArea", "renderBg",
+    "renderUiPause", "renderUiName", "renderUiScore", "renderUiDifficulty", "renderUiLevel", "renderUiCombo", "renderUiBar", "renderExtra",
+    "noteUniformScale", "holdPartialCover", "negativeLengthHold", "hideNotesOnNegativeLineAlpha", "noteSplitStretch", "holdParticleIntervalRatio", "maxParticles", "noteScale",
+    "noteAlpha", "tapAlpha", "holdAlpha", "flickAlpha", "dragAlpha", "holdBodyAlpha", "holdWidthScale", "chartDebugNote",
+    "notecolor", "hitcolor", "hitFxColorTap", "hitFxColorHold", "hitFxColorFlick", "hitFxColorDrag", "hitFxScale", "hitFxAlpha",
+    "hitFxAlphaTap", "hitFxAlphaHold", "hitFxAlphaFlick", "hitFxAlphaDrag", "renderLineExtra", "linecolor", "chartDebugLine", "lineLength",
+    "lineThicknessScale", "lineAlpha", "blockAreaNoiseBlotch", "blockAreaDistort", "blockAreaSpark", "blockAreaHover", "simplifiedBlockArea", "directBlockHollow",
+    "simplifiedBlockAreaText", "blockAreaReuse", "blockAreaAlpha", "blockAreaColor", "simplifiedBlockAreaTextColor", "simplifiedBlockAreaTextPaleColor", "blockAreaReveal", "blockAreaRevealCutouts",
+    "blockAreaRevealOutline", "blockAreaRevealAlpha", "blockAreaSwapActivation", "blockAreaDrawOnTop", "blockAreaIgnoreSkin", "blockAreaDisplaceBlend", "blockAreaNoiseRadius", "blockAreaNoiseSmoothness",
+    "blockAreaNoiseEvoSpeed", "blockAreaDisplaceStrength", "blockAreaDisplaceSpeed", "blockAreaPixelScale", "blockAreaColorRadius", "blockAreaColorBlur", "blockAreaSparkOpacity", "blockAreaSparkHueShift",
+    "blockAreaSparkDisplace", "blockAreaHoverRadius", "blockAreaNormalColor", "blockAreaDensity", "blockAreaFillStrength", "blockAreaEdgeNoise", "blockAreaEdgeOpacity", "blockAreaGlowIntensity",
+    "blockAreaShineSpeed", "blockAreaShineBrightness", "blockAreaDisabledOpacity", "pureConfigChart", "pureConfigChartSideLines", "pureConfigChartNoise", "pureConfigChartLineY", "pureConfigChartSpeed",
+    "pureConfigChartSideX", "pureConfigChartAngle", "pureConfigChartNoiseHeight", "pureConfigChartNoiseWidth", "pureConfigChartNoiseTime", "pureConfigChartNoiseDelay", "chartModHide", "rotaryChart",
+    "rotaryChartSpeed", "rotaryChartRadius", "rotaryChartOverlap", "rotaryChartArc", "rotaryChartOffset", "sweepChart", "sweepChartSpeed", "sweepChartSafe",
+    "sweepChartFade", "sweepChartWindow", "sweepChartEarlyAlpha", "sweepChartHintDirection", "chartModArrange", "chartModArrangeGap", "chartModArrangeLineY", "chartModArrangeSpeed",
+    "chartModReplace", "chartModReplaceTap", "chartModReplaceDrag", "chartModReplaceHold", "chartModReplaceFlick", "chartModRandom", "chartModRandomSpeed", "chartModRandomSpeedMin",
+    "chartModRandomSpeedMax", "chartModRandomPos", "chartModRandomPosRange", "chartModSpreadHold", "chartModSpreadHoldNoteType", "chartModSpreadHoldInterval", "chartModExtendHold", "chartModExtendHoldBlank",
+    "chartModCopy", "chartModCopyTimes", "chartModCopyOffset", "alphaTint", "preserveFramebuffer", "ghostEffect", "transparentBg", "hitFxRandomFlip",
+    "hitFxRandomFlipChance", "hitFxFollowRotation", "renderJudgeRange", "judgeRangeNoiseOcclusion", "judgeRangeTime", "judgeRangeAlpha", "judgeRangeWidth", "judgeRangeWidthFlick",
+    "judgeRangeLength", "judgeRangeColor", "renderPendingNote", "pendingNoteColor", "noteBounce", "noteBounceAmplitude", "noteBouncePhase", "noteBounceOmega",
+    "noteBounceAbsolute", "blockAreaLava", "noiseNote", "noiseNoteTint", "noiseLine", "noiseLineTint", "flipChart", "flipUi",
+    "blockAreaForcePosition", "blockAreaForceShow", "blockAreaForceInvert", "blockAreaForceKeepNoise", "blockAreaForceHeight", "blockAreaForceWidth", "blockAreaForceTime", "blockAreaForceDelay",
+    "roman", "chinese", "noteOutline", "renderUiMilthm", "milthmHitFxScale", "milthmHitFxRange", "milthmScatterSize", "milthmHoldFxInterval",
+    "speed", "mirrorAngle", "judgeRangeFadeTime",
+];
+
+fn is_render_config_key(key: &str) -> bool {
+    RENDER_CONFIG_KEYS.contains(&key)
+}
+
+fn is_color_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    lower.contains("color") || lower.contains("tint")
+}
+
+fn format_config_array(key: &str, values: &[serde_json::Value]) -> String {
+    if is_color_key(key) && values.len() == 3 {
+        if let (Some(r), Some(g), Some(b)) = (values[0].as_f64(), values[1].as_f64(), values[2].as_f64()) {
+            let channel = |v: f64| (v.clamp(0., 1.) * 255.).round() as u8;
+            return format!("#{:02X}{:02X}{:02X}", channel(r), channel(g), channel(b));
+        }
+    }
+    values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ")
+}
+
+fn format_config_value(key: &str, value: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match value {
+        Value::Null => "未设置".to_owned(),
+        Value::Bool(b) => if *b { "开".to_owned() } else { "关".to_owned() },
+        Value::Number(n) => {
+            if key == "speed" {
+                format!("{n}x")
+            } else {
+                n.to_string()
+            }
+        }
+        Value::String(s) => if s.is_empty() { "（空）".to_owned() } else { s.clone() },
+        Value::Array(values) => format_config_array(key, values),
+        Value::Object(map) => {
+            if key == "judgeCustomWindows" {
+                map.iter()
+                    .map(|(k, v)| match v {
+                        Value::Array(values) => format!("{k}=[{}]", format_config_array("", values)),
+                        _ => format!("{k}={v}"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            } else {
+                value.to_string()
+            }
+        }
     }
 }
 
@@ -248,7 +360,6 @@ impl Scene for EndingScene {
         let (
             text_max_combo,
             text_accuracy,
-            text_autoplay,
             text_new_best,
             text_perfect,
             text_good,
@@ -260,7 +371,6 @@ impl Scene for EndingScene {
             (
                 "最大连击数",
                 "准确率",
-                "自动游玩",
                 "新纪录",
                 "完美",
                 "良好",
@@ -273,7 +383,6 @@ impl Scene for EndingScene {
             (
                 "Max Combo",
                 "Accuracy",
-                "AUTOPLAY",
                 "NEW BEST",
                 "Perfect",
                 "Good",
@@ -333,31 +442,18 @@ impl Scene for EndingScene {
         tran(gl, (1. - ran(t, A_POS_START, A_POS_END)).powi(2) + p_main);
         draw_parallelogram(main, None, c2, true);
         {
-            let spd = if (self.speed - 1.).abs() <= 1e-4 {
-                format!("")//String::new()
-            } else {
-                format!("{:.2}x", self.speed)
-            };
-            let full_screen_judge = if self.config.full_scrrn_judge() {
-                format!("FULL SCREEN JUDGE")
-            } else {
-                format!("")
-            };
-            let text = if self.autoplay {
-                format!("{text_autoplay} {spd}")
-            } else if !self.rated {
-                format!("{full_screen_judge} {spd}")
-            } else if let Some(state) = &self.update_state {
-                format!(
-                    "{spd}  {}",
+            let text = if self.rated {
+                if let Some(state) = &self.update_state {
                     if state.best {
                         format!("{text_new_best} +{:07}", state.improvement)
                     } else {
-                        format!(" ")//String::new()
+                        String::new()
                     }
-                )
+                } else {
+                    "Uploading…".to_owned()
+                }
             } else {
-                "Uploading…".to_owned()
+                String::new()
             };
             let pa = ran(t, A_SCORE_ALPHA_START, A_SCORE_ALPHA_END);
             let r = draw_text_aligned(ui, &text, main.x + dx + 0.01, main.bottom() - 0.040, (0., 1.), 0.34, Color::new(1., 1., 1., pa)); // 分数下面的字
@@ -540,6 +636,39 @@ impl Scene for EndingScene {
             .size(text_size)
             .color(color)
             .draw();
+
+        // 左下角、左对齐的配置列表；最后绘制，压在按钮和 RKS 之上。
+        let config_items = self.enabled_configs_text();
+        if !config_items.is_empty() {
+            let alpha = ran(t, 1.2, 1.75);
+            let separator = "；";
+            let x = -1. + 0.012;
+            let max_width = 2. - 0.024;
+            let scale = 0.24 * 0.8;
+            let mut lines: Vec<String> = Vec::new();
+            let mut line = String::new();
+            for item in config_items {
+                let chunk = item;
+                let candidate = if line.is_empty() { chunk.clone() } else { format!("{line}{separator}{chunk}") };
+                let width = ui.text(&candidate).size(scale).multiline().measure().w;
+                if !line.is_empty() && width > max_width {
+                    lines.push(std::mem::take(&mut line));
+                    line = chunk;
+                } else {
+                    line = candidate;
+                }
+            }
+            if !line.is_empty() {
+                lines.push(line);
+            }
+            let line_height = ui.text("Ag").size(scale).multiline().measure().h;
+            let bottom_y = top - 0.012 - line_height * 0.5;
+            let mut y = bottom_y - line_height * lines.len().saturating_sub(1) as f32;
+            for line in &lines {
+                draw_text_aligned_opt_width(ui, line, x, y, (0., 0.5), scale, Color::new(1., 1., 1., alpha * 0.85), max_width);
+                y += line_height;
+            }
+        }
 
         Ok(())
     }

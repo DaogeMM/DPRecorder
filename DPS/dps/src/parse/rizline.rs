@@ -334,6 +334,7 @@ fn make_line(height: AnimFloatF64, notes: Vec<Note>) -> JudgeLine {
         rotate_with_parent: false,
         anchor: [0.5, 0.5],
         z_index: 0,
+        depth: 2.,
         show_below: false,
         length: None,
         attach_ui: None,
@@ -342,6 +343,7 @@ fn make_line(height: AnimFloatF64, notes: Vec<Note>) -> JudgeLine {
 }
 
 fn make_note(kind: NoteKind, time: f64, height: f64, x: f32) -> Note {
+    let depth = kind.depth();
     Note {
         object: Object {
             alpha: AnimFloat::fixed(1.),
@@ -354,6 +356,7 @@ fn make_note(kind: NoteKind, time: f64, height: f64, x: f32) -> Note {
         time,
         height,
         speed: 1.,
+        depth,
         above: true,
         multiple_hint: false,
         fake: false,
@@ -364,8 +367,6 @@ fn make_note(kind: NoteKind, time: f64, height: f64, x: f32) -> Note {
         protected: false,
         hidden: false,
         pure_config_noise: false,
-        water: Default::default(),
-        lava: Default::default(),
         rotary_arc: None,
         hold_path: None,
     }

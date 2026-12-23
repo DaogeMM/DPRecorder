@@ -2,7 +2,7 @@
  * 二级分区总开关的共享状态表。
  *
  * 为什么要有这个文件：PhiSection 的总开关有两个来源 —— 绑配置的（`v-model:gate`，
- * 如按键 = `renderNote`、噪域 = `renderBlockArea`、谱面进水 = `waterScreen`）
+ * 如按键 = `renderNote`、噪域 = `renderBlockArea`）
  * 和纯界面的（`gate-ui`，如多语言）。两种值都只有 PhiSection 自己知道，
  * 但左侧目录（`App.vue` 的左栏）要显示「启用 / 未启用」，于是让 PhiSection 在
  * setup 时把自己的总开关值登记到这张模块级表里，左栏按分区 id 只读查询。

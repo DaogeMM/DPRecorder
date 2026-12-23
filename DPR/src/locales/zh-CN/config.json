@@ -9,7 +9,6 @@
     "debug": "调试",
     "other": "其他",
     "chart": "谱面",
-    "rizline": "Rizline",
     "chart-info": "谱面信息",
     "judge": "判定",
     "tint": "染色",
@@ -24,8 +23,6 @@
     "chart-mod": "谱面修改",
     "chart-test": "测试",
     "multi-lang": "其他语言",
-    "chart-water": "谱面进水",
-    "chart-lava": "谱面进岩浆",
     "params": "参数",
     "more": "更多",
     "xuejiang-sp-debug": "Debug"
@@ -476,10 +473,6 @@
   "preserve-framebuffer-tips": "每帧保留上一帧，残影越拖越长；与鬼影效果、透明背景互斥",
   "ghost-effect": "鬼影效果",
   "ghost-effect-tip": "每帧保留上一帧，旧画面一直累积不消失；与拖影效果、透明背景互斥",
-  "touch-sim": "落点模拟",
-  "touch-sim-tip": "改成合成手指真判定，按键离开落点会断连",
-  "touch-sim-width": "落点宽度",
-  "touch-sim-width-tip": "落点球半径，0 = 跟随判定范围",
   "render-particle": "打击特效",
   "render-particle-tip": "按键命中时的粒子特效",
   "render-particle-square": "特效粒子",
@@ -537,8 +530,6 @@
   "pure-config-chart-noise-delay-tip": "判定完成之后矩形再停留多少秒才消失",
   "fixed-lane-chart": "定轨谱面",
   "fixed-lane-chart-tip": "按键吸附到固定轨道并拍平成基准线",
-  "rizline-phi-style": "Phi 样式",
-  "rizline-phi-style-tip": "按键换成 Phigros 材质、界面换成 DPS 自己的；判定线、演出与镜头缩放照 Rizline 原样",
   "fixed-lane-gap": "轨道间间隔",
   "fixed-lane-gap-tip": "相邻两条轨道相距多少（屏宽的几成）",
   "fixed-lane-speed": "按键流速",
@@ -704,103 +695,6 @@
   "block-area-reuse-tip": "形状相同只差时间的噪域共用编号",
   "block-area-lava": "岩浆噪域",
   "block-area-lava-tip": "把噪域填充换成下界岩 / 岩浆贴图",
-  "water-screen": "屏幕进水",
-
-  "water-screen-tip": "整屏盖水贴图，启用按键血量",
-
-  "water-opacity": "水的透明度",
-
-  "water-opacity-tip": "水层的不透明度（0~1）",
-
-  "water-flow-speed": "水的流速",
-
-  "water-flow-speed-tip": "水贴图向下流动速度（屏幕高 / 秒）",
-
-  "water-cell-scale": "贴图格子大小",
-
-  "water-cell-scale-tip": "一格水占屏高的倒数",
-
-  "water-hp": "按键血量",
-
-  "water-hp-tip": "每个按键的血量",
-
-  "water-drown-delay": "入水延迟",
-
-  "water-drown-delay-tip": "按键进水后多久开始掉血（秒）",
-
-  "water-damage": "每次扣血",
-
-  "water-damage-tip": "按键在屏幕里时每扣一次血掉多少血（点）",
-  "water-damage-interval": "扣血间隔",
-  "water-damage-interval-tip": "每这么多秒扣一次血",
-
-  "water-death-time": "死亡时长",
-
-  "water-death-time-tip": "死亡后变红到淡出的时长（秒）",
-
-  "water-death-particles": "死亡粒子数",
-
-  "water-death-particles-tip": "按键死亡时喷出的白色粒子数量",
-
-  "water-sfx-volume": "音效音量",
-
-  "water-sfx-volume-tip": "受伤 / 死亡音效音量（0~1）",
-
-  "water-sfx-max": "音效并发上限",
-
-  "water-sfx-max-tip": "同时最多响几个音效",
-
-  "lava-fall": "谱面进岩浆",
-
-  "lava-fall-tip": "打击后岩浆垂下，碰到就点燃",
-
-  "lava-opacity": "岩浆的透明度",
-
-  "lava-opacity-tip": "岩浆块的不透明度（0~1）",
-
-  "lava-flow-speed": "岩浆流速",
-
-  "lava-flow-speed-tip": "岩浆向下蔓延的速度（屏幕高 / 秒）",
-
-  "lava-blob-size": "岩浆块宽度",
-
-  "lava-blob-size-tip": "一块岩浆的半宽（屏幕宽的一半 = 1）",
-
-  "lava-length": "岩浆长度",
-
-  "lava-length-tip": "一块岩浆最多垂多长（屏幕高的几分之几）",
-
-  "lava-hp": "按键血量",
-
-  "lava-hp-tip": "每个按键的血量，被点燃后扣到 0 就烧死",
-
-  "lava-burn-delay": "灼烧延迟",
-
-  "lava-burn-delay-tip": "碰到岩浆后先烧多久才开始扣血（秒）",
-
-  "lava-damage": "每次扣血",
-
-  "lava-damage-tip": "每次灼烧掉多少血（点）",
-
-  "lava-damage-interval": "扣血间隔",
-
-  "lava-damage-interval-tip": "每这么多秒扣一次血",
-
-  "lava-death-time": "死亡时长",
-
-  "lava-death-time-tip": "烧死后变红到淡出的时长（秒）",
-
-  "lava-death-particles": "死亡粒子数",
-
-  "lava-death-particles-tip": "按键烧死时喷出的粒子数量",
-
-  "lava-sfx-volume": "音效音量",
-
-  "lava-sfx-volume-tip": "灼烧 / 受击音效音量（0~1）",
-
-  "lava-sfx-max": "音效并发上限",
-
-  "lava-sfx-max-tip": "同时最多响几个音效",
   "ui-level-1": "基础",
   "ui-level-2": "进阶",
   "ui-level-3": "专家",

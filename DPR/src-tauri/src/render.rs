@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
     cmp::Ordering,
-    io::{BufRead, BufWriter, Write},
+    io::{BufRead, Write},
     ops::DerefMut,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -477,61 +477,6 @@ fn frame_sequence_exists(dir: &Path) -> bool {
     })
 }
 
-/// 帧循环跑完后处理打击音轨：去掉溺水 / 被烧死按键对应的音效，写成最终 wav。
-///
-/// 视频路径把它交给最后的 remux，逐帧导出直接混进帧目录里的 `audio.wav`，两边同一份口径。
-fn write_final_sfx_wav(
-    ffmpeg: &str,
-    sample_rate: u32,
-    output_sfx: &mut Array1<f32>,
-    output_sfx_len: usize,
-    sfx_placed: &mut Vec<(f64, &Array1<f32>, f64, u8, f64, f64)>,
-    drowned_notes: &[(f64, u8, f64)],
-    stereo_hit: bool,
-) -> Result<Option<TempPath>> {
-    if sfx_placed.is_empty() {
-        return Ok(None);
-    }
-    let sample_rate_f64 = sample_rate as f64;
-    let mut removed = 0usize;
-    for (pos, sfx, note_time, kind_tag, note_height, position_x) in sfx_placed.drain(..) {
-        let hit = drowned_notes.iter().any(|(t, k, h)| {
-            *k == kind_tag && (t - note_time).abs() < 1e-6 && (h - note_height).abs() < 1e-6
-        });
-        if !hit {
-            continue;
-        }
-        let position = (pos * sample_rate_f64).ceil() as usize * 2;
-        let end = position + sfx.len();
-        if end > output_sfx_len {
-            continue;
-        }
-        let mut slice = output_sfx.slice_mut(s![position..end]);
-        // 必须和 `place_sfx` 用同一组增益：否则「立体按键」开着时减不掉溺水按键那一段。
-        let (left, right) = stereo_hit_gains(stereo_hit, position_x);
-        if left == 1. && right == 1. {
-            slice -= sfx;
-        } else {
-            for (i, sample) in sfx.iter().enumerate() {
-                slice[i] -= sample * if i % 2 == 0 { left } else { right };
-            }
-        }
-        removed += 1;
-    }
-    if removed > 0 {
-        crate::console!("[进水] 已从打击音轨里去掉 {removed} 个溺水按键的音效");
-    }
-    let wav = TempPath::new("sfx");
-    write_audio_wav(
-        ffmpeg,
-        wav.path(),
-        sample_rate,
-        output_sfx.as_slice().unwrap(),
-    )?;
-    Ok(Some(wav))
-}
-
-
 /// 开渲前至少要留出的空间：一次渲染的中间产物 + 成片动辄几 GB，写满时 ffmpeg 只会留一句
 /// `No space left on device`，整段渲染时间白费。
 const SPACE_BEFORE_RENDER: u64 = 1024 * 1024 * 1024;
@@ -608,7 +553,7 @@ pub async fn cli_main() -> Result<i32> {
 }
 
 async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
-    // 渲染全程静音：引擎里的实时播放（AUTOPLAY 按键音、进水受击 / 死亡音效、BGM、结尾曲）
+    // 渲染全程静音：引擎里的实时播放（AUTOPLAY 按键音、BGM、结尾曲）
     // 只是在跑帧时被听见，成片的音轨全部由这个进程离线合成 / 混流 ⇒ 直接关掉实时播放。
     dps::ext::set_audio_silent(true);
     // 长谱面渲染期间别让系统睡过去：渲染一停，ffmpeg 子进程与帧读回都会一起卡住
@@ -682,8 +627,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     let volume_music = std::mem::take(&mut config.volume_music);
     let volume_sfx = std::mem::take(&mut config.volume_sfx);
     // 「声道设定」只影响成片：这里先把两组增益编成滤镜片段。
-    // 音乐（含结尾曲）在主 ffmpeg 那一趟用；真正的打击音要等帧跑完才知道哪些溺水死亡了，
-    // 是在最后那趟 remux 里混进来的，所以按键音的片段留到 remux 再用。
+    // 音乐（含结尾曲）与打击音在主 ffmpeg 那一趟一起混成最终音轨。
     let music_channel_gain = channel_gain_filter(config.music_left_gain, config.music_right_gain);
     let sfx_channel_gain = channel_gain_filter(config.sfx_left_gain, config.sfx_right_gain);
     let mut prpr_config = config.to_config();
@@ -998,11 +942,9 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         translation.0.now() as f64
     };
 
-    /// 这一遍真正铺进打击音轨的条目：
+    /// 铺进打击音轨的条目：
     /// `(视频内时刻, 素材, 谱面时刻, 类型标签, 纵向高度, 横向位置)`。
-    /// 帧循环跑完之后用它把「溺水死亡的按键」对应的条目从缓冲里减掉。
     type SfxEntry<'a> = (f64, &'a Array1<f32>, f64, u8, f64, f64);
-    let mut sfx_placed: Vec<SfxEntry> = Vec::new();
 
     if volume_sfx != 0.0 {
         let sfx_time = Instant::now();
@@ -1049,7 +991,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                         - config.play_start_time * speed_time_ratio,
                     sfx,
                     time,
-                    dps::core::water::note_kind_tag(&note.kind),
+                    0,
                     note.height,
                     note_position(note),
                 ));
@@ -1103,9 +1045,8 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         if ipc {
             send(IPCEvent::MixingSfx(num as u64));
         }
-        for (pos, sfx, note_time, kind_tag, note_height, position_x) in kept_sfx_list {
+        for (pos, sfx, _, _, _, position_x) in kept_sfx_list {
             place_sfx(pos, sfx, position_x);
-            sfx_placed.push((pos, sfx, note_time, kind_tag, note_height, position_x));
             if ipc {
                 send(IPCEvent::Sfx);
             }
@@ -1152,69 +1093,27 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     {
         let output_audio_time = Instant::now();
 
-        let output_audio =
-            |output: &Path, sample_rate: u32, samples: ndarray::Array1<f32>| -> Result<()> {
-                let mut proc = cmd_hidden(&ffmpeg)
-                    .args(
-                        format!(
-                            "-y -f f32le -ar {} -ac 2 -i pipe:0 -c:a pcm_f32le -f wav",
-                            sample_rate
-                        )
-                        .split_whitespace(),
-                    )
-                    .arg(output)
-                    .args(["-loglevel", "warning"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::inherit())
-                    .spawn()
-                    .with_context(|| tl!("run-ffmpeg-failed"))?;
-                let input = proc.stdin.as_mut().unwrap();
-                let slice = samples.as_slice().unwrap();
-                let byte_slice = unsafe {
-                    std::slice::from_raw_parts(
-                        slice.as_ptr() as *const u8,
-                        std::mem::size_of_val(slice),
-                    )
-                };
-                let mut writer = BufWriter::with_capacity(64 * 1024, input);
-                writer.write_all(byte_slice)?;
-                writer.flush()?;
+        let output_audio = |output: &Path, sample_rate: u32, samples: &[f32]| -> Result<()> {
+            write_audio_wav(output, sample_rate, samples)
+                .with_context(|| format!("写音频 {} 失败", output.display()))
+        };
 
-                drop(writer);
-                // 这条 wav 是主 ffmpeg 的第 2/3 路输入，状态不检查的话它没写成只会表现成
-                // 下游「Output file is empty, nothing was encoded」这种指向 ffmpeg 内部、
-                // 看不出是哪一步坏了的日志。
-                let status = proc.wait()?;
-                if !status.success() {
-                    bail!(
-                        "写音频 {} 失败：ffmpeg 退出码 {}",
-                        output.display(),
-                        diagnose::format_exit_code(status.code().unwrap_or_default())
-                    );
-                }
-                // 退出成功也可能一个字节都没写（喂进去的样本是空的）：这时下游会报
-                // 「Output file is empty, nothing was encoded」，读的人根本对不上是哪一路。
-                // 44 字节是 wav 头的大小，比它还小就等于没有数据。
-                let size = std::fs::metadata(output).map(|meta| meta.len()).unwrap_or(0);
-                if size <= 44 {
-                    bail!(
-                        "写音频 {} 失败：ffmpeg 正常退出，但文件里没有数据（这一路没有东西可写）",
-                        output.display()
-                    );
-                }
-                Ok(())
-            };
-
-        output_audio(output_music_temp.path(), music_sample_rate, output_music)?;
-        // 打击音轨在主 ffmpeg 那一趟只给一条**等长静音**（保持滤镜结构不变）：真正的打击音轨
-        // 要等帧循环跑完、知道哪些按键溺水死了之后才写得出来，由最后那趟 remux 混进来。
-        write_silent_wav(&ffmpeg, output_sfx_temp.path(), sample_rate, output_sfx_len)?;
+        output_audio(
+            output_music_temp.path(),
+            music_sample_rate,
+            output_music.as_slice().unwrap(),
+        )?;
+        // 打击音随主 ffmpeg 一起混入成片。
+        output_audio(
+            output_sfx_temp.path(),
+            sample_rate,
+            output_sfx.as_slice().unwrap(),
+        )?;
         if has_ending_music {
             output_audio(
                 output_ending_temp.path(),
                 ending_music_sample_rate,
-                output_ending_music,
+                output_ending_music.as_slice().unwrap(),
             )?;
         } else {
             crate::console!(
@@ -1223,6 +1122,9 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 video_length
             );
         }
+        drop(output_music);
+        drop(output_sfx);
+        drop(output_ending_music);
 
         stages.push(("写音频", output_audio_time.elapsed()));
     }
@@ -1450,11 +1352,11 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     };
     ffmpeg_audio_filter_music += &ffmpeg_audio_filter_music_speed;
     // 音乐的左右声道放在最后：音量 / 变速都处理完，再按最终的立体声画面收放两个声道。
-    // 按键音这一趟只是静音占位（真正的音轨在最后那趟 remux 里混进来），不在这里加。
     ffmpeg_audio_filter_music += &music_channel_gain;
     ffmpeg_audio_filter_music += "[a2];";
 
-    let mut ffmpeg_audio_filter_sfx = format!("[1:a]volume={}", volume_sfx);
+    let mut ffmpeg_audio_filter_sfx =
+        format!("[1:a]volume={}{}", volume_sfx, sfx_channel_gain);
 
     let ffmpeg_audio_filter_sfx_limit = if config.force_limit {
         // `alimiter` 的 `limit` 只收 0.0625 ~ 1（界面按 0~1 卡着），
@@ -1486,14 +1388,17 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     let mix_count = if has_ending_music { 3 } else { 2 };
 
     // 「分离音轨」：音乐（含结尾曲）与按键音各出一条轨，不再 amix 到一起。
-    // 音轨顺序固定为 0 = 音乐、1 = 按键音；`[a1]` 这一趟只是等长静音占位，
-    // 拿它 `asplit` 一份给音乐轨定长（原来 mix 时也是靠它 `duration=first` 对齐视频长度）。
+    // 音轨顺序固定为 0 = 音乐、1 = 按键音；拿打击音轨静音复制一份给音乐轨定长，
+    // 这样两轨都与视频等长（`duration=first`）。
     let (ffmpeg_audio_filter_mix, ffmpeg_audio_map) = if config.separate_tracks {
-        let music_track = if config.hires {
-            format!("[a1]asplit=2[a1s][a1m];[a1m]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[am]")
+        let music_tail = if config.hires {
+            "[am]"
         } else {
-            format!("[a1]asplit=2[a1s][a1m];[a1m]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0[am0];[am0]alimiter=limit=1.0:level=false:attack=0.1:release=1[am]")
+            "[am0];[am0]alimiter=limit=1.0:level=false:attack=0.1:release=1[am]"
         };
+        let music_track = format!(
+            "[a1]asplit=2[a1s][a1m];[a1m]volume=0[a1mute];[a1mute]{mix_rest}amix=inputs={mix_count}:duration=first:normalize=0{music_tail}"
+        );
         let sfx_track = if config.hires {
             "[a1s]anull[as]".to_owned()
         } else {
@@ -1595,10 +1500,6 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         let mut pixels = vec![0u8; (vw * vh * 4) as usize];
         let fps_f = fps as f64;
         let started = Instant::now();
-        // 进水 / 岩浆音效由帧循环内实时记到事件日志，先清掉之前攒下的。
-        let _ = dps::core::water::take_sfx_events();
-        let _ = dps::core::lava::take_sfx_events();
-        let _ = dps::core::lava::take_dead_notes();
         if ipc {
             send(IPCEvent::RenderFrame(video_frames));
         }
@@ -1659,65 +1560,23 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 frames_dir.display()
             );
         }
-        // 帧循环里记下的进水 / 岩浆音效与溺水按键，与视频路径同一套口径。
-        let water_sfx_events = dps::core::water::take_sfx_events();
-        let lava_sfx_events = dps::core::lava::take_sfx_events();
-        let mut dead_notes = dps::core::water::take_drowned_notes();
-        dead_notes.extend(dps::core::lava::take_dead_notes());
-        let sfx_wav = if volume_sfx != 0.0 && !sfx_placed.is_empty() {
-            write_final_sfx_wav(
-                &ffmpeg,
-                sample_rate,
-                &mut output_sfx,
-                output_sfx_len,
-                &mut sfx_placed,
-                &dead_notes,
-                stereo_hit,
-            )?
-        } else {
-            None
-        };
-        let (water_wav, played) = write_water_sfx_wav(
-            &ffmpeg,
-            &water_sfx_events,
-            &lava_sfx_events,
-            sample_rate,
-            video_length,
-            before_time,
-            speed_time_ratio,
-            config.play_start_time,
-        )?;
-        // 逐帧导出的音轨按「主混音 + 进水音」一次混成：打击音直接用真正的 wav
-        // （视频路径那条是静音占位，真正的打击音在 remux 里才补进来）。
+        // 逐帧导出的音轨一次混成：打击音直接用已经写好的真实 wav。
         let mut audio_chain = format!(
-            "{}{}[1:a]volume={}{}[a0];",
+            "{}{}[1:a]volume={}{}{}[a0];",
             ffmpeg_audio_filter_music,
             ffmpeg_audio_filter_ending,
             volume_sfx,
-            sfx_channel_gain
+            sfx_channel_gain,
+            ffmpeg_audio_filter_sfx_limit
         );
-        let mut audio_inputs = mix_count + 1;
-        let mut water_label = "";
-        if played > 0 {
-            let water_filter = if config.force_limit {
-                format!(
-                    "alimiter=limit={}:level=false:attack=0.1:release=1",
-                    config.limit_threshold.clamp(0.0625, 1.0)
-                )
-            } else {
-                "anull".to_owned()
-            };
-            audio_chain += &format!("[4:a]{water_filter}[w];");
-            audio_inputs += 1;
-            water_label = "[w]";
-        }
+        let audio_inputs = mix_count;
         let single_mix = if config.hires {
             format!(
-                "[a0]{mix_rest}{water_label}amix=inputs={audio_inputs}:duration=first:normalize=0[a]"
+                "[a0]{mix_rest}amix=inputs={audio_inputs}:duration=first:normalize=0[a]"
             )
         } else {
             format!(
-                "[a0]{mix_rest}{water_label}amix=inputs={audio_inputs}:duration=first:normalize=0[aa];[aa]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]"
+                "[a0]{mix_rest}amix=inputs={audio_inputs}:duration=first:normalize=0[aa];[aa]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]"
             )
         };
         audio_chain += &single_mix;
@@ -1728,24 +1587,15 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             .args(["-y", "-f", "lavfi", "-i"])
             .arg(format!("anullsrc=r={sample_rate}:cl=stereo"))
             .arg("-i")
-            .arg(
-                sfx_wav
-                    .as_ref()
-                    .map(|wav| wav.path())
-                    .unwrap_or(output_sfx_temp.path()),
-            )
+            .arg(output_sfx_temp.path())
             .arg("-i")
             .arg(output_music_temp.path());
-        // 结尾曲位置固定占第 3 路输入（没有结尾曲时给一条静音占位），这样进水音永远是
-        // 第 4 路，滤镜里的 `[4:a]` 不会因为结尾曲缺失而错位。
+        // 结尾曲位置固定占第 3 路输入（没有结尾曲时用一条未参与滤镜的输入占位）。
         audio_cmd.arg("-i").arg(if has_ending_music {
             output_ending_temp.path()
         } else {
             output_sfx_temp.path()
         });
-        if played > 0 {
-            audio_cmd.arg("-i").arg(water_wav.path());
-        }
         let audio_status = audio_cmd
             .arg("-filter_complex")
             .arg(&audio_chain)
@@ -1900,12 +1750,6 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     let frames = video_frames;
     let mut pause_duration = Duration::ZERO;
     let mut last_space_check = Instant::now();
-
-    // 进水 / 岩浆音效（受伤/死亡/灼烧）是实时播放的，渲染器只能靠引擎记的事件日志事后补进
-    // 音轨；这里先清掉实时播放时攒下的事件，这一遍渲染记到的才是「这段视频里该响哪几下」。
-    let _ = dps::core::water::take_sfx_events();
-    let _ = dps::core::lava::take_sfx_events();
-    let _ = dps::core::lava::take_dead_notes();
 
     for frame in 0..frames {
         if !cmd && pause_requested.load(AtomicOrdering::SeqCst) {
@@ -2067,29 +1911,6 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         }
     }
     drop(input);
-    let water_sfx_events = dps::core::water::take_sfx_events();
-    let lava_sfx_events = dps::core::lava::take_sfx_events();
-    // 「已经溺水死亡 / 被烧死的按键不该再响它自己的打击音效」：把它们的条目从内存里的打击音轨
-    // 里减掉（同一位置、同一素材 ⇒ 精确抵消，而且发生在任何滤镜之前，不受 limiter 影响），
-    // 写成第二条 wav 交给下面那趟 remux。
-    let mut dead_notes = dps::core::water::take_drowned_notes();
-    dead_notes.extend(dps::core::lava::take_dead_notes());
-    let drowned_notes = dead_notes;
-    let mut sfx_wav: Option<TempPath> = None;
-    // 注意：主 ffmpeg 那一趟的打击音轨是**静音占位**（见上面的 `write_silent_wav`），
-    // 真正的打击音一律由这里写出的 `sfx_wav` 在最后的 remux 里混进去。
-    // 因此只要铺过音（`sfx_placed` 非空）就必须写出这条 wav，否则普通渲染会丢掉全部打击音。
-    if volume_sfx != 0.0 && !sfx_placed.is_empty() {
-        sfx_wav = write_final_sfx_wav(
-            &ffmpeg,
-            sample_rate,
-            &mut output_sfx,
-            output_sfx_len,
-            &mut sfx_placed,
-            &drowned_notes,
-            stereo_hit,
-        )?;
-    }
     if cmd {
         crate::console!("[渲染] 完成 {}/{} 帧", video_frames, video_frames);
     }
@@ -2110,30 +1931,6 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             diagnose::format_exit_code(status.code().unwrap_or_default()),
             output_path.display()
         );
-    }
-    if !water_sfx_events.is_empty() || !lava_sfx_events.is_empty() || sfx_wav.is_some() {
-        let water_time = Instant::now();
-        match mix_water_sfx(
-            &ffmpeg,
-            &output_path,
-            &water_sfx_events,
-            &lava_sfx_events,
-            sfx_wav.as_ref().map(|wav| wav.path()),
-            volume_sfx,
-            sample_rate,
-            video_length,
-            before_time,
-            speed_time_ratio,
-            config.play_start_time,
-            config.hires,
-            config.force_limit,
-            config.limit_threshold,
-            &sfx_channel_gain,
-            config.separate_tracks,
-        ) {
-            Ok(()) => stages.push(("混音", water_time.elapsed())),
-            Err(err) => crate::console!(warn, "[混音] 混入进水 / 打击音轨失败（视频本身正常）：{err}"),
-        }
     }
     // 各阶段耗时一行到底：逐行打太占地方，真正要对比的时候又不好一眼看完。
     let total = loading_time.elapsed();

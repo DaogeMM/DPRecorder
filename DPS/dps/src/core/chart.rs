@@ -650,15 +650,6 @@ impl Chart {
 
             res.note_buffer.borrow_mut().draw_all();
 
-            // 「落点模拟」：每根固定落点画成一个半透明的蓝色球，压在按键之上 —— 它模拟的是手指按在
-            // 屏幕上的触点，半径就是「落点宽度」，所以球边到落点中心的距离就是断连判据。
-            for &(x, y, half, _) in &res.sim_touch_points {
-                // 一圈柔光晕 + 半透明球体 + 偏左上的高光，模拟按在屏幕上的触点（`draw_circle` 没有渐变）。
-                draw_circle(x, y, half * 1.16, Color::new(0.3, 0.7, 1., 0.10));
-                draw_circle(x, y, half, Color::new(0.3, 0.7, 1., 0.30));
-                draw_circle(x, y, half * 0.74, Color::new(0.42, 0.78, 1., 0.14));
-                draw_circle(x - half * 0.30, y - half * 0.30, half * 0.24, Color::new(0.88, 0.96, 1., 0.30));
-            }
             if res.config.aggressive_note {
                 res.note_pos_map.clear();
             }
@@ -674,10 +665,44 @@ impl Chart {
         });
     }
 
+    /// 只画判定线与按键（不画视频 / 背景附加层），由调用方设置深度过滤与渲染目标；
+    /// 用于 `targetRange` 的透明对象层。
+    pub(crate) fn render_masked_objects(&self, ui: &mut Ui, res: &mut Resource) {
+        let chart_model = res.chart_model();
+        res.apply_model_of(&chart_model, |res| {
+            let mut guard = self.bpm_list.borrow_mut();
+            for id in &self.order {
+                if res.config.jingluan_sp_mode && self.lines[*id].notes.is_empty() {
+                    continue;
+                }
+                self.lines[*id].render(ui, res, &self.lines, &mut guard, &self.settings, *id);
+            }
+            drop(guard);
+            res.note_buffer.borrow_mut().draw_all();
+        });
+    }
+
+    /// 谱面里判定线与按键实际用到的深度（去重）。`targetRange` 的深度段据此跳过空段，
+    /// 避免把效果作用在完全没有对象的透明层上。
+    pub(crate) fn object_depths(&self) -> Vec<f32> {
+        let mut depths = Vec::new();
+        for line in &self.lines {
+            if !depths.contains(&line.depth) {
+                depths.push(line.depth);
+            }
+            for note in &line.notes {
+                if !depths.contains(&note.depth) {
+                    depths.push(note.depth);
+                }
+            }
+        }
+        depths
+    }
+
     /// 「待判按键」染色：把判定时刻最靠前的那个按键**用他自己的绘制代码**再画一遍，只换颜色。
     ///
     /// 为什么照抄 `Chart::render` 这一小段、而不是自己拿矩阵重画一份贴图：按键的绘制里还有
-    /// 长条本体 / 头尾、双押提示贴图、淡出、屏幕进水、旋转与移动时间等一大堆规则，自己复刻
+    /// 长条本体 / 头尾、双押提示贴图、淡出、旋转与移动时间等一大堆规则，自己复刻
     /// 必然对不上。这里只是把 `pending_tint` 打开，
     /// `Note::render` 就会跳过别的按键与判定范围 / 强制定位等副作用、`JudgeLine::render` 会跳过
     /// 判定线本体，于是同一段代码把目标按键按新颜色原样画一遍。

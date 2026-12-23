@@ -141,6 +141,18 @@ enum Variable {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtTargetRange {
+    #[serde(default)]
+    min_z_index: Option<f32>,
+    #[serde(default)]
+    max_z_index: Option<f32>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    exclusive: Option<bool>,
+}
+
+#[derive(Deserialize)]
 struct ExtEffect {
     start: Triple,
     end: Triple,
@@ -149,6 +161,8 @@ struct ExtEffect {
     vars: HashMap<String, Variable>,
     #[serde(default)]
     global: bool,
+    #[serde(default, rename = "targetRange")]
+    target_range: Option<ExtTargetRange>,
 }
 
 /// 视频事件。`VideoAttach` 只在 `video` feature 下存在，整个结构体跟着门控。
@@ -238,6 +252,14 @@ async fn parse_effect(r: &mut BpmList, rpe: ExtEffect, fs: &mut dyn FileSystem) 
         rpe.global,
     )?;
     effect.chart_only = true;
+    if !effect.global {
+        if let Some(range) = rpe.target_range {
+            effect.target_range = Some((
+                range.min_z_index.unwrap_or(0.),
+                range.max_z_index.unwrap_or(8.),
+            ));
+        }
+    }
     Ok(effect)
 }
 

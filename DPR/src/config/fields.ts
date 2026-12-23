@@ -414,7 +414,7 @@ const CHART = {
   // 「定轨谱面」：一个开关 + 四个参数，与纯配置谱面同族（同样不能写 `uiValue: 'number'`）。
   // 界面在隐藏的「测试」分区里（`sec-chart-test`），且不参与「谱面修改」的落地顺序。
   fixedLaneChart: { widget: 'checkbox' },
-  // 「Rizline · Phi 样式」：单个开关，界面在「谱面」组里 Rizline 自己的分区（`sec-rizline`）。
+  // 「Rizline · Phi 样式」：后端固定开启，界面上不再提供开关；仍登记以覆盖 RenderConfig 字段。
   rizlinePhiStyle: { widget: 'checkbox' },
   fixedLaneGap: { widget: 'number', range: '≥ 0' },
   fixedLaneSpeed: { widget: 'number', range: '> 0' },
@@ -705,10 +705,6 @@ const CHART = {
 const JUDGE = {
   renderJudgeRange: { widget: 'checkbox' },
   alphaTint: { widget: 'checkbox' },
-  // 「落点模拟」：AUTOPLAY 下长条按钉住的落点模拟真实手感（界面在谱面组的「更多」）。
-  touchSim: { widget: 'checkbox' },
-  // 「落点宽度」：落点蓝色球的半径，收在「落点模拟」那行的齿轮弹窗里；0 = 跟随判定范围。
-  touchSimWidth: { widget: 'number', range: '0~1' },
   allGood: {
     widget: 'derived',
     uiKey: 'judgeMode',
@@ -855,39 +851,6 @@ const BLOCK_AREA = {
   blockAreaForceDelay: { widget: 'number', unit: '秒', range: '≥ 0' },
 } satisfies Partial<FieldTable>;
 
-/* ============================ 屏幕进水 ============================ */
-const WATER_SCREEN = {
-  waterScreen: { widget: 'checkbox' },
-  waterOpacity: { widget: 'number', range: '> 0' },
-  waterFlowSpeed: { widget: 'number', range: '≥ 0' },
-  waterCellScale: { widget: 'number', range: '> 0' },
-  waterHp: { widget: 'number', range: '> 0' },
-  waterDrownDelay: { widget: 'number', unit: '秒', range: '≥ 0' },
-  waterDamage: { widget: 'number', range: '≥ 0' },
-  waterDamageInterval: { widget: 'number', unit: '秒', range: '> 0' },
-  waterDeathTime: { widget: 'number', unit: '秒', range: '≥ 0' },
-  waterDeathParticles: { widget: 'number', range: '≥ 0' },
-  waterSfxVolume: { widget: 'number', range: '≥ 0' },
-  waterSfxMax: { widget: 'number', range: '> 0' },
-} satisfies Partial<FieldTable>;
-
-/* ============================ 谱面进岩浆 ========================== */
-const LAVA_FALL = {
-  lavaFall: { widget: 'checkbox' },
-  lavaOpacity: { widget: 'number', range: '0~1' },
-  lavaFlowSpeed: { widget: 'number', range: '≥ 0' },
-  lavaBlobSize: { widget: 'number', range: '> 0' },
-  lavaLength: { widget: 'number', range: '> 0' },
-  lavaHp: { widget: 'number', range: '> 0' },
-  lavaBurnDelay: { widget: 'number', unit: '秒', range: '≥ 0' },
-  lavaDamage: { widget: 'number', range: '≥ 0' },
-  lavaDamageInterval: { widget: 'number', range: '> 0' },
-  lavaDeathTime: { widget: 'number', range: '≥ 0' },
-  lavaDeathParticles: { widget: 'number', range: '≥ 0' },
-  lavaSfxVolume: { widget: 'number', range: '0~1' },
-  lavaSfxMax: { widget: 'number', range: '> 0' },
-} satisfies Partial<FieldTable>;
-
 /* ========================== 性能与兼容 ============================ */
 const PERFORMANCE = {
   preserveFramebuffer: {
@@ -932,8 +895,6 @@ const SECTIONS = {
   chart: CHART,
   judge: JUDGE,
   'block-area': BLOCK_AREA,
-  'water-screen': WATER_SCREEN,
-  'lava-fall': LAVA_FALL,
   performance: PERFORMANCE,
 } satisfies Record<Exclude<SectionId, 'preset'>, Partial<FieldTable>>;
 
@@ -973,8 +934,6 @@ export const SECTION_FIELD_KEYS: Record<SectionId, string[]> = {
   chart: Object.keys(CHART),
   judge: Object.keys(JUDGE),
   'block-area': Object.keys(BLOCK_AREA),
-  'water-screen': Object.keys(WATER_SCREEN),
-  'lava-fall': Object.keys(LAVA_FALL),
   performance: Object.keys(PERFORMANCE),
 };
 

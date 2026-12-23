@@ -27,18 +27,16 @@ import {
   isQzkagoChart,
   isRrChart,
   lavaPack,
-  lavaFallPack,
   milthmPack,
   missingAppendant,
   openAppendantDir,
-  waterPack,
 } from './appendant';
 import type { AppendantItem } from './appendant';
 import { formatLvl, useLvlField } from './lvl';
 import type { AppConfig, ChartInfo, FileDropEvent, RenderConfig } from './model';
 import type { WorkingState } from './config/types';
+import { WORKING_CONFIG_STORAGE_KEY } from './config/workingConfig';
 import { chartModMarker, chartSideOf } from './config/chartSide';
-import { rizlineChartActive } from './config/renderNav';
 import { alignResolution } from './config/resolution';
 import { readChartConfig, withChartConfig } from './chartConfig';
 import { jumpToFirstError } from './formError';
@@ -286,14 +284,8 @@ let rizlineToken = 0;
 /** 引擎判出来的谱面格式（`rpe` / `pec` / `pgr` / `pbc` / `rizline`），没载入谱面时是 `null`。 */
 const chartFormat = computed<string | null>(() => chartInfo.value?.format ?? null);
 
-/** 当前谱面是不是 Rizline —— 「谱面」这一组换成 Rizline 自己的分区，
- *  同时告诉 App.vue：左栏的子项也跟着换。 */
+/** 当前谱面是不是 Rizline —— 谱面信息区据此显示 Rizline 的只读条目。 */
 const isRizline = computed(() => chartFormat.value === 'rizline');
-
-/** 当前谱面是不是 Rizline（格式由引擎按谱面内容判）：是的话「谱面」组换成它自己的分区，
- *  左栏子项也跟着换。 */
-const rizlineChart = computed(() => chartFormat.value === 'rizline');
-watch(rizlineChart, (active) => (rizlineChartActive.value = active), { immediate: true });
 
 const rizlineItems = computed(() =>
   (rizline.value?.charts ?? []).map((chart, index) => ({
@@ -501,11 +493,8 @@ async function checkAppendants(config: RenderConfig) {
       console.warn(e);
     }
   }
-  // 岩浆噪域读 appendant.lava.zip（基岩贴图 + 岩浆帧），屏幕进水（含水下受伤音效）读 appendant.water.zip，
-  // 谱面进岩浆（含灼烧 / 受击音效）读 appendant.lavafall.zip
+  // 岩浆噪域读 appendant.lava.zip（基岩贴图 + 岩浆帧）
   if (config.blockAreaLava) addMissing(lavaPack(status));
-  if (config.waterScreen) addMissing(waterPack(status));
-  if (config.lavaFall) addMissing(lavaFallPack(status));
   // 「Milthm 界面」读 appendant.milthm.zip 里的主字体、进度条与暂停键，缺了退回默认界面
   if (config.renderUiMilthm) addMissing(milthmPack(status));
   // 「报应SP」谱面固定钉在 appendant.retri.zip 上，配置里选别的皮肤也换不掉
@@ -882,7 +871,7 @@ if (isString(chartInQuery)) {
    默认那份是 `null` 而不是 `{}`：vueuse 按默认值猜序列化器，`null` 会猜成「原样字符串」，
    所以这里显式指定用 JSON。带 `?config=` 跳进来时（批量页 / 任务页「载入到渲染页」）
    以传进来的那份为准，不拿本地这份去覆盖它。 */
-const workingConfig = useStorage<WorkingState | null>('RenderView.Config', null, localStorage, { serializer: StorageSerializers.object });
+const workingConfig = useStorage<WorkingState | null>(WORKING_CONFIG_STORAGE_KEY, null, localStorage, { serializer: StorageSerializers.object });
 
 /** 兼容老值：可能是一份没有预设名字的裸 `RenderConfig`，读到也要能用 */
 function readWorking(): WorkingState | null {
@@ -896,7 +885,7 @@ function onConfigState(state: WorkingState) {
   workingConfig.value = state;
   // `useStorage` 的落盘是 setup 作用域里的一个 watch（vueuse 内部的 `pausableWatch`），
   // 组件卸载时它已经停了 —— 切页那一刻发出来的最后一批改动会丢，所以这里同步写一份。
-  localStorage.setItem('RenderView.Config', JSON.stringify(state));
+  localStorage.setItem(WORKING_CONFIG_STORAGE_KEY, JSON.stringify(state));
 }
 
 /** ConfigView 程序化改写了「总分 / 偏移」（套用预设、读回工作配置、调整偏移算回新值）：
@@ -1072,7 +1061,7 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
     <div class="render-view__scroll">
       <!-- 谱面信息固定在整页最上面(ConfigView 的 chart-head 横幅 + chart-info 表单两个插槽)
            横幅 = 曲绘背景 + 曲名/难度/定数/谱师; 未导入谱面时横幅自己显示拖放提示 -->
-      <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" :rizline-chart="rizlineChart" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
+      <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
           <template #chart-head>
             <ChartHero :class="{ 'chart-hero--drop': fileHovering }" :info="chartInfo" :path="chartPath" format="Phigros | RPE | Rizline 谱面" @clear="clearChart"></ChartHero>
           </template>

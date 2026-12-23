@@ -3,6 +3,8 @@ import { computed, nextTick, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { RULES } from '../../common';
+import { hasAppendant } from '../../appendant';
+import { useAppendantStatus } from '../../config/appendantContext';
 import { useConfigUi } from '../../config/uiContext';
 import { DEFAULT_RENDER_CONFIG } from '../../model';
 
@@ -21,8 +23,13 @@ const { t } = useI18n();
 const ui = useConfigUi();
 if (!ui) throw new Error('MoreChartSection 需要 ConfigView 提供的配置界面状态');
 const {
-  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noteOutline, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, waterScreen, waterOpacity, waterFlowSpeed, waterCellScale, waterHp, waterDrownDelay, waterDamage, waterDamageInterval, waterDeathTime, waterDeathParticles, waterSfxVolume, waterSfxMax, lavaFall, lavaOpacity, lavaFlowSpeed, lavaBlobSize, lavaLength, lavaHp, lavaBurnDelay, lavaDamage, lavaDamageInterval, lavaDeathTime, lavaDeathParticles, lavaSfxVolume, lavaSfxMax, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect, transparentBg, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
+  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noteOutline, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect, transparentBg, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
 } = toRefs(ui);
+
+const appendantStatus = useAppendantStatus();
+const hasOutlinePack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.outline.zip'));
+const hasLavaPack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.lava.zip'));
+const hasMilthmPack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.milthm.zip'));
 
 /** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
  *  或勾「整体绝对值」时它跟着变。数字最多留三位小数、去掉多余的 0，负号写成减号。 */
@@ -106,15 +113,14 @@ const flipScreen = computed({
 <template>
     <!-- ===== 更多（谱面组的尾巴）=====
        本二级分区收着：
-       - 「谱面进水」三级菜单行：✅/❌ 就是 `waterScreen`（配置值，与预设一起存），
          11 个参数排在齿轮弹窗的那个 `.cfg-grid` 里。这一行只占**一格**（一行三个里的第一个）；
-       - 「谱面进岩浆」三级菜单行：✅/❌ 就是 `lavaFall`，参数同样收进弹窗；
        - 判定范围三级菜单行 / 判定模式；
-       - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`）与
-         强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
+       - 从「噪域」搬来的两项：岩浆噪域（`blockAreaLava`，需要 `appendant.lava.zip`）与
+          强制定位（`blockAreaForcePosition` 三级菜单行），排在「判定模式」之前；颠倒界面三级菜单行（`flipChart` / `flipUi`）紧跟岩浆噪域。
        - 罗马音 / 中文（`roman` / `chinese`，从渲染组的「更多」搬来）排在「强制定位」后面；
-       - 「按键描边」（`noteOutline`）紧跟罗马音 / 中文，是个普通勾选框；
-       - 「Milthm 界面」（`renderUiMilthm`）紧跟按键描边，是个普通勾选框；
+       - 「按键描边」（`noteOutline`，需要 `appendant.outline.zip`）紧跟罗马音 / 中文，是个普通勾选框；
+       - 「Milthm 界面」（`renderUiMilthm`，需要 `appendant.milthm.zip`）紧跟按键描边，是个普通勾选框；
+       需要附带包的条目在对应包不可用时整项隐藏。
        本分区按全项目惯例排：勾选框与三级菜单行在前，文本框（判定模式 / 
        速度 / 镜像角度）在后；镜像角度紧跟速度（判定偏移与上隐 / 下隐窗口已移到谱面组的「界面」分区）。 -->
 
@@ -143,46 +149,6 @@ const flipScreen = computed({
       <!-- 打击特效跟随按键旋转：总开关，开着时贴图跟着按键的判定线旋转角一起转；
            关掉时仍沿用资源包 `info.yml` 里的 `hitFxRotate`。 -->
       <CfgSwitch field="hitFxFollowRotation" v-model="hitFxFollowRotation" />
-      <PhiSubMenu field="waterScreen" :default-value="DEFAULT_RENDER_CONFIG.waterScreen" id="sec3-chart-water" :label="t('title.chart-water')" :tip="t('water-screen-tip')" v-model="waterScreen">
-        <div class="cfg-grid">
-          <!-- 总开关就是本行的 ✅/❌（`v-model="waterScreen"`），关掉时整栏收起；
-               `:disabled` 保留，齿轮弹窗在关掉时打开也照样是灰的。 -->
-          <CfgField field="waterOpacity" :label="t('water-opacity')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterOpacity" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="waterFlowSpeed" :label="t('water-flow-speed')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterFlowSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterCellScale" :label="t('water-cell-scale')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterCellScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="waterHp" :label="t('water-hp')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterHp" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="waterDrownDelay" :label="t('water-drown-delay')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDrownDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterDamage" :label="t('water-damage')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDamage" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterDamageInterval" :label="t('water-damage-interval')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDamageInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="waterDeathTime" :label="t('water-death-time')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDeathTime" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterDeathParticles" :label="t('water-death-particles')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterDeathParticles" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterSfxVolume" :label="t('water-sfx-volume')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterSfxVolume" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="waterSfxMax" :label="t('water-sfx-max')"><v-text-field density="compact" hide-details="auto" :disabled="!waterScreen" v-model="waterSfxMax" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-        </div>
-      </PhiSubMenu>
-      <!-- 「谱面进岩浆」：与「谱面进水」并排的材质玩法，✅/❌ 就是 `lavaFall`。
-           每个被打击的按键会在屏幕上缘垂下一块岩浆，往下蔓延到出界为止；碰到岩浆的按键
-           开始灼烧、按间隔扣血，烧完播死亡动画并判 MISS。
-           入口暂时隐藏（功能尚未启用）：`v-if="false"` 把整套界面与配置留在代码里，
-           但不显示给用户；要重新启用时删掉这一句即可。 -->
-      <PhiSubMenu field="lavaFall" :default-value="DEFAULT_RENDER_CONFIG.lavaFall" v-if="false" id="sec3-chart-lava" :label="t('title.chart-lava')" :tip="t('lava-fall-tip')" v-model="lavaFall">
-        <div class="cfg-grid">
-          <!-- 总开关就是本行的 ✅/❌（`v-model="lavaFall"`），关掉时整栏收起；
-               `:disabled` 保留，齿轮弹窗在关掉时打开也照样是灰的。 -->
-          <CfgField field="lavaOpacity" :label="t('lava-opacity')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaOpacity" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-          <CfgField field="lavaFlowSpeed" :label="t('lava-flow-speed')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaFlowSpeed" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="lavaBlobSize" :label="t('lava-blob-size')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaBlobSize" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="lavaLength" :label="t('lava-length')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaLength" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="lavaHp" :label="t('lava-hp')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaHp" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="lavaBurnDelay" :label="t('lava-burn-delay')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaBurnDelay" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="lavaDamage" :label="t('lava-damage')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDamage" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="lavaDamageInterval" :label="t('lava-damage-interval')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDamageInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-          <CfgField field="lavaDeathTime" :label="t('lava-death-time')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDeathTime" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="lavaDeathParticles" :label="t('lava-death-particles')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaDeathParticles" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
-          <CfgField field="lavaSfxVolume" :label="t('lava-sfx-volume')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaSfxVolume" type="number" :rules="[RULES.notEmpty, RULES.alpha01]"></v-text-field></CfgField>
-          <CfgField field="lavaSfxMax" :label="t('lava-sfx-max')"><v-text-field density="compact" hide-details="auto" :disabled="!lavaFall" v-model="lavaSfxMax" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
-        </div>
-      </PhiSubMenu>
       <!-- 下面这一整块（判定范围三级菜单 + 判定模式 + 判定偏移）都在本分区，
            `:disabled` / 依赖关系见各条自己的说明。 -->
       <!-- 判定范围画在按键上（判定线与长条都算按键），按键关掉时没有作用，跟着灰掉。 -->
@@ -230,7 +196,7 @@ const flipScreen = computed({
             「岩浆噪域开启 ⇒ 界面禁用并清零上面那三项」那套联动不存在
             （`:disabled` 里没有 `|| blockAreaLava`，useRenderConfig.ts 也没有对应 watch），
             改由引擎在代码层面直接忽略这三项。 -->
-      <CfgSwitch field="blockAreaLava" v-model="blockAreaLava" />
+      <CfgSwitch v-if="hasLavaPack" field="blockAreaLava" v-model="blockAreaLava" />
       <!-- 噪域按键：按键本体不再画皮肤贴图，改用噪域材质画（把每个按键的矩形交给噪域那一趟）。
             排在「颠倒界面」之前；不受「噪域」总开关管，勾上就一定出画面。
             「按键染色」收进这一行的齿轮弹窗：勾上就把按键那块噪域方块染成「按键」分区里
@@ -274,11 +240,11 @@ const flipScreen = computed({
       <CfgSwitch field="roman" v-model="roman" />
       <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
       <!-- 按键描边：默认皮肤优先用带黑色描边的按键包；关掉退回官方皮肤 / 内置皮肤。 -->
-      <CfgSwitch field="noteOutline" v-model="noteOutline" />
+      <CfgSwitch v-if="hasOutlinePack" field="noteOutline" v-model="noteOutline" />
       <!-- Milthm 界面：游玩界面换成 Milthm 的外观（HUD / 圆形按键 / 判定线柔光 / 背景压暗 /
             噪声命中圈与散射粒子），字体与贴图取自 `appendant.milthm.zip`，缺包退回默认界面。
             打击特效的几个倍率放在齿轮里，跟「强制定位」一样是「开关 + 齿轮」的三级菜单。 -->
-      <PhiSubMenu field="renderUiMilthm" :default-value="DEFAULT_RENDER_CONFIG.renderUiMilthm" id="sec3-milthm" :label="t('render-ui-milthm')" :tip="t('render-ui-milthm-tip')" v-model="renderUiMilthm">
+      <PhiSubMenu v-if="hasMilthmPack" field="renderUiMilthm" :default-value="DEFAULT_RENDER_CONFIG.renderUiMilthm" id="sec3-milthm" :label="t('render-ui-milthm')" :tip="t('render-ui-milthm-tip')" v-model="renderUiMilthm">
         <div class="cfg-grid">
           <CfgField field="noteScale"><v-text-field density="compact" hide-details="auto" type="number" :disabled="!renderNote" :rules="[RULES.notEmpty, RULES.positiveOrZero]" :model-value="String(noteScale)" @update:model-value="(v: string) => { const n = parseFloat(v); if (Number.isFinite(n)) noteScale = n; }"></v-text-field></CfgField>
           <CfgField field="milthmHitFxScale"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHitFxScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>

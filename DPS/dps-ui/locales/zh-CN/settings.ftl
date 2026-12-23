@@ -446,56 +446,6 @@ item-block-area-force-time = 强制定位时间窗
 item-block-area-force-time-tip = 判定前多少秒内才挖洞
 item-block-area-force-delay = 强制定位延后视窗
 item-block-area-force-delay-tip = 判定后再留多久才盖回去
-item-water-screen = 屏幕进水
-item-water-screen-tip = 整屏盖水贴图，启用按键血量
-item-water-opacity = 水的透明度
-item-water-opacity-tip = 水层的不透明度（0~1）
-item-water-flow-speed = 水的流速
-item-water-flow-speed-tip = 水贴图向下流动速度（屏幕高 / 秒）
-item-water-cell-scale = 贴图格子大小
-item-water-cell-scale-tip = 一格水占屏高的倒数
-item-water-hp = 按键血量
-item-water-hp-tip = 每个按键的血量
-item-water-drown-delay = 入水延迟
-item-water-drown-delay-tip = 按键进水后多久开始掉血（秒）
-item-water-damage = 每次扣血
-item-water-damage-tip = 按键在屏幕里时每扣一次血掉多少血（点）
-item-water-damage-interval = 扣血间隔
-item-water-damage-interval-tip = 每这么多秒扣一次血
-item-water-death-time = 死亡时长
-item-water-death-time-tip = 死亡后变红到淡出的时长（秒）
-item-water-death-particles = 死亡粒子数
-item-water-death-particles-tip = 按键死亡时喷出的白色粒子数量
-item-water-sfx-volume = 音效音量
-item-water-sfx-volume-tip = 受伤 / 死亡音效音量（0~1）
-item-water-sfx-max = 音效并发上限
-item-water-sfx-max-tip = 同时最多响几个音效
-item-lava-fall = 谱面进岩浆
-item-lava-fall-tip = 打击后岩浆垂下，碰到就点燃
-item-lava-opacity = 岩浆的透明度
-item-lava-opacity-tip = 岩浆块的不透明度（0~1）
-item-lava-flow-speed = 岩浆流速
-item-lava-flow-speed-tip = 岩浆向下蔓延的速度（屏幕高 / 秒）
-item-lava-blob-size = 岩浆块宽度
-item-lava-blob-size-tip = 一块岩浆的半宽（屏幕宽的一半 = 1）
-item-lava-length = 岩浆长度
-item-lava-length-tip = 一块岩浆最多垂多长（屏幕高的几分之几）
-item-lava-hp = 按键血量
-item-lava-hp-tip = 每个按键的血量，被点燃后扣到 0 就烧死
-item-lava-burn-delay = 灼烧延迟
-item-lava-burn-delay-tip = 碰到岩浆后先烧多久才开始扣血（秒）
-item-lava-damage = 每次扣血
-item-lava-damage-tip = 每次灼烧掉多少血（点）
-item-lava-damage-interval = 扣血间隔
-item-lava-damage-interval-tip = 每这么多秒扣一次血
-item-lava-death-time = 死亡时长
-item-lava-death-time-tip = 烧死后变红到淡出的时长（秒）
-item-lava-death-particles = 死亡粒子数
-item-lava-death-particles-tip = 按键烧死时喷出的粒子数量
-item-lava-sfx-volume = 音效音量
-item-lava-sfx-volume-tip = 灼烧 / 受击音效音量（0~1）
-item-lava-sfx-max = 音效并发上限
-item-lava-sfx-max-tip = 同时最多响几个音效
 item-chart-mod-replace = 按键替换
 item-chart-mod-replace-tip = 四种键型各自换成另一种
 item-chart-mod-replace-tap = TAP 键替换为
@@ -550,8 +500,6 @@ item-volume-sfx-tip = 按键音音量倍数，1 = 原音量
 item-note-scale = 按键缩放
 item-note-scale-tip = 每个按键的缩放
 item-offset = 延时
-item-touch-sim = 落点模拟
-item-touch-sim-tip = 改成合成手指真判定，按键离开落点会断连
 item-all-bad = 强制 Bad
 item-chart-mod-replace-tap-tip = 这种按键换成哪种键型：tap / drag / hold / flick，填自身 = 不动
 item-chart-mod-replace-drag-tip = 这种按键换成哪种键型：tap / drag / hold / flick，填自身 = 不动
@@ -601,7 +549,6 @@ section-noise-spark = 火花
 section-noise-reveal = 揭示
 section-noise-text = 简化噪域文本
 section-noise-color = 颜色与混合
-section-noise-water = 屏幕进水
 section-noise-lava = 岩浆噪域
 section-mod-replace = 按键替换
 section-mod-speed = 速度
@@ -744,8 +691,6 @@ item-roman-tip = 分数 / 连击 / 结算数字改用罗马数字
 item-chinese-tip = 分数 / 连击 / 结算数字改用中文数字
 item-speed-tip = 谱面与音乐一起变速，时长跟着变
 item-mirror-angle-tip = 夹角，顺时针为正，0 不镜像
-item-touch-sim-width = 落点宽度
-item-touch-sim-width-tip = 落点球半径，0 = 跟随判定范围
 
 # 判定模式下拉与色板枚举的取值文案。
 ext-normal = 正常
@@ -754,3 +699,37 @@ ext-all-bad = 全 Bad
 
 # DPRecorder 谱面面板搬过来的标题与介绍。
 item-judge-offset-tip = 判定时刻偏移（毫秒），正值延后、负值提前
+item-transparent-bg = 透明背景
+item-transparent-bg-tip = 不画背景图与底色；仅帧序列 / 单帧 PNG 保留透明通道；与鬼影效果、拖影效果互斥
+
+# 判定机制页。
+item-judge-width = 判定宽度
+item-judge-mode = 判定模式
+section-judge-windows = 判定窗口（ms，提前为负、延后为正）
+ext-judge-wide = 宽判
+ext-judge-strict = 严判
+ext-judge-custom = 自定义
+ext-normal-judge = 常规判定
+ext-full-judge = 全屏判定
+ext-sweep-judge = 扫键允许
+judge-late-bad = LATE BAD
+judge-late-good = LATE GOOD
+judge-perfect = PERFECT
+judge-early-good = EARLY GOOD
+judge-early-bad = EARLY BAD
+
+# DPRecorder 谱面面板搬过来的标题与介绍。
+item-rizline-phi-style = Phi 样式
+item-rizline-phi-style-tip = 按键换成 Phigros 材质、界面换成 DPS 自己的；判定线、演出与镜头缩放照 Rizline 原样
+item-ghost-effect = 鬼影效果
+item-ghost-effect-tip = 每帧保留上一帧，旧画面一直累积不消失；与拖影效果、透明背景互斥
+item-note-outline = 按键描边
+item-note-outline-tip = 默认皮肤使用描边版按键，关闭后改用原版
+item-milthm-hit-fx-scale = 打击特效大小
+item-milthm-hit-fx-scale-tip = Milthm 命中圈直径与散射细条的倍率，1 = 参考工程原大小
+item-milthm-hit-fx-range = 粒子散射范围
+item-milthm-hit-fx-range-tip = Milthm 散射细条飞出的距离与下沉量的倍率，1 = 参考工程原距离
+item-milthm-scatter-size = 粒子大小
+item-milthm-scatter-size-tip = 在「打击特效大小」之外再乘一次散射细条的粗细，1 = 原值
+item-milthm-hold-fx-interval = 长条特效间隔
+item-milthm-hold-fx-interval-tip = 按住期间每隔多少秒放一次散射粒子，参考工程是 0.01

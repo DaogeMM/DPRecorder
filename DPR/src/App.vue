@@ -46,7 +46,6 @@ import { getVersion } from '@tauri-apps/api/app';
 import { toast, openExternal } from './common';
 import { applyPhiTheme } from './design/theme';
 import { sectionDisabled, sectionGateState } from './config/sectionGate';
-import { rizlineChartActive } from './config/renderNav';
 import TaskStrip from './components/TaskStrip.vue';
 import { pickActiveTask, useTasks } from './tasks';
 import { pageReady } from './pageLoad';
@@ -231,15 +230,7 @@ const allRenderGroups: RenderGroup[] = [
   },
 ];
 
-/** Rizline 谱面：「谱面」组换成它自己的那一页（判定线 / 按键 / 演出由谱面包决定，
- *  Phigros 那套开关改了不生效），左栏子项跟着换。 */
-const renderGroups = computed(() =>
-  allRenderGroups.map((group) =>
-    group.id === 'grp-chart' && rizlineChartActive.value
-      ? { ...group, children: [{ id: 'sec-rizline', label: 'title.rizline', icon: 'mdi-music-circle-outline' }] }
-      : group,
-  ),
-);
+const renderGroups = allRenderGroups;
 
 // 页面顺序：hero → 每个组 → 组里的叶子
 const renderOrder = computed<RenderLeaf[]>(() => [

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use bitflags::bitflags;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 // 只有 `play` 构建里才有 `health_mode` 这个字段（见下面的 `Config`）。
 #[cfg(feature = "play")]
@@ -16,7 +16,132 @@ bitflags! {
         const FADE_OUT = 4;
         const FULL_SCREEN_JUDGE = 8;
         const STRICT_JUDGE = 16;
+        const CUSTOM_JUDGE = 32;
+        const SWEEP_JUDGE = 64;
     }
+}
+
+/// 自定义判定窗口。每项单位是毫秒，提前为负、延后为正，表示各档位的外边界。
+///
+/// TAP / HOLD 依次是 `[BAD-, GOOD-, PERFECT-, PERFECT+, GOOD+, BAD+]`；
+/// FLICK / DRAG 依次是 `[PERFECT-, PERFECT+]`。超出边界不匹配，之后按漏键补 Miss。
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CustomJudgeWindows {
+    #[serde(deserialize_with = "deserialize_bounds6")]
+    pub tap: [f32; 6],
+    #[serde(deserialize_with = "deserialize_bounds6")]
+    pub hold: [f32; 6],
+    #[serde(deserialize_with = "deserialize_bounds2")]
+    pub flick: [f32; 2],
+    #[serde(deserialize_with = "deserialize_bounds2")]
+    pub drag: [f32; 2],
+}
+
+impl Default for CustomJudgeWindows {
+    fn default() -> Self {
+        Self {
+            tap: [-220., -180., -80., 80., 180., 220.],
+            hold: [-220., -180., -80., 80., 180., 220.],
+            flick: [-140., 140.],
+            drag: [-100., 100.],
+        }
+    }
+}
+
+impl CustomJudgeWindows {
+    /// 严判预设的界面初值（不含低帧率补偿，仅用于自定义模式的起点）。
+    pub fn strict() -> Self {
+        Self {
+            tap: [-140., -90., -40., 40., 90., 140.],
+            hold: [-140., -90., -40., 40., 90., 140.],
+            flick: [-70., 70.],
+            drag: [-100., 100.],
+        }
+    }
+
+    /// 边界必须有限、两侧各自单调，且提前为负 / 延后为正。
+    pub fn is_valid(&self) -> bool {
+        let finite = self
+            .tap
+            .iter()
+            .chain(self.hold.iter())
+            .chain(self.flick.iter())
+            .chain(self.drag.iter())
+            .all(|v| v.is_finite());
+        finite
+            && ordered_bounds6(&self.tap)
+            && ordered_bounds6(&self.hold)
+            && ordered_bounds2(&self.flick)
+            && ordered_bounds2(&self.drag)
+    }
+
+    /// 把手工改坏或乱序的边界修成合法值，避免判定窗口出现空区间或反向匹配。
+    pub fn sanitized(&self) -> Self {
+        Self {
+            tap: sanitize_bounds6(&self.tap),
+            hold: sanitize_bounds6(&self.hold),
+            flick: sanitize_bounds2(&self.flick),
+            drag: sanitize_bounds2(&self.drag),
+        }
+    }
+}
+
+fn deserialize_bounds6<'de, D>(deserializer: D) -> Result<[f32; 6], D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let values = Vec::<f32>::deserialize(deserializer)?;
+    // 旧配置多存了最外侧的 MISS 边界，读入时丢掉它们。
+    let inner: &[f32] = match values.len() {
+        6 => &values,
+        8 => &values[1..7],
+        len => return Err(serde::de::Error::invalid_length(len, &"6 个边界")),
+    };
+    Ok([inner[0], inner[1], inner[2], inner[3], inner[4], inner[5]])
+}
+
+fn deserialize_bounds2<'de, D>(deserializer: D) -> Result<[f32; 2], D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let values = Vec::<f32>::deserialize(deserializer)?;
+    let inner: &[f32] = match values.len() {
+        2 => &values,
+        4 => &values[1..3],
+        len => return Err(serde::de::Error::invalid_length(len, &"2 个边界")),
+    };
+    Ok([inner[0], inner[1]])
+}
+
+fn ordered_bounds6(v: &[f32; 6]) -> bool {
+    v.windows(2).all(|w| w[0] <= w[1]) && v[2] <= 0.0 && 0.0 <= v[3]
+}
+
+fn ordered_bounds2(v: &[f32; 2]) -> bool {
+    v[0] <= 0.0 && 0.0 <= v[1]
+}
+
+fn sanitize_bounds6(v: &[f32; 6]) -> [f32; 6] {
+    let clean = |x: f32| if x.is_finite() { x } else { 0.0 };
+    let mut early = [
+        clean(v[0]).min(0.0),
+        clean(v[1]).min(0.0),
+        clean(v[2]).min(0.0),
+    ];
+    let mut late = [
+        clean(v[3]).max(0.0),
+        clean(v[4]).max(0.0),
+        clean(v[5]).max(0.0),
+    ];
+    early.sort_by(f32::total_cmp);
+    late.sort_by(f32::total_cmp);
+    [early[0], early[1], early[2], late[0], late[1], late[2]]
+}
+
+fn sanitize_bounds2(v: &[f32; 2]) -> [f32; 2] {
+    let clean = |x: f32| if x.is_finite() { x } else { 0.0 };
+    [clean(v[0]).min(0.0), clean(v[1]).max(0.0)]
 }
 
 #[derive(Clone, Deserialize, Serialize, Default, Debug)]
@@ -125,15 +250,6 @@ pub struct Config {
     pub effect_chart_input: bool,
     pub all_good: bool,
     pub all_bad: bool,
-    /// 「落点模拟」：只在 AUTOPLAY 下生效。
-    ///
-    /// 关掉时 AUTOPLAY 一律给 Perfect；打开时 HOLD 的落点不再跟手 —— 按下那一刻把落点钉在长条
-    /// 中心，之后长条自己移动，移出判定范围就按真实游玩那样断连（Miss）。
-    /// 用来检查长条的移动会不会导致断连。
-    pub touch_sim: bool,
-    /// 「落点宽度」：模拟出来的落点（画成一颗半透明的蓝色球）的半径，谱面坐标。它同时是断连判据 ——
-    /// 判定线把按键带离球心超过它就断连。0 表示跟随判定范围（按按键宽度算），默认 0.12。
-    pub touch_sim_width: f32,
     pub double_click_to_pause: bool,
     pub fxaa: bool,
     pub interactive: bool,
@@ -153,6 +269,8 @@ pub struct Config {
     /// 玩家头像：结算界面用的图片路径，留空表示不画
     pub player_avatar: String,
     pub mods: Mods,
+    /// 自定义判定边界；`mods` 里 `CUSTOM_JUDGE` 打开时使用，`None` 时界面以当前预设初始化
+    pub judge_custom_windows: Option<CustomJudgeWindows>,
     pub mp_enabled: bool,
     pub mp_address: String,
     pub offline_mode: bool,
@@ -257,6 +375,8 @@ pub struct Config {
     pub linecolor: String,
     pub roman: bool,
     pub chinese: bool,
+    /// 按键描边：默认皮肤使用描边版还是官方原版皮肤
+    pub note_outline: bool,
     pub combo: String,
     pub lvl: f32,
     pub difficulty: String,
@@ -724,69 +844,6 @@ pub struct Config {
     /// 默认关闭。
     pub block_area_lava: bool,
 
-    // ---- 「屏幕进水」（高级 → 更多）----
-    /// 「屏幕进水」总开关（高级 → 更多）：整屏盖一层 Minecraft 水的贴图（在噪域图层之后、压在判定线/音符/UI 之上），并启用「按键血量」系统。默认关闭。
-    pub water_screen: bool,
-    /// 水层的不透明度（0~1）。默认 0.5。
-    pub water_opacity: f32,
-    /// 水贴图向下流动的速度，单位「屏幕高 / 秒」；0 表示静止。默认 0.15。
-    pub water_flow_speed: f32,
-    /// 水贴图每格的尺寸：一格高 = 屏幕高 / 这个值（贴图是方形，格宽同格高）。默认 16.（1/16 屏高）。
-    pub water_cell_scale: f32,
-    /// 每个按键的血量（点）。按键只要被画在屏幕里，就会按下面的速度持续掉血，归零即「死亡」。默认 1.。
-    pub water_hp: f32,
-    /// 「入水后多久才溺水」（秒）：按键刚被画进屏幕的这段时间里不扣血，泡够这么久之后才开始按
-    /// `water_damage_interval` 的节奏扣血；离开屏幕（不在水里）会清零重新计时。默认 1.。
-    pub water_drown_delay: f32,
-    /// 每次扣血的血量（点）。默认 1.。
-    pub water_damage: f32,
-    /// 两次扣血之间的间隔（秒）：泡够 `water_drown_delay` 之后每这么多秒扣一次 `water_damage`，
-    /// 同时闪红一次并播一次受伤音效。默认 1.。
-    pub water_damage_interval: f32,
-    /// 按键死亡后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 0.5。
-    pub water_death_time: f32,
-    /// 按键死亡瞬间喷出的白色粒子数量。默认 8.。
-    pub water_death_particles: f32,
-    /// 按键受伤 / 死亡音效的音量（0~1），音效随机取 `appendant/appendant.water.zip` 里 `hit/` 下的素材
-    /// （缺包则不出声）。默认 0.5。
-    pub water_sfx_volume: f32,
-    /// 受伤 / 死亡音效的并发上限：同一时刻最多同时响几个（夹到 1~512，小数向下取整）。
-    /// 默认 500.（实际上等于不限）。
-    pub water_sfx_max: f32,
-
-    // ---- 「谱面进岩浆」（高级 → 更多）----
-    /// 「谱面进岩浆」总开关（高级 → 更多）：打击按键时在谱面上方留下一小块岩浆并启用按键的灼烧血量。
-    /// 岩浆贴在屏幕顶边往下蔓延，碰到岩浆的按键开始灼烧，血量归零即死亡。默认关闭。
-    pub lava_fall: bool,
-    /// 岩浆的不透明度（0~1）。默认 0.85。
-    pub lava_opacity: f32,
-    /// 岩浆向下蔓延 / 下落的速度，单位「屏幕高 / 秒」。默认 0.12。
-    pub lava_flow_speed: f32,
-    /// 每块岩浆的半宽（屏幕宽的一半是 1）：宽度 = 2 × 这个值。默认 0.12。
-    pub lava_blob_size: f32,
-    /// 每块岩浆的最大长度：屏幕高的几分之几（1 = 整屏高）。长满之后整块开始往下掉。默认 0.35。
-    pub lava_length: f32,
-    /// 每个按键的血量（点）。碰到岩浆后按下面的节奏扣血，归零即「灼烧死亡」。默认 1.。
-    pub lava_hp: f32,
-    /// 「碰到岩浆后多久才开始灼烧」（秒）：碰到岩浆的这段时间里不扣血，烧够这么久之后才开始按
-    /// `lava_damage_interval` 的节奏扣血。**一旦点燃就不会熄灭**，离开岩浆也继续烧。默认 1.。
-    pub lava_burn_delay: f32,
-    /// 每次扣血的血量（点）。默认 1.。
-    pub lava_damage: f32,
-    /// 两次扣血之间的间隔（秒）：烧够 `lava_burn_delay` 之后每这么多秒扣一次 `lava_damage`，
-    /// 同时闪红一次并播一次灼烧 + 受击音效。默认 1.。
-    pub lava_damage_interval: f32,
-    /// 按键死亡后「常红 + 倾斜 + 淡出」持续多久（秒），之后彻底消失。默认 0.5。
-    pub lava_death_time: f32,
-    /// 按键死亡瞬间喷出的粒子数量。默认 8.。
-    pub lava_death_particles: f32,
-    /// 灼烧 / 受击音效的音量（0~1），音效取 `appendant/appendant.lavafall.zip` 里 `hit/` 下的素材
-    /// （缺包则不出声）。默认 0.5。
-    pub lava_sfx_volume: f32,
-    /// 灼烧 / 受击音效的并发上限：同一时刻最多同时响几个（夹到 1~512，小数向下取整）。
-    /// 默认 500.（实际上等于不限）。
-    pub lava_sfx_max: f32,
-
     /// 「噪域颜色」：简化噪域的填充颜色 rgb（0~1），默认 `#E61A1A`（红）；
     /// `enable` **之前**用它的淡色（向白色混 60%），减算块两种颜色都取反
     pub block_area_color: [f32; 3],
@@ -1166,12 +1223,11 @@ impl Default for Config {
             effect_chart_input: false,
             all_good: false,
             all_bad: false,
-            touch_sim: false,
-            touch_sim_width: 0.12,
             double_click_to_pause: true,
             fxaa: false,
             interactive: true,
             mods: Mods::default(),
+            judge_custom_windows: None,
             mp_address: "mp2.phira.cn:12345".to_owned(),
             mp_enabled: false,
             note_scale: 1.0,
@@ -1240,6 +1296,7 @@ impl Default for Config {
             linecolor: "".to_string(),
             roman: false,
             chinese: false,
+            note_outline: false,
             combo: "COMBO".to_string(),
             lvl: 1.,
             difficulty: "".to_string(),
@@ -1433,31 +1490,6 @@ impl Default for Config {
             block_area_force_invert: false,
             block_area_force_keep_noise: false,
             block_area_lava: false,
-            water_screen: false,
-            water_opacity: 0.5,
-            water_flow_speed: 0.15,
-            water_cell_scale: 16.,
-            water_hp: 1.,
-            water_drown_delay: 1.,
-            water_damage: 1.,
-            water_damage_interval: 1.,
-            water_death_time: 0.5,
-            water_death_particles: 8.,
-            water_sfx_volume: 0.5,
-            water_sfx_max: 500.,
-            lava_fall: false,
-            lava_opacity: 0.85,
-            lava_flow_speed: 0.12,
-            lava_blob_size: 0.12,
-            lava_length: 0.35,
-            lava_hp: 1.,
-            lava_burn_delay: 1.,
-            lava_damage: 1.,
-            lava_damage_interval: 1.,
-            lava_death_time: 0.5,
-            lava_death_particles: 8.,
-            lava_sfx_volume: 0.5,
-            lava_sfx_max: 500.,
             block_area_color: hex_color("#E61A1A"),
             block_area_normal_color: hex_color("#E61A1A"),
             block_area_alpha: 0.25,
@@ -1614,16 +1646,29 @@ impl Config {
         self.has_mod(Mods::FULL_SCREEN_JUDGE)
     }
 
+    /// 扫键允许：按住的手指向侧面滑过 TAP / HOLD 的判定范围时也触发判定。
+    #[inline]
+    pub fn sweep_judge(&self) -> bool {
+        self.has_mod(Mods::SWEEP_JUDGE)
+    }
+
     /// 严判（课题模式）：时间范围收成 `0.04 / 0.09 / 0.14` 再加半个帧时间。
     #[inline]
     pub fn strict_judge(&self) -> bool {
         self.has_mod(Mods::STRICT_JUDGE)
     }
 
-    /// 「落点宽度」覆盖值：`None` = 跟随判定范围（按按键宽度算），`Some` = 用这个固定的半宽。
     #[inline]
-    pub fn touch_sim_half(&self) -> Option<f64> {
-        (self.touch_sim && self.touch_sim_width > 0.).then(|| self.touch_sim_width as f64)
+    pub fn custom_judge(&self) -> bool {
+        self.has_mod(Mods::CUSTOM_JUDGE)
+    }
+
+    /// 当前实际生效的自定义边界（非法值会被修正成合法值）。
+    #[inline]
+    pub fn custom_judge_windows(&self) -> CustomJudgeWindows {
+        self.judge_custom_windows
+            .unwrap_or_default()
+            .sanitized()
     }
 
     /// 渲染分辨率倍率：低分辨率模式固定 0.5，否则取 `render_scale`（0.25~1.0，1 = 原样）。

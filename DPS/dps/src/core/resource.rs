@@ -1145,6 +1145,16 @@ pub struct Resource {
 
     pub chart_target: Option<MSRenderTarget>,
     pub(super) effect_input: Option<super::effect::EffectInput>,
+    /// `targetRange` 特效用的透明对象层缓冲池（按深度段逐层渲染、跑效果后叠回）。
+    pub(crate) effect_layers: Vec<MSRenderTarget>,
+    /// 把透明对象层按预乘 alpha 叠回谱面画面的合成材质。
+    pub(super) layer_compositor: Option<super::effect::LayerCompositor>,
+    /// `targetRange` 作用到界面层时单独绘制界面的透明缓冲。
+    pub(super) ui_layer: Option<super::effect::UiLayer>,
+    /// 非 `None` 时只渲染深度落在 `[min, max)` 里的判定线与按键（用于生成掩码）。
+    pub depth_filter: std::cell::Cell<Option<(f32, f32)>>,
+    /// 落在这些深度区间里的判定线与按键不画：它们由各自的透明层渲染后再叠回。
+    pub depth_exclude: RefCell<Vec<(f32, f32)>>,
 
     /// 「拖影效果」专用的一张整屏缓冲：它自己就是上一帧的画面。
     ///
@@ -1213,14 +1223,6 @@ pub struct Resource {
     /// 在设置谱面相机时把这个系数记下来，噪域图层再乘回去就跟着谱面一起缩放了。
     /// `chart_ratio == 1.` 时它恒为 `[1., 1.]`，即与原行为逐像素一致。
     pub block_area_chart_scale: [f32; 2],
-
-    /// 「落点模拟」（`config.touch_sim`）当前按住中的长条各自的落点：`(谱面坐标 x, y, 半宽, 已断连)`。
-    ///
-    /// 由 `Judge` 每帧重填，`Chart::render` 画完按键之后把它们画出来。用谱面坐标系（不含谱面整体的
-    /// 左右 / 上下翻转），与按键同域：落点跟着谱面缩放，但不跟着长条移动。断连之后手指不松，
-    /// 落点一直画到长条结束，只是换成断连的颜色。
-    pub sim_touch_points: Vec<(f32, f32, f32, bool)>,
-
 
     pub model_stack: Vec<Matrix>,
     pub(crate) line_debug_labels: Vec<LineDebugLabel>,
@@ -1300,6 +1302,17 @@ impl Resource {
         // 皮肤也固定成 Milthm 那份（含噪域贴图 `noise_on` / `noise_off`）：界面上不再有
         // 「资源包」这一项可选，用户在哪儿选都作废，缺包时退回原来的默认皮肤。
         let mut config = config;
+        // 没选资源包时，默认皮肤按「按键描边」开关在附带包里挑一份；缺包仍退回内置皮肤。
+        if !config.render_ui_milthm && config.res_pack_path.is_none() {
+            let name = if config.note_outline {
+                crate::core::appendant::OUTLINE
+            } else {
+                crate::core::appendant::OFFICIAL
+            };
+            if let Some(path) = crate::core::appendant::pack(name) {
+                config.res_pack_path = Some(path.display().to_string());
+            }
+        }
         if config.render_ui_milthm {
             config.noise_note = false;
             if let Some(path) = crate::core::appendant::pack(crate::core::appendant::MILTHM) {
@@ -1494,6 +1507,11 @@ impl Resource {
 
             chart_target: None,
             effect_input: None,
+            effect_layers: Vec::new(),
+            layer_compositor: None,
+            ui_layer: None,
+            depth_filter: std::cell::Cell::new(None),
+            depth_exclude: RefCell::new(Vec::new()),
             keep_target: None,
             no_effect,
             has_noise_skin: false,
@@ -1509,8 +1527,6 @@ impl Resource {
             pending_tint: std::cell::Cell::new(false),
             chart_debug_main_bpm: std::cell::Cell::new(f64::NAN),
             block_area_chart_scale: [1., 1.],
-            sim_touch_points: Vec::new(),
-
             model_stack: vec![Matrix::identity()],
             line_debug_labels: Vec::new(),
             #[cfg(feature = "play")]
@@ -1531,26 +1547,6 @@ impl Resource {
         self.emitter.emitter_square.config.rng = Some(Pcg32::seed_from_u64(RNG_SEED));
         #[cfg(feature = "play")]
         self.health.reset();
-    }
-
-    /// 只发射「扩散散落粒子」（小方块），**不**发射中心标记粒子。
-    ///
-    /// 「屏幕进水」的溺水死亡只要散落的白色粒子、不要中心特效，
-    /// 所以这里刻意不调用 `self.emitter.emit_at(...)`（那一下正是中心那颗粒子）。
-    pub fn emit_squares_at_origin(&mut self, color: Color) {
-        if !self.config.particle {
-            return;
-        }
-        let pt = self.world_to_screen(Point::default());
-        // `world_to_screen` 给的是谱面坐标（y 朝上），交给粒子世界前要把 y 翻成屏幕方向；
-        // 「颠倒界面」把谱面沿水平中线镜像后，这个方向也要跟着反过来。
-        let pt = self.mirror_point(vec2(
-            if self.config.flip_x() { -pt.x } else { pt.x },
-            if self.config.flip_chart { pt.y } else { -pt.y },
-        ));
-        self.emitter.emitter_square.config.base_color = color;
-        let count = self.emitter.particle_count;
-        self.emitter.emitter_square.emit(pt, count);
     }
 
     pub fn emit_at_origin(&mut self, rotation: f32, color: Color) {
@@ -1617,8 +1613,8 @@ impl Resource {
         if !allow_flip {
             self.emitter.emitter.config.flip_center_chance = 0.0;
         }
-        // 与 `emit_squares_at_origin` 同理：y 的方向由「颠倒界面」决定；镜像还会把
-        // 粒子的朝向翻成 -rotation（左右手互换），所以旋转角也要跟着取反。
+        // y 的方向由「颠倒界面」决定；镜像还会把粒子的朝向翻成 -rotation
+        //（左右手互换），所以旋转角也要跟着取反。
         let flip_y = self.config.flip_chart;
         let emit_pt = self.mirror_point(vec2(
             if self.config.flip_x() { -pt.x } else { pt.x },
@@ -1679,6 +1675,106 @@ impl Resource {
         if self.keep_target.as_ref().map(|it| it.dim()) != Some(dim) {
             self.keep_target = Some(MSRenderTarget::new(dim, 1));
         }
+    }
+
+    /// 保证界面层缓冲存在且尺寸对得上。
+    pub fn ensure_ui_layer(&mut self, dim: (u32, u32)) {
+        if self.ui_layer.as_ref().map(|it| it.dim) != Some(dim) {
+            if let Some(mut old) = self.ui_layer.take() {
+                old.material.delete();
+            }
+            self.ui_layer = Some(super::effect::UiLayer::new(dim));
+        }
+    }
+
+    pub fn ui_layer_target(&self) -> Option<macroquad::texture::RenderTarget> {
+        self.ui_layer.as_ref().map(|it| it.target.output())
+    }
+
+    /// 这个深度上的判定线 / 按键是否该画：既要通过 `targetRange` 的包含过滤
+    /// （渲染透明层时用），也不能落在当前从底图排除的区间里。
+    pub fn depth_allowed(&self, depth: f32) -> bool {
+        if self.depth_filter.get().is_some_and(|(min, max)| !(depth >= min && depth < max)) {
+            return false;
+        }
+        !self.depth_exclude.borrow().iter().any(|&(min, max)| depth >= min && depth < max)
+    }
+
+    /// 保证透明对象层的合成材质已经创建。
+    pub fn ensure_layer_compositor(&mut self) {
+        if self.layer_compositor.is_none() {
+            self.layer_compositor = Some(super::effect::LayerCompositor::new());
+        }
+    }
+
+    /// 把一张透明层按预乘 alpha 叠回当前谱面画面（`chart_target` 的已解析输出）。
+    pub fn composite_layer(&mut self, layer: Texture2D) {
+        let Some(chart_target) = self.chart_target.as_ref() else {
+            return;
+        };
+        let Some(compositor) = self.layer_compositor.as_ref() else {
+            return;
+        };
+        let chart_output = chart_target.output();
+        let mut gl = unsafe { get_internal_gl() };
+        gl.flush();
+        let saved_viewport = gl.quad_gl.get_viewport();
+        let saved_pass = gl.quad_gl.get_active_render_pass();
+        gl.quad_gl.render_pass(Some(chart_output.render_pass));
+        gl.quad_gl.viewport(None);
+        compositor.material.set_texture("layerTexture", layer);
+        compositor.material.set_uniform("UVScale", vec2(1., 1.));
+        compositor.material.set_uniform("ChartInputUV", Vec4::ZERO);
+        gl_use_material(compositor.material);
+        let top = 1. / self.aspect_ratio;
+        draw_rectangle(-1., -top, 2., top * 2., WHITE);
+        gl_use_default_material();
+        gl.flush();
+        gl.quad_gl.render_pass(saved_pass);
+        gl.quad_gl.viewport(saved_viewport);
+    }
+
+    /// 对界面层依次跑 `targets_ui` 的效果，再把界面层按预乘 alpha 混回谱面画面。
+    pub fn apply_ui_effects_and_composite(
+        &mut self,
+        effects: &[super::effect::Effect],
+        chart_rect: (i32, i32, i32, i32),
+    ) {
+        let Some(chart_target) = self.chart_target.take() else {
+            return;
+        };
+        let Some(layer) = self.ui_layer.take() else {
+            self.chart_target = Some(chart_target);
+            return;
+        };
+        let super::effect::UiLayer { dim, target, material } = layer;
+        // `Effect::render` 始终操作 `res.chart_target`，这里临时把界面层放进这个槽位。
+        self.chart_target = Some(target);
+        for effect in effects {
+            if effect.is_active() && effect.targets_ui() {
+                effect.render_unmasked(self, chart_rect);
+            }
+        }
+        let target = self.chart_target.take().unwrap();
+        self.chart_target = Some(chart_target);
+        let chart_output = self.chart_target.as_ref().unwrap().output();
+        let mut gl = unsafe { get_internal_gl() };
+        gl.flush();
+        let saved_viewport = gl.quad_gl.get_viewport();
+        let saved_pass = gl.quad_gl.get_active_render_pass();
+        gl.quad_gl.render_pass(Some(chart_output.render_pass));
+        gl.quad_gl.viewport(None);
+        material.set_texture("uiTexture", target.output().texture);
+        material.set_uniform("UVScale", vec2(1., 1.));
+        material.set_uniform("ChartInputUV", Vec4::ZERO);
+        gl_use_material(material);
+        let top = 1. / self.aspect_ratio;
+        draw_rectangle(-1., -top, 2., top * 2., WHITE);
+        gl_use_default_material();
+        gl.flush();
+        gl.quad_gl.render_pass(saved_pass);
+        gl.quad_gl.viewport(saved_viewport);
+        self.ui_layer = Some(super::effect::UiLayer { dim, target, material });
     }
 
     pub fn update_size(&mut self, vp: (i32, i32, i32, i32)) -> bool {
