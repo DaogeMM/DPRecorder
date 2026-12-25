@@ -235,7 +235,7 @@ const renderGroups = allRenderGroups;
 // 页面顺序：hero → 每个组 → 组里的叶子
 const renderOrder = computed<RenderLeaf[]>(() => [
   renderHero,
-  ...renderGroups.value.flatMap((g) => [g as RenderLeaf, ...g.children]),
+  ...renderGroups.flatMap((g) => [g as RenderLeaf, ...g.children]),
 ]);
 
 const railCollapsed = useStorage<boolean>('navRailCollapsed', false);
